@@ -32,6 +32,19 @@ interface AuditCardInput {
   revenue: number;
 }
 
+interface AuditCatalogInput {
+  id: string;
+  sku: string;
+  title: string;
+  category: string;
+  price: number;
+  compareAtPrice?: number;
+  stock: number;
+  views: number;
+  addToCartRate: number;
+  revenue: number;
+}
+
 async function createServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
@@ -44,10 +57,18 @@ async function createServer() {
       });
     }
 
-    const { storeName, hero, cards } = req.body as {
+    const { storeName, hero, cards, dynamicRules, fullCatalog } = req.body as {
       storeName?: string;
       hero?: { headline: string; subtitle: string; ctaLabel: string };
       cards?: AuditCardInput[];
+      dynamicRules?: {
+        sourceMode?: string;
+        categoryFilter?: string;
+        sortBy?: string;
+        hideOutOfStock?: boolean;
+        limit?: number;
+      };
+      fullCatalog?: AuditCatalogInput[];
     };
 
     if (!Array.isArray(cards) || cards.length === 0) {
@@ -55,12 +76,20 @@ async function createServer() {
     }
 
     try {
+      const reserveSkus = Array.isArray(fullCatalog)
+        ? fullCatalog.filter(
+            (s) => !cards.some((c) => c.sku.toLowerCase() === s.sku.toLowerCase()),
+          )
+        : [];
+
       const prompt = [
         `You are a senior e-commerce conversion rate optimization (CRO) & visual merchandising strategist reviewing the storefront "${storeName || 'Store'}".`,
         `Current Hero Banner:`,
         `- Headline: "${hero?.headline ?? ''}"`,
         `- Subtitle: "${hero?.subtitle ?? ''}"`,
         `- CTA: "${hero?.ctaLabel ?? ''}"`,
+        ``,
+        `Grid Configuration: mode=${dynamicRules?.sourceMode ?? 'manual'}, category=${dynamicRules?.categoryFilter ?? 'all'}, sort=${dynamicRules?.sortBy ?? 'manual'}, hideOutOfStock=${Boolean(dynamicRules?.hideOutOfStock)}, limit=${dynamicRules?.limit ?? cards.length}`,
         ``,
         `Current Product Grid Cards (in display order):`,
         ...cards.map(
@@ -70,10 +99,20 @@ async function createServer() {
             } | Stock: ${c.stock} | Preset: ${c.preset} | Views: ${c.views} | ATC Rate: ${c.addToCartRate}% | Revenue: $${c.revenue}`,
         ),
         ``,
+        ...(reserveSkus.length > 0
+          ? [
+              `Reserve Catalog SKUs available to swap into weak or out-of-stock grid slots:`,
+              ...reserveSkus.map(
+                (s) =>
+                  `- [${s.id}] ${s.title} (${s.sku}) | $${s.price} | Stock: ${s.stock} | ATC Rate: ${s.addToCartRate}% | Revenue: $${s.revenue}`,
+              ),
+              ``,
+            ]
+          : []),
         `Provide concise, actionable optimization recommendations:`,
         `1. A sharp executive summary (2 sentences max).`,
         `2. An improved high-converting Hero headline, subtitle, and CTA label.`,
-        `3. Up to 3 specific card recommendations (cardId from the input, recommendedPreset in ["minimal","marketplace","quick-order","editorial"], whether to enableBadge, whether to moveToTop for high-opportunity/high-margin SKUs, and a concise 1-sentence reason).`,
+        `3. Up to 3 specific card recommendations (cardId from the input, recommendedPreset in ["minimal","marketplace","quick-order","editorial"], whether to enableBadge, whether to moveToTop for high-opportunity/high-margin SKUs, optional replacementSkuId and replacementSkuTitle ONLY if swapping a weak/out-of-stock card with a stronger reserve SKU from Reserve Catalog SKUs, and a concise 1-sentence reason).`,
       ].join('\n');
 
       const response = await ai.models.generateContent({
@@ -81,7 +120,7 @@ async function createServer() {
         contents: prompt,
         config: {
           systemInstruction:
-            'Respond strictly as valid JSON matching the requested schema. Reference only real cardIds provided in the prompt.',
+            'Respond strictly as valid JSON matching the requested schema. Reference only real cardIds and replacementSkuIds provided in the prompt.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -106,6 +145,8 @@ async function createServer() {
                     recommendedPreset: { type: Type.STRING },
                     enableBadge: { type: Type.BOOLEAN },
                     moveToTop: { type: Type.BOOLEAN },
+                    replacementSkuId: { type: Type.STRING },
+                    replacementSkuTitle: { type: Type.STRING },
                     reason: { type: Type.STRING },
                   },
                   required: [

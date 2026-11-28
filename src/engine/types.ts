@@ -7,6 +7,11 @@ export type SmartCardPreset = 'minimal' | 'marketplace' | 'quick-order' | 'edito
 export type TextAlign = 'left' | 'center' | 'right';
 export type ImageFit = 'cover' | 'contain';
 export type AssetTab = 'blocks' | 'catalog' | 'media' | 'styles';
+export type Locale = 'en' | 'ru';
+export type PageTemplateId = 'home' | 'pdp' | 'checkout';
+export type SplitViewMode = 'responsive' | 'ab';
+export type TokenHighlightType = 'color' | 'radius' | null;
+export type WebhookTarget = 'telegram' | 'moysklad' | 'retailcrm' | 'stripe';
 
 export type NodeKind =
   | 'promo-ticker'
@@ -19,7 +24,9 @@ export type NodeKind =
   | 'grid'
   | 'card'
   | 'cart-drawer'
-  | 'footer';
+  | 'footer'
+  | 'pdp-template'
+  | 'checkout-template';
 
 export type NodeScope = 'global' | 'page';
 
@@ -185,8 +192,22 @@ export interface FiltersConfig {
 export interface GridBreakpointOverride {
   columns?: number | 'auto-fit';
   paddingX?: number;
+  paddingY?: number;
   rowGap?: number;
   colGap?: number;
+}
+
+export interface GridDynamicRules {
+  categoryFilter: 'all' | 'Sneakers' | 'Hoodies';
+  sortBy: 'manual' | 'conversion' | 'revenue' | 'price-asc' | 'price-desc' | 'stock-asc';
+  hideOutOfStock: boolean;
+  limit: number;
+  pinnedCardIds: string[];
+}
+
+export interface GridConditionalRules {
+  autoQuickOrderLowStock: boolean;
+  autoBestSellerBadge: boolean;
 }
 
 export interface GridConfig {
@@ -196,6 +217,9 @@ export interface GridConfig {
   gapLinked: boolean;
   paddingX: number;
   paddingY: number;
+  sourceMode: 'manual' | 'dynamic';
+  dynamicRules: GridDynamicRules;
+  conditionalRules: GridConditionalRules;
   breakpoints: Partial<Record<Breakpoint, GridBreakpointOverride>>;
 }
 
@@ -237,6 +261,31 @@ export interface FooterConfig {
   columns: number;
 }
 
+export interface PdpConfig {
+  showSizeGuide: boolean;
+  showStockStatus: boolean;
+  showVariants: boolean;
+  showCrossSell: boolean;
+  ctaLabel: string;
+  layoutVariant: 'split' | 'gallery-left';
+}
+
+export interface CheckoutPageConfig {
+  title: string;
+  showPromoField: boolean;
+  showExpressPay: boolean;
+  requirePhone: boolean;
+  ctaLabel: string;
+}
+
+export interface WebhookConfig {
+  enabled: boolean;
+  target: WebhookTarget;
+  endpointUrl: string;
+  chatOrStoreId: string;
+  includeSchemaOrg: boolean;
+}
+
 export interface StoreDocument {
   storeName: string;
   themeTokens: ThemeTokens;
@@ -253,6 +302,9 @@ export interface StoreDocument {
   cards: Record<string, CardConfig>;
   cartDrawer: CartDrawerConfig;
   footer: FooterConfig;
+  pdp: PdpConfig;
+  checkout: CheckoutPageConfig;
+  webhooks: WebhookConfig;
 }
 
 export interface CartItem {
@@ -282,6 +334,8 @@ export interface AiAuditRecommendation {
   recommendedPreset: SmartCardPreset;
   enableBadge: boolean;
   moveToTop: boolean;
+  replacementSkuId?: string;
+  replacementSkuTitle?: string;
   reason: string;
 }
 
@@ -299,4 +353,15 @@ export interface HistoryState {
   past: StoreDocument[];
   present: StoreDocument;
   future: StoreDocument[];
+}
+
+export interface WorkspaceState {
+  version: number;
+  doc: StoreDocument;
+  catalog: ProductSku[];
+  customMedia: CustomMediaAsset[];
+  snapshots: CampaignSnapshot[];
+  activeSnapshotId: string;
+  activePage: PageTemplateId;
+  locale: Locale;
 }

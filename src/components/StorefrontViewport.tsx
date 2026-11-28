@@ -1,14 +1,18 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
   CheckCircle2,
   Copy,
+  CreditCard,
   EyeOff,
+  FileText,
   Flame,
   Heart,
+  Home,
   Minus,
+  Pin,
   Plus,
   Redo2,
   RotateCcw,
@@ -22,31 +26,39 @@ import {
   Truck,
   Undo2,
   X,
+  Zap,
   ZoomIn,
   ZoomOut,
-  Zap,
 } from 'lucide-react';
 import {
   Breakpoint,
+  CampaignSnapshot,
   CanvasMode,
   CartItem,
   InteractionState,
+  Locale,
+  PageTemplateId,
   ProductSku,
-  SmartCardPreset,
+  SplitViewMode,
   StoreDocument,
+  TokenHighlightType,
 } from '../engine/types';
 import {
   calculateCartSummary,
   classifyConversionTier,
+  computeEstimatedStorefrontAtc,
   computeOpportunityScore,
   getCrossSellSuggestions,
   getSkuById,
   resolveCardEffectiveStyles,
   resolveCardRenderState,
+  resolveGridCards,
   resolveGridForBreakpoint,
   resolveHeroForBreakpoint,
+  updateGridGap,
 } from '../engine/storeEngine';
 import { HeroVisualArtwork, ProductIllustration } from './ProductIllustration';
+import { tr } from '../i18n/translations';
 
 interface StorefrontViewportProps {
   doc: StoreDocument;
@@ -54,6 +66,14 @@ interface StorefrontViewportProps {
   selectedId: string;
   breakpoint: Breakpoint;
   splitView: boolean;
+  splitMode: SplitViewMode;
+  snapshots: CampaignSnapshot[];
+  abSnapshotAId: string;
+  abSnapshotBId: string;
+  activePage: PageTemplateId;
+  pdpSkuId: string;
+  locale: Locale;
+  hoveredTokenType: TokenHighlightType;
   canvasMode: CanvasMode;
   activeInspectorState: InteractionState;
   zoom: number;
@@ -63,6 +83,11 @@ interface StorefrontViewportProps {
   cart: CartItem[];
   cartOpen: boolean;
   onSelect: (id: string) => void;
+  onPageChange: (page: PageTemplateId) => void;
+  onSelectPdpSku: (skuId: string) => void;
+  onAbSnapshotAChange: (id: string) => void;
+  onAbSnapshotBChange: (id: string) => void;
+  onUpdateDoc: (updater: (prev: StoreDocument) => StoreDocument) => void;
   onDuplicateCard: (cardId: string) => void;
   onHideNode: (nodeId: string) => void;
   onMoveCard: (cardId: string, dir: 'prev' | 'next' | 'top') => void;
@@ -87,6 +112,14 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
   selectedId,
   breakpoint,
   splitView,
+  splitMode,
+  snapshots,
+  abSnapshotAId,
+  abSnapshotBId,
+  activePage,
+  pdpSkuId,
+  locale,
+  hoveredTokenType,
   canvasMode,
   activeInspectorState,
   zoom,
@@ -96,6 +129,11 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
   cart,
   cartOpen,
   onSelect,
+  onPageChange,
+  onSelectPdpSku,
+  onAbSnapshotAChange,
+  onAbSnapshotBChange,
+  onUpdateDoc,
   onDuplicateCard,
   onHideNode,
   onMoveCard,
@@ -125,6 +163,26 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
   const [appliedPromo, setAppliedPromo] = useState<string | undefined>(undefined);
   const [checkoutDone, setCheckoutDone] = useState(false);
 
+  // Milestone 1.1 Inline Editing state
+  const [editingInlineId, setEditingInlineId] = useState<string | null>(null);
+  const [inlineDraft, setInlineDraft] = useState('');
+
+  // Milestone 1.2 Spacing Handle active drag readout
+  const [activeSpacingBadge, setActiveSpacingBadge] = useState<string | null>(null);
+
+  // Milestone 4.1 PDP & Checkout local interactive preview states
+  const [pdpSelectedSize, setPdpSelectedSize] = useState<string | null>(null);
+  const [pdpSelectedVariantId, setPdpSelectedVariantId] = useState<string | null>(null);
+  const [pdpSizeGuideOpen, setPdpSizeGuideOpen] = useState(false);
+  const [checkoutForm, setCheckoutForm] = useState({
+    fullName: 'Alex Kim',
+    email: 'alex@kinetic.studio',
+    phone: '+1 (415) 555-0194',
+    address: '420 Townsend St, San Francisco, CA',
+  });
+
+  const dragStartRef = useRef<{ startX: number; startY: number; startVal: number } | null>(null);
+
   const isPreview = canvasMode === 'preview';
   const isHeatmap = canvasMode === 'heatmap';
 
@@ -136,85 +194,186 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
   );
   const crossSells = getCrossSellSuggestions(cart, catalog);
 
-  const rawCardIds = doc.nodes['page-grid']?.childrenIds ?? [];
-  const filteredCardIds = rawCardIds.filter((cid) => {
-    const node = doc.nodes[cid];
-    const card = doc.cards[cid];
-    if (!node || !card || !node.visible) return false;
-    const sku = getSkuById(card.skuId, catalog);
-    if (categoryFilter === 'Sneakers' && sku.category !== 'Sneakers') return false;
-    if (categoryFilter === 'Hoodies' && sku.category !== 'Hoodies') return false;
-    if (categoryFilter === 'Sale' && !sku.compareAtPrice) return false;
-    if (
-      searchQuery.trim() &&
-      !sku.title.toLowerCase().includes(searchQuery.toLowerCase()) &&
-      !sku.sku.toLowerCase().includes(searchQuery.toLowerCase())
-    ) {
-      return false;
+  const commitInlineEdit = (fieldId: string, rawValue: string) => {
+    const val = rawValue.trim();
+    setEditingInlineId(null);
+    if (!val) return;
+    if (fieldId === 'promo-ticker.text') {
+      onUpdateDoc((prev) => ({ ...prev, promoTicker: { ...prev.promoTicker, text: val } }));
+      return;
     }
-    return true;
-  });
+    if (fieldId === 'hero.headline') {
+      onUpdateDoc((prev) => ({ ...prev, hero: { ...prev.hero, headline: val } }));
+      return;
+    }
+    if (fieldId === 'hero.subtitle') {
+      onUpdateDoc((prev) => ({ ...prev, hero: { ...prev.hero, subtitle: val } }));
+      return;
+    }
+    if (fieldId === 'hero.ctaLabel') {
+      onUpdateDoc((prev) => ({ ...prev, hero: { ...prev.hero, ctaLabel: val } }));
+      return;
+    }
+    if (fieldId.startsWith('card.buttonLabel:')) {
+      const cardId = fieldId.replace('card.buttonLabel:', '');
+      onUpdateDoc((prev) => {
+        if (!prev.cards[cardId]) return prev;
+        return {
+          ...prev,
+          cards: {
+            ...prev.cards,
+            [cardId]: { ...prev.cards[cardId], buttonLabel: val },
+          },
+        };
+      });
+    }
+  };
 
-  const sortedCardIds = [...filteredCardIds].sort((a, b) => {
-    if (sortBy === 'featured') return 0;
-    const skuA = getSkuById(doc.cards[a].skuId, catalog);
-    const skuB = getSkuById(doc.cards[b].skuId, catalog);
-    if (sortBy === 'price-asc') return skuA.price - skuB.price;
-    if (sortBy === 'price-desc') return skuB.price - skuA.price;
-    return skuB.analytics.addToCartRate - skuA.analytics.addToCartRate;
-  });
-
-  const handleSelectableClick = (id: string, e: React.MouseEvent) => {
+  const startInlineEdit = (
+    fieldId: string,
+    currentVal: string,
+    e: React.MouseEvent,
+  ) => {
     if (isPreview) return;
     e.stopPropagation();
-    const node = doc.nodes[id];
+    setEditingInlineId(fieldId);
+    setInlineDraft(currentVal);
+  };
+
+  // Milestone 1.2: Drag handle helper snapping to 4px steps
+  const beginSpacingDrag = (
+    e: React.PointerEvent,
+    axis: 'x' | 'y',
+    initialVal: number,
+    min: number,
+    max: number,
+    labelPrefix: string,
+    onStepValue: (nextVal: number) => void,
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const startCoord = axis === 'x' ? e.clientX : e.clientY;
+    dragStartRef.current = { startX: startCoord, startY: startCoord, startVal: initialVal };
+    setActiveSpacingBadge(`${labelPrefix}: ${initialVal}px`);
+
+    const onMove = (ev: PointerEvent) => {
+      if (!dragStartRef.current) return;
+      const cur = axis === 'x' ? ev.clientX : ev.clientY;
+      const delta = cur - dragStartRef.current.startY;
+      const raw = dragStartRef.current.startVal + delta;
+      const snapped = Math.max(min, Math.min(max, Math.round(raw / 4) * 4));
+      setActiveSpacingBadge(`${labelPrefix}: ${snapped}px`);
+      onStepValue(snapped);
+    };
+
+    const onUp = () => {
+      dragStartRef.current = null;
+      setActiveSpacingBadge(null);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const handleSelectableClick = (id: string, e: React.MouseEvent, targetDoc: StoreDocument) => {
+    if (isPreview) return;
+    e.stopPropagation();
+    const node = targetDoc.nodes[id];
     if (node?.locked) return;
     onSelect(id);
   };
 
-  const renderStorefrontFrame = (bp: Breakpoint, isSecondaryMobile = false) => {
-    const resolvedGrid = resolveGridForBreakpoint(doc.grid, bp);
-    const resolvedHero = resolveHeroForBreakpoint(doc.hero, bp);
+  const renderStorefrontFrame = (
+    targetDoc: StoreDocument,
+    bp: Breakpoint,
+    isSecondaryFrame = false,
+    allowInlineAndHandles = true,
+  ) => {
+    const resolvedGrid = resolveGridForBreakpoint(targetDoc.grid, bp);
+    const resolvedHero = resolveHeroForBreakpoint(targetDoc.hero, bp);
 
     const gridCols =
       resolvedGrid.columns === 'auto-fit'
         ? 'repeat(auto-fit, minmax(195px, 1fr))'
         : `repeat(${resolvedGrid.columns}, minmax(0, 1fr))`;
 
-    const tickerNode = doc.nodes['global-promo-ticker'];
-    const headerNode = doc.nodes['global-header'];
-    const heroNode = doc.nodes['page-hero'];
-    const trustNode = doc.nodes['page-trust-badges'];
-    const featuredNode = doc.nodes['page-featured-collection'];
-    const catalogNode = doc.nodes['page-catalog'];
-    const filtersNode = doc.nodes['page-filters'];
-    const gridNode = doc.nodes['page-grid'];
-    const footerNode = doc.nodes['global-footer'];
-    const cartDrawerNode = doc.nodes['global-cart-drawer'];
+    // Resolve Grid Cards (Manual OR Dynamic Collection + Grid-Level Conditional Rules)
+    const baseResolvedItems = resolveGridCards(targetDoc, catalog);
+
+    const filteredItems = baseResolvedItems.filter(({ sku }) => {
+      if (categoryFilter === 'Sneakers' && sku.category !== 'Sneakers') return false;
+      if (categoryFilter === 'Hoodies' && sku.category !== 'Hoodies') return false;
+      if (categoryFilter === 'Sale' && !sku.compareAtPrice) return false;
+      if (
+        searchQuery.trim() &&
+        !sku.title.toLowerCase().includes(searchQuery.toLowerCase()) &&
+        !sku.sku.toLowerCase().includes(searchQuery.toLowerCase())
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    const sortedItems = [...filteredItems].sort((a, b) => {
+      if (sortBy === 'featured') return 0;
+      if (sortBy === 'price-asc') return a.sku.price - b.sku.price;
+      if (sortBy === 'price-desc') return b.sku.price - a.sku.price;
+      return b.sku.analytics.addToCartRate - a.sku.analytics.addToCartRate;
+    });
+
+    const tickerNode = targetDoc.nodes['global-promo-ticker'];
+    const headerNode = targetDoc.nodes['global-header'];
+    const heroNode = targetDoc.nodes['page-hero'];
+    const trustNode = targetDoc.nodes['page-trust-badges'];
+    const featuredNode = targetDoc.nodes['page-featured-collection'];
+    const catalogNode = targetDoc.nodes['page-catalog'];
+    const filtersNode = targetDoc.nodes['page-filters'];
+    const gridNode = targetDoc.nodes['page-grid'];
+    const footerNode = targetDoc.nodes['global-footer'];
+    const cartDrawerNode = targetDoc.nodes['global-cart-drawer'];
 
     const showCartDrawerOverlay =
-      !isSecondaryMobile &&
+      !isSecondaryFrame &&
       (cartOpen || (!isPreview && selectedId === 'global-cart-drawer' && cartDrawerNode?.visible));
+
+    const pdpSku = getSkuById(pdpSkuId, catalog);
+    const activePdpVariant =
+      pdpSku.variants?.find((v) => v.id === pdpSelectedVariantId) ?? pdpSku.variants?.[0];
+    const activePdpSize = pdpSelectedSize ?? pdpSku.sizes[0];
+    const pdpPrice = pdpSku.price + (activePdpVariant?.priceDelta ?? 0);
 
     return (
       <div
-        data-testid={isSecondaryMobile ? 'storefront-frame-mobile' : 'storefront-frame'}
+        data-testid={isSecondaryFrame ? 'storefront-frame-secondary' : 'storefront-frame'}
         style={{
           width:
-            bp === 'desktop'
-              ? '100%'
-              : bp === 'tablet'
-                ? '768px'
-                : '390px',
-          maxWidth: bp === 'desktop' ? (splitView ? '520px' : '920px') : undefined,
-          transform: isSecondaryMobile
-            ? 'scale(0.8)'
-            : !splitView && zoom !== 1
-              ? `scale(${zoom})`
-              : undefined,
-          transformOrigin: isSecondaryMobile ? 'top left' : 'top center',
+            splitView && splitMode === 'ab'
+              ? '820px'
+              : bp === 'desktop'
+                ? '100%'
+                : bp === 'tablet'
+                  ? '768px'
+                  : '390px',
+          maxWidth:
+            splitView && splitMode === 'ab'
+              ? undefined
+              : bp === 'desktop'
+                ? splitView
+                  ? '560px'
+                  : '920px'
+                : undefined,
+          zoom:
+            splitView && splitMode === 'ab'
+              ? 0.52
+              : isSecondaryFrame && splitMode === 'responsive'
+                ? 0.8
+                : !splitView && zoom !== 1
+                  ? zoom
+                  : undefined,
           fontFamily:
-            doc.themeTokens.fontBody === 'JetBrains Mono'
+            targetDoc.themeTokens.fontBody === 'JetBrains Mono'
               ? 'var(--font-mono)'
               : 'var(--font-sans)',
         }}
@@ -225,10 +384,13 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
         {/* 0. GLOBAL PROMO TICKER */}
         {tickerNode?.visible && (
           <div
-            onClick={(e) => handleSelectableClick('global-promo-ticker', e)}
+            onClick={(e) => handleSelectableClick('global-promo-ticker', e, targetDoc)}
+            onDoubleClick={(e) =>
+              allowInlineAndHandles && startInlineEdit('promo-ticker.text', targetDoc.promoTicker.text, e)
+            }
             style={{
-              backgroundColor: doc.promoTicker.bgColor,
-              color: doc.promoTicker.textColor,
+              backgroundColor: targetDoc.promoTicker.bgColor,
+              color: targetDoc.promoTicker.textColor,
             }}
             className={`px-4 py-1.5 text-[10px] font-semibold tracking-wider text-center uppercase cursor-pointer ${
               !isPreview && selectedId === 'global-promo-ticker'
@@ -236,16 +398,33 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                 : ''
             }`}
           >
-            {doc.promoTicker.text}
+            {editingInlineId === 'promo-ticker.text' && allowInlineAndHandles ? (
+              <input
+                type="text"
+                autoFocus
+                value={inlineDraft}
+                onChange={(e) => setInlineDraft(e.target.value)}
+                onClick={(e) => e.stopPropagation()}
+                onBlur={() => commitInlineEdit('promo-ticker.text', inlineDraft)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') commitInlineEdit('promo-ticker.text', inlineDraft);
+                  if (e.key === 'Escape') setEditingInlineId(null);
+                }}
+                aria-label="Edit promo ticker text inline"
+                className="w-full max-w-lg mx-auto bg-black/30 border border-white/40 rounded px-2 py-0.5 text-center text-[10px] font-semibold uppercase text-white focus:outline-none"
+              />
+            ) : (
+              targetDoc.promoTicker.text
+            )}
           </div>
         )}
 
         {/* 1. STOREFRONT HEADER (Global) */}
         {headerNode?.visible && (
           <div
-            onClick={(e) => handleSelectableClick('global-header', e)}
+            onClick={(e) => handleSelectableClick('global-header', e, targetDoc)}
             className={`relative border-b border-zinc-200 px-5 py-3.5 flex items-center justify-between gap-4 bg-white ${
-              doc.header.sticky ? 'sticky top-0 z-20' : ''
+              targetDoc.header.sticky ? 'sticky top-0 z-20' : ''
             } ${
               !isPreview && selectedId === 'global-header'
                 ? 'ring-2 ring-inset ring-violet-500'
@@ -260,19 +439,29 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
               </span>
             )}
 
-            <div className="font-display font-bold text-lg tracking-tight text-zinc-950 whitespace-nowrap shrink-0">
-              {doc.header.brandName}
-            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                if (isPreview) {
+                  e.stopPropagation();
+                  onPageChange('home');
+                }
+              }}
+              className="font-display font-bold text-lg tracking-tight text-zinc-950 whitespace-nowrap shrink-0 text-left"
+            >
+              {targetDoc.header.brandName}
+            </button>
 
             {bp !== 'mobile' && (
               <nav aria-label="Store navigation" className="flex items-center gap-5 text-xs font-medium text-zinc-600">
-                {doc.header.navLinks.map((link) => (
+                {targetDoc.header.navLinks.map((link) => (
                   <button
                     key={link}
                     type="button"
                     onClick={(e) => {
                       if (isPreview) {
                         e.stopPropagation();
+                        onPageChange('home');
                         if (link === 'Sneakers' || link === 'Hoodies') {
                           setCategoryFilter(link);
                         } else {
@@ -289,7 +478,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
             )}
 
             <div className="flex items-center gap-2 shrink-0">
-              {doc.header.showSearch && (
+              {targetDoc.header.showSearch && (
                 <button
                   type="button"
                   aria-label="Search store"
@@ -301,7 +490,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                   <Search className="w-4 h-4" />
                 </button>
               )}
-              {doc.header.showWishlist && (
+              {targetDoc.header.showWishlist && (
                 <button
                   type="button"
                   aria-label="Wishlist"
@@ -337,852 +526,1592 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
           </div>
         )}
 
-        {/* 2. HERO BANNER */}
-        {heroNode?.visible && (
+        {/* PAGE CONTENT: HOME vs PDP vs CHECKOUT */}
+        {activePage === 'pdp' ? (
           <section
-            onClick={(e) => handleSelectableClick('page-hero', e)}
-            className={`relative px-5 pt-5 pb-4 ${
-              !isPreview && selectedId === 'page-hero'
+            data-testid="storefront-pdp-page"
+            onClick={(e) => {
+              if (!isPreview) {
+                e.stopPropagation();
+                onSelect('pdp-template');
+              }
+            }}
+            className={`p-6 space-y-6 ${
+              !isPreview && selectedId === 'pdp-template'
                 ? 'ring-2 ring-inset ring-blue-500'
-                : !isPreview
-                  ? 'hover:ring-1 hover:ring-inset hover:ring-blue-400/50 cursor-pointer'
-                  : ''
+                : ''
             }`}
           >
-            {!isPreview && selectedId === 'page-hero' && (
-              <span className="absolute top-2 left-5 px-1.5 py-0.5 bg-blue-600 text-white text-[10px] font-medium rounded z-20">
-                Hero Banner ({bp})
-              </span>
-            )}
-
-            <div className={`grid gap-4 ${bp === 'mobile' ? 'grid-cols-1' : 'grid-cols-12'}`}>
-              <div
-                style={{
-                  paddingTop: `${resolvedHero.paddingY}px`,
-                  paddingBottom: `${resolvedHero.paddingY}px`,
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPageChange('home');
+                  onSelect('page-grid');
                 }}
-                className={`${
-                  bp === 'mobile' ? 'col-span-1' : 'col-span-8'
-                } rounded-xl bg-gradient-to-br from-zinc-100 via-zinc-50 to-slate-100 border border-zinc-200/80 px-6 flex overflow-hidden ${
-                  bp === 'mobile' ? 'flex-col gap-4' : 'items-center justify-between gap-4'
-                }`}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-600 hover:text-zinc-950"
               >
-                <div
-                  className={`max-w-sm ${
-                    doc.hero.alignment === 'center'
-                      ? 'text-center mx-auto'
-                      : doc.hero.alignment === 'right'
-                        ? 'text-right ml-auto'
-                        : 'text-left'
-                  }`}
-                >
-                  <h1
-                    style={{
-                      fontSize: `${resolvedHero.headlineSize}px`,
-                      fontFamily:
-                        doc.themeTokens.fontHeading === 'Outfit'
-                          ? 'var(--font-display)'
-                          : 'var(--font-sans)',
-                    }}
-                    className="font-bold leading-[1.15] tracking-tight text-zinc-950 text-balance"
-                  >
-                    {doc.hero.headline}
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>{tr(locale, 'backToCatalog')}</span>
+              </button>
+              <span className="font-mono text-[11px] text-zinc-500">{pdpSku.sku}</span>
+            </div>
+
+            <div
+              className={`grid gap-6 ${
+                bp === 'mobile'
+                  ? 'grid-cols-1'
+                  : targetDoc.pdp.layoutVariant === 'split'
+                    ? 'grid-cols-2'
+                    : 'grid-cols-12'
+              }`}
+            >
+              <div
+                className={`${
+                  bp === 'mobile'
+                    ? ''
+                    : targetDoc.pdp.layoutVariant === 'split'
+                      ? ''
+                      : 'col-span-7'
+                } rounded-xl bg-zinc-100 border border-zinc-200 p-8 flex items-center justify-center min-h-[260px]`}
+              >
+                {pdpSku.customImageUrl ? (
+                  <img
+                    src={pdpSku.customImageUrl}
+                    alt={pdpSku.title}
+                    referrerPolicy="no-referrer"
+                    className="max-h-56 w-auto object-contain"
+                  />
+                ) : (
+                  <ProductIllustration
+                    artworkId={activePdpVariant?.artworkId ?? pdpSku.artworkId}
+                    className="h-52 w-auto"
+                  />
+                )}
+              </div>
+
+              <div
+                className={`${
+                  bp === 'mobile'
+                    ? ''
+                    : targetDoc.pdp.layoutVariant === 'split'
+                      ? ''
+                      : 'col-span-5'
+                } flex flex-col justify-between space-y-4`}
+              >
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-zinc-500 font-medium">{pdpSku.category}</span>
+                    {targetDoc.pdp.showStockStatus && (
+                      <span
+                        className={`font-mono text-[11px] font-semibold ${
+                          pdpSku.stock === 0
+                            ? 'text-rose-600'
+                            : pdpSku.stock < 10
+                              ? 'text-amber-700'
+                              : 'text-emerald-700'
+                        }`}
+                      >
+                        {pdpSku.stock === 0
+                          ? 'Out of Stock'
+                          : `${pdpSku.stock} in stock`}
+                      </span>
+                    )}
+                  </div>
+
+                  <h1 className="font-display text-2xl font-bold text-zinc-950 tracking-tight">
+                    {pdpSku.title}
                   </h1>
-                  <p className="mt-2.5 text-xs sm:text-[13px] leading-relaxed text-zinc-600">
-                    {doc.hero.subtitle}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      if (isPreview) {
-                        e.stopPropagation();
-                        setCategoryFilter('All');
-                      }
-                    }}
-                    style={{ backgroundColor: doc.hero.ctaBg }}
-                    className="mt-4 px-4 py-2 rounded-md text-xs font-semibold text-white hover:opacity-90 transition-opacity"
-                  >
-                    {doc.hero.ctaLabel}
-                  </button>
-                </div>
 
-                <div className="w-full sm:w-44 shrink-0">
-                  <HeroVisualArtwork />
-                </div>
-              </div>
-
-              {bp !== 'mobile' && (
-                <div
-                  style={{ backgroundColor: doc.hero.accentCardBg }}
-                  className="col-span-4 rounded-xl border border-zinc-200/80 p-4 flex flex-col justify-between overflow-hidden"
-                >
-                  <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500">
-                    <span>Capsule 04</span>
-                    <span className="font-mono tabular-nums">480 GSM</span>
-                  </div>
-                  <div className="flex items-center justify-center gap-1 my-2">
-                    <div className="w-20 h-20">
-                      <ProductIllustration artworkId="hoodie-obsidian" />
-                    </div>
-                    <div className="w-20 h-20 -ml-5">
-                      <ProductIllustration artworkId="hoodie-sand" />
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-zinc-900">
-                      Heavyweight Fleece
+                  <div className="flex items-baseline gap-2.5">
+                    <span className="text-xl font-bold font-mono tabular-nums text-zinc-950">
+                      ${pdpPrice.toFixed(2)}
                     </span>
-                    <span className="text-xs font-mono tabular-nums text-zinc-600">
-                      From $74
-                    </span>
+                    {pdpSku.compareAtPrice && (
+                      <span className="text-sm text-zinc-400 line-through font-mono tabular-nums">
+                        ${pdpSku.compareAtPrice.toFixed(2)}
+                      </span>
+                    )}
                   </div>
-                </div>
-              )}
-            </div>
-          </section>
-        )}
 
-        {/* 2B. TRUST BADGES STRIP */}
-        {trustNode?.visible && (
-          <section
-            onClick={(e) => handleSelectableClick('page-trust-badges', e)}
-            className={`mx-5 mb-4 rounded-lg border border-zinc-200 bg-zinc-50/80 px-4 py-3 grid gap-3 ${
-              bp === 'mobile' ? 'grid-cols-1' : 'grid-cols-3'
-            } ${
-              !isPreview && selectedId === 'page-trust-badges'
-                ? 'ring-2 ring-blue-500'
-                : !isPreview
-                  ? 'hover:border-blue-300 cursor-pointer'
-                  : ''
-            }`}
-          >
-            {doc.trustBadges.items.map((item, idx) => (
-              <div key={item.id} className="flex items-center gap-2.5">
-                <div className="w-7 h-7 rounded-md bg-white border border-zinc-200 flex items-center justify-center text-zinc-700 shrink-0">
-                  {idx === 0 ? (
-                    <Truck className="w-3.5 h-3.5" />
-                  ) : idx === 1 ? (
-                    <RotateCcw className="w-3.5 h-3.5" />
-                  ) : (
-                    <ShieldCheck className="w-3.5 h-3.5" />
+                  {targetDoc.pdp.showVariants && pdpSku.variants && pdpSku.variants.length > 0 && (
+                    <div className="space-y-1.5 pt-1">
+                      <div className="text-xs font-medium text-zinc-700">
+                        Colorway: <span className="text-zinc-950">{activePdpVariant?.name}</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {pdpSku.variants.map((v) => (
+                          <button
+                            key={v.id}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPdpSelectedVariantId(v.id);
+                            }}
+                            style={{ backgroundColor: v.colorHex }}
+                            aria-label={`Select PDP variant ${v.name}`}
+                            className={`w-6 h-6 rounded-full border ${
+                              activePdpVariant?.id === v.id
+                                ? 'ring-2 ring-zinc-900 ring-offset-2 border-white'
+                                : 'border-zinc-300'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </div>
                   )}
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-zinc-900 truncate">
-                    {item.title}
-                  </div>
-                  <div className="text-[11px] text-zinc-500 truncate">
-                    {item.subtitle}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </section>
-        )}
 
-        {/* 2C. FEATURED COLLECTION */}
-        {featuredNode?.visible && (
-          <section
-            onClick={(e) => handleSelectableClick('page-featured-collection', e)}
-            className={`mx-5 mb-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4 ${
-              !isPreview && selectedId === 'page-featured-collection'
-                ? 'ring-2 ring-blue-500'
-                : !isPreview
-                  ? 'hover:border-blue-300 cursor-pointer'
-                  : ''
-            }`}
-          >
-            <div className="flex items-center justify-between mb-3">
-              <div>
-                <h2 className="font-display text-sm font-bold text-zinc-950">
-                  {doc.featuredCollection.title}
-                </h2>
-                <p className="text-[11px] text-zinc-500">
-                  {doc.featuredCollection.subtitle}
-                </p>
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-zinc-700">Select Size</span>
+                      {targetDoc.pdp.showSizeGuide && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPdpSizeGuideOpen((o) => !o);
+                          }}
+                          className="text-blue-600 hover:underline font-medium"
+                        >
+                          {tr(locale, 'sizeGuide')}
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {pdpSku.sizes.map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPdpSelectedSize(sz);
+                          }}
+                          className={`py-2 rounded border text-xs font-mono transition-colors ${
+                            activePdpSize === sz
+                              ? 'bg-zinc-950 text-white border-zinc-950'
+                              : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                          }`}
+                        >
+                          {sz}
+                        </button>
+                      ))}
+                    </div>
+
+                    {targetDoc.pdp.showSizeGuide && pdpSizeGuideOpen && (
+                      <div className="mt-2 p-2.5 rounded bg-zinc-50 border border-zinc-200 text-[11px] font-mono text-zinc-700">
+                        {pdpSku.category === 'Sneakers'
+                          ? 'EU 40 (25.5cm) · EU 41 (26.2cm) · EU 42 (27.0cm) · EU 43 (27.8cm) · EU 44 (28.5cm)'
+                          : 'S (Chest 54cm) · M (Chest 57cm) · L (Chest 60cm) · XL (Chest 63cm)'}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={pdpSku.stock === 0}
+                  style={{ backgroundColor: targetDoc.themeTokens.primaryAction }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (pdpSku.stock > 0) {
+                      onAddToCart(pdpSku, activePdpSize, activePdpVariant?.id);
+                      onSetCartOpen(true);
+                    }
+                  }}
+                  className="w-full py-3 rounded-lg text-xs font-semibold text-white hover:opacity-90 disabled:opacity-40"
+                >
+                  {pdpSku.stock === 0 ? 'Sold Out' : targetDoc.pdp.ctaLabel}
+                </button>
               </div>
-              <span className="text-[10px] font-mono text-amber-700 bg-amber-100 px-2 py-0.5 rounded">
-                Pinned Capsule
-              </span>
             </div>
-            <div className={`grid gap-3 ${bp === 'mobile' ? 'grid-cols-1' : 'grid-cols-3'}`}>
-              {doc.featuredCollection.pinnedSkuIds.map((sid) => {
-                const sku = getSkuById(sid, catalog);
-                return (
-                  <div
-                    key={sid}
-                    className="bg-white border border-zinc-200 rounded-md p-2.5 flex items-center gap-3"
-                  >
-                    <div className="w-12 h-12 rounded bg-zinc-100 flex items-center justify-center p-1 shrink-0">
-                      <ProductIllustration artworkId={sku.artworkId} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-semibold text-zinc-900 truncate">
-                        {sku.title}
-                      </div>
-                      <div className="text-[11px] font-mono tabular-nums text-zinc-600">
-                        ${sku.price.toFixed(2)}
-                      </div>
-                    </div>
-                    {isPreview && (
+
+            {targetDoc.pdp.showCrossSell && (
+              <div className="pt-4 border-t border-zinc-200">
+                <h2 className="text-xs font-bold text-zinc-900 mb-3">Related Drops</h2>
+                <div className="grid grid-cols-3 gap-3">
+                  {catalog
+                    .filter((s) => s.id !== pdpSku.id && s.stock > 0)
+                    .slice(0, 3)
+                    .map((rel) => (
                       <button
+                        key={rel.id}
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onAddToCart(sku, sku.sizes[0]);
-                          onSetCartOpen(true);
+                          onSelectPdpSku(rel.id);
+                          setPdpSelectedSize(null);
+                          setPdpSelectedVariantId(null);
                         }}
-                        className="px-2 py-1 rounded bg-zinc-900 text-white text-[10px] font-semibold"
+                        className="p-2.5 rounded-lg border border-zinc-200 hover:border-zinc-400 text-left flex items-center gap-2.5 bg-zinc-50/70"
                       >
-                        Add
+                        <div className="w-11 h-11 rounded bg-white border border-zinc-200 p-1 flex items-center justify-center shrink-0">
+                          <ProductIllustration artworkId={rel.artworkId} />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-zinc-900 truncate">
+                            {rel.title}
+                          </div>
+                          <div className="text-[11px] font-mono tabular-nums text-zinc-600">
+                            ${rel.price.toFixed(2)}
+                          </div>
+                        </div>
                       </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+                    ))}
+                </div>
+              </div>
+            )}
           </section>
-        )}
-
-        {/* 3. PRODUCT CATALOG */}
-        {catalogNode?.visible && (
+        ) : activePage === 'checkout' ? (
           <section
-            onClick={(e) => handleSelectableClick('page-catalog', e)}
-            className={`relative ${
-              !isPreview && selectedId === 'page-catalog'
+            data-testid="storefront-checkout-page"
+            onClick={(e) => {
+              if (!isPreview) {
+                e.stopPropagation();
+                onSelect('checkout-template');
+              }
+            }}
+            className={`p-6 space-y-5 ${
+              !isPreview && selectedId === 'checkout-template'
                 ? 'ring-2 ring-inset ring-emerald-500'
                 : ''
             }`}
           >
-            {/* Filters Bar */}
-            {filtersNode?.visible && (
-              <div
-                onClick={(e) => handleSelectableClick('page-filters', e)}
-                className={`px-5 py-3 border-y border-zinc-100 flex flex-wrap items-center justify-between gap-3 bg-white ${
-                  !isPreview && selectedId === 'page-filters'
-                    ? 'ring-2 ring-inset ring-blue-500'
-                    : !isPreview
-                      ? 'hover:bg-zinc-50/70 cursor-pointer'
-                      : ''
-                }`}
+            <div className="flex items-center justify-between">
+              <div>
+                <h1 className="font-display text-xl font-bold text-zinc-950">
+                  {targetDoc.checkout.title}
+                </h1>
+                <p className="text-xs text-zinc-500">
+                  {targetDoc.header.brandName} · Secured Headless Checkout Flow
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPageChange('home');
+                  onSelect('page-grid');
+                }}
+                className="text-xs text-zinc-600 hover:text-zinc-950 inline-flex items-center gap-1"
               >
-                <div
-                  className={
-                    doc.filters.styleVariant === 'underline'
-                      ? 'flex items-center gap-4 border-b border-zinc-200'
-                      : 'flex items-center gap-1 bg-zinc-100 p-1 rounded-lg'
-                  }
-                >
-                  {(['All', 'Sneakers', 'Hoodies', 'Sale'] as const).map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setCategoryFilter(cat);
-                      }}
-                      className={
-                        doc.filters.styleVariant === 'underline'
-                          ? `pb-1.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
-                              categoryFilter === cat
-                                ? 'border-zinc-950 text-zinc-950'
-                                : 'border-transparent text-zinc-500 hover:text-zinc-900'
-                            }`
-                          : `px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                              categoryFilter === cat
-                                ? 'bg-white text-zinc-950 shadow-sm'
-                                : 'text-zinc-600 hover:text-zinc-900'
-                            }`
-                      }
-                    >
-                      {cat === 'Sale' ? 'On Sale' : cat}
-                    </button>
-                  ))}
-                </div>
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>{tr(locale, 'backToCatalog')}</span>
+              </button>
+            </div>
 
-                <div className="flex items-center gap-2">
-                  {doc.filters.showSearchInput && (
-                    <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
+            {checkoutDone ? (
+              <div className="py-12 text-center bg-zinc-50 rounded-xl border border-zinc-200 space-y-3">
+                <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
+                <div className="text-base font-bold text-zinc-950">Order #1049 Confirmed</div>
+                <p className="text-xs text-zinc-600 max-w-sm mx-auto">
+                  Confirmation sent to {checkoutForm.email} and dispatched via {targetDoc.webhooks.target.toUpperCase()} webhook.
+                </p>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCheckoutDone(false);
+                    onPageChange('home');
+                  }}
+                  className="px-4 py-2 rounded-md bg-zinc-950 text-white text-xs font-semibold"
+                >
+                  Return to Storefront
+                </button>
+              </div>
+            ) : (
+              <div className={`grid gap-6 ${bp === 'mobile' ? 'grid-cols-1' : 'grid-cols-12'}`}>
+                <div className={`${bp === 'mobile' ? '' : 'col-span-7'} space-y-4`}>
+                  {targetDoc.checkout.showExpressPay && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
                         onClick={(e) => e.stopPropagation()}
-                        placeholder="Search catalog..."
-                        aria-label="Search catalog products"
-                        className="pl-8 pr-3 py-1.5 text-xs rounded-md border border-zinc-200 bg-zinc-50 text-zinc-800 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400 w-36"
-                      />
+                        className="py-2 rounded-lg bg-zinc-950 text-white text-xs font-semibold"
+                      >
+                        Apple Pay
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => e.stopPropagation()}
+                        className="py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold"
+                      >
+                        Shop Pay
+                      </button>
                     </div>
                   )}
-                  {doc.filters.showSortSelect && (
-                    <select
-                      value={sortBy}
+
+                  <div className="p-4 rounded-xl border border-zinc-200 space-y-3 bg-zinc-50/50">
+                    <div className="text-xs font-semibold text-zinc-900">Contact & Shipping</div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        value={checkoutForm.fullName}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) =>
+                          setCheckoutForm((f) => ({ ...f, fullName: e.target.value }))
+                        }
+                        placeholder="Full name"
+                        className="min-w-0 w-full px-3 py-2 rounded-md border border-zinc-300 bg-white text-xs text-zinc-900"
+                      />
+                      <input
+                        type="email"
+                        value={checkoutForm.email}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) =>
+                          setCheckoutForm((f) => ({ ...f, email: e.target.value }))
+                        }
+                        placeholder="Email"
+                        className="min-w-0 w-full px-3 py-2 rounded-md border border-zinc-300 bg-white text-xs text-zinc-900"
+                      />
+                    </div>
+                    {targetDoc.checkout.requirePhone && (
+                      <input
+                        type="tel"
+                        value={checkoutForm.phone}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) =>
+                          setCheckoutForm((f) => ({ ...f, phone: e.target.value }))
+                        }
+                        placeholder="Phone number"
+                        className="w-full px-3 py-2 rounded-md border border-zinc-300 bg-white text-xs text-zinc-900"
+                      />
+                    )}
+                    <input
+                      type="text"
+                      value={checkoutForm.address}
                       onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                      aria-label="Sort catalog"
-                      className="px-2.5 py-1.5 text-xs rounded-md border border-zinc-200 bg-white text-zinc-700 focus:outline-none focus:border-zinc-400"
-                    >
-                      <option value="featured">Featured</option>
-                      <option value="price-asc">Price: Low to High</option>
-                      <option value="price-desc">Price: High to Low</option>
-                      <option value="atc">Top Converting</option>
-                    </select>
-                  )}
+                      onChange={(e) =>
+                        setCheckoutForm((f) => ({ ...f, address: e.target.value }))
+                      }
+                      placeholder="Street address, city"
+                      className="w-full px-3 py-2 rounded-md border border-zinc-300 bg-white text-xs text-zinc-900"
+                    />
+                  </div>
                 </div>
-              </div>
-            )}
 
-            {/* ITEM GRID */}
-            {gridNode?.visible && (
-              <div
-                onClick={(e) => handleSelectableClick('page-grid', e)}
-                onDragOver={(e) => {
-                  if (isPreview) return;
-                  e.preventDefault();
-                }}
-                onDrop={(e) => {
-                  if (isPreview) return;
-                  const skuId = e.dataTransfer.getData('application/store-sku-id');
-                  if (skuId) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onDropSkuAtCard(skuId);
-                  }
-                }}
-                style={{
-                  paddingLeft: `${resolvedGrid.paddingX}px`,
-                  paddingRight: `${resolvedGrid.paddingX}px`,
-                  paddingTop: `${resolvedGrid.paddingY}px`,
-                  paddingBottom: `${resolvedGrid.paddingY}px`,
-                }}
-                className={`relative ${
-                  !isPreview && selectedId === 'page-grid'
-                    ? 'ring-2 ring-inset ring-blue-500 bg-blue-50/20'
-                    : ''
-                }`}
-              >
-                {!isPreview && selectedId === 'page-grid' && (
-                  <div className="mb-2 flex items-center justify-between text-[11px] font-mono text-blue-600">
-                    <span>
-                      Item Grid ({bp}) · {resolvedGrid.columns} cols · gap {resolvedGrid.rowGap}×{resolvedGrid.colGap}px
-                    </span>
-                    <span>pad {resolvedGrid.paddingY}×{resolvedGrid.paddingX}px</span>
+                <div
+                  className={`${
+                    bp === 'mobile' ? '' : 'col-span-5'
+                  } p-4 rounded-xl border border-zinc-200 bg-zinc-50 space-y-3 h-fit`}
+                >
+                  <div className="text-xs font-semibold text-zinc-900">
+                    Order Summary ({cartSummary.itemCount})
                   </div>
-                )}
 
-                {sortedCardIds.length === 0 ? (
-                  <div className="py-12 text-center border border-dashed border-zinc-300 rounded-lg">
-                    <p className="text-sm font-medium text-zinc-700">
-                      No products match the current filter
-                    </p>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setCategoryFilter('All');
-                        setSearchQuery('');
-                      }}
-                      className="mt-2 px-3 py-1.5 text-xs font-medium bg-zinc-900 text-white rounded-md"
-                    >
-                      Clear Filters
-                    </button>
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[11px] text-zinc-600">
+                      <span>
+                        {cartSummary.remainingForFreeShipping === 0
+                          ? 'Free shipping unlocked'
+                          : `$${cartSummary.remainingForFreeShipping.toFixed(2)} to free shipping`}
+                      </span>
+                      <span className="font-mono">{cartSummary.freeShippingProgress}%</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-zinc-200 overflow-hidden">
+                      <div
+                        className="h-full bg-emerald-500"
+                        style={{ width: `${cartSummary.freeShippingProgress}%` }}
+                      />
+                    </div>
                   </div>
-                ) : (
-                  <div
-                    data-testid={isSecondaryMobile ? 'item-grid-mobile' : 'item-grid'}
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: gridCols,
-                      rowGap: `${resolvedGrid.rowGap}px`,
-                      columnGap: `${resolvedGrid.colGap}px`,
-                    }}
-                  >
-                    {sortedCardIds.map((cardId, idx) => {
-                      const card = doc.cards[cardId];
-                      const node = doc.nodes[cardId];
-                      if (!card || !node) return null;
-                      const sku = getSkuById(card.skuId, catalog);
-                      const isSelected = !isPreview && !isSecondaryMobile && selectedId === cardId;
-                      const isHovered = hoveredCardId === cardId;
 
-                      const previewState: InteractionState = isSelected
-                        ? activeInspectorState
-                        : isHovered
-                          ? 'hover'
-                          : 'normal';
-
-                      const { stateStyle, cardRadius, buttonRadius } =
-                        resolveCardEffectiveStyles(doc, card, previewState);
-
-                      const renderState = resolveCardRenderState(card, sku);
-                      const activeVariant =
-                        sku.variants?.find((v) => v.id === selectedVariants[cardId]) ??
-                        sku.variants?.[0];
-                      const effectiveArtwork = activeVariant?.artworkId ?? sku.artworkId;
-                      const effectivePrice = sku.price + (activeVariant?.priceDelta ?? 0);
-                      const activeSize =
-                        selectedSizes[cardId] ?? sku.sizes[Math.min(1, sku.sizes.length - 1)];
-
-                      const tier = classifyConversionTier(sku.analytics.addToCartRate);
-                      const opportunityScore = computeOpportunityScore(
-                        sku.analytics.views,
-                        sku.analytics.addToCartRate,
-                      );
-
-                      const heatmapBg =
-                        tier === 'high'
-                          ? 'from-emerald-500/20 via-emerald-500/5 to-transparent border-emerald-500/50'
-                          : tier === 'medium'
-                            ? 'from-amber-500/20 via-amber-500/5 to-transparent border-amber-500/50'
-                            : 'from-rose-500/20 via-rose-500/5 to-transparent border-rose-500/50';
-
-                      const shadowClass =
-                        stateStyle.shadowLevel === 'lg'
-                          ? 'shadow-lg'
-                          : stateStyle.shadowLevel === 'md'
-                            ? 'shadow-md'
-                            : stateStyle.shadowLevel === 'sm'
-                              ? 'shadow-sm'
-                              : '';
-
-                      const isEditorial = card.preset === 'editorial';
-
+                  <div className="space-y-2 max-h-40 overflow-y-auto">
+                    {cart.map((item) => {
+                      const sku = getSkuById(item.skuId, catalog);
                       return (
                         <div
-                          key={cardId}
-                          data-testid={`product-card-${cardId}`}
-                          draggable={!isPreview && !node.locked && !isSecondaryMobile}
-                          onDragStart={(e) => {
-                            if (isPreview) return;
-                            setDraggedCardId(cardId);
-                            e.dataTransfer.setData('application/store-card-id', cardId);
-                            e.dataTransfer.effectAllowed = 'move';
-                          }}
-                          onDragOver={(e) => {
-                            if (isPreview) return;
-                            e.preventDefault();
-                            if (dragOverCardId !== cardId) setDragOverCardId(cardId);
-                          }}
-                          onDragLeave={() => {
-                            if (dragOverCardId === cardId) setDragOverCardId(null);
-                          }}
-                          onDrop={(e) => {
-                            if (isPreview) return;
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setDragOverCardId(null);
-                            const skuId = e.dataTransfer.getData('application/store-sku-id');
-                            const srcCardId =
-                              e.dataTransfer.getData('application/store-card-id') || draggedCardId;
-                            if (skuId) {
-                              onDropSkuAtCard(skuId, cardId);
-                            } else if (srcCardId && srcCardId !== cardId) {
-                              onReorderCards(srcCardId, cardId);
-                            }
-                            setDraggedCardId(null);
-                          }}
-                          onDragEnd={() => {
-                            setDraggedCardId(null);
-                            setDragOverCardId(null);
-                          }}
-                          onMouseEnter={() => setHoveredCardId(cardId)}
-                          onMouseLeave={() => setHoveredCardId(null)}
-                          onClick={(e) => handleSelectableClick(cardId, e)}
-                          style={{
-                            backgroundColor: stateStyle.cardBg,
-                            borderColor:
-                              dragOverCardId === cardId
-                                ? '#8B5CF6'
-                                : isSelected
-                                  ? '#3B82F6'
-                                  : stateStyle.borderColor,
-                            borderRadius: cardRadius,
-                            padding: `${card.cardPadding}px`,
-                            transform: `translateY(${stateStyle.cardLiftY}px)`,
-                          }}
-                          className={`group/card relative border transition-all duration-150 flex flex-col ${shadowClass} ${
-                            dragOverCardId === cardId
-                              ? 'ring-2 ring-violet-500'
-                              : isSelected
-                                ? 'ring-2 ring-blue-500 ring-offset-2 ring-offset-white z-10'
-                                : !isPreview
-                                  ? 'hover:border-blue-300 cursor-pointer'
-                                  : ''
-                          }`}
+                          key={`${item.skuId}-${item.size}`}
+                          className="flex items-center justify-between text-xs"
                         >
-                          {/* Active State Badge Indicator on Selected Card */}
-                          {isSelected && (
-                            <span
-                              className={`absolute -bottom-4 right-1 px-1.5 py-0.5 text-[9px] font-mono font-semibold rounded shadow-sm z-20 ${
-                                activeInspectorState === 'hover'
-                                  ? 'bg-amber-500 text-zinc-950'
-                                  : activeInspectorState === 'active'
-                                    ? 'bg-violet-600 text-white'
-                                    : 'bg-zinc-800 text-zinc-200'
-                              }`}
-                            >
-                              state: {activeInspectorState}
-                            </span>
-                          )}
-
-                          {/* Spacing Rulers & Guides around Selected Card */}
-                          {isSelected && showGuides && (
-                            <>
-                              <div
-                                aria-hidden="true"
-                                className="pointer-events-none absolute -bottom-4 left-2 px-1.5 py-0.5 bg-blue-600 text-white font-mono text-[9px] rounded shadow-sm whitespace-nowrap z-20"
-                              >
-                                gap {resolvedGrid.rowGap}px
-                              </div>
-                              <div
-                                aria-hidden="true"
-                                className="pointer-events-none absolute top-1/2 -left-1 -translate-x-full -translate-y-1/2 px-1 py-0.5 bg-indigo-600 text-white font-mono text-[9px] rounded shadow-sm whitespace-nowrap z-20"
-                              >
-                                {resolvedGrid.colGap}px
-                              </div>
-                            </>
-                          )}
-
-                          {/* Context Mini-Bar directly above Selected Card */}
-                          {isSelected && (
-                            <div
-                              role="toolbar"
-                              aria-label="Selected card actions"
-                              onClick={(e) => e.stopPropagation()}
-                              className="absolute -top-10 left-0 bg-[#14171D] text-zinc-100 border border-white/15 rounded-md shadow-xl px-1.5 py-1 flex items-center gap-0.5 z-30 whitespace-nowrap"
-                            >
-                              <button
-                                type="button"
-                                title="Duplicate card (Cmd+D)"
-                                aria-label="Duplicate card"
-                                onClick={() => onDuplicateCard(cardId)}
-                                className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white"
-                              >
-                                <Copy className="w-3 h-3" />
-                              </button>
-                              <button
-                                type="button"
-                                title="Hide card"
-                                aria-label="Hide card"
-                                onClick={() => onHideNode(cardId)}
-                                className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white"
-                              >
-                                <EyeOff className="w-3 h-3" />
-                              </button>
-                              <button
-                                type="button"
-                                title="Move left"
-                                aria-label="Move card left"
-                                disabled={idx === 0}
-                                onClick={() => onMoveCard(cardId, 'prev')}
-                                className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white disabled:opacity-30"
-                              >
-                                <ArrowLeft className="w-3 h-3" />
-                              </button>
-                              <button
-                                type="button"
-                                title="Move right"
-                                aria-label="Move card right"
-                                disabled={idx === sortedCardIds.length - 1}
-                                onClick={() => onMoveCard(cardId, 'next')}
-                                className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white disabled:opacity-30"
-                              >
-                                <ArrowRight className="w-3 h-3" />
-                              </button>
-                              <span className="w-px h-3.5 bg-white/15 mx-0.5" />
-                              <button
-                                type="button"
-                                title="Select parent Item Grid"
-                                aria-label="Select parent Item Grid"
-                                onClick={() => onSelect('page-grid')}
-                                className="px-1.5 py-0.5 rounded hover:bg-blue-600/30 text-[10px] font-medium text-blue-300 flex items-center gap-1"
-                              >
-                                <ArrowUp className="w-2.5 h-2.5" />
-                                <span>Grid</span>
-                              </button>
-                              <button
-                                type="button"
-                                title="Delete card (Del)"
-                                aria-label="Delete card"
-                                onClick={() => onDeleteCard(cardId)}
-                                className="p-1 rounded hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
-                            </div>
-                          )}
-
-                          {/* Product Image Container */}
-                          <div
-                            className={`relative rounded-md bg-zinc-100 flex items-center justify-center p-2 overflow-hidden mb-2.5 ${
-                              isEditorial ? 'aspect-[3/4]' : 'h-36'
-                            }`}
-                          >
-                            <div
-                              style={{ transform: `scale(${stateStyle.imageScale})` }}
-                              className="w-full h-full flex items-center justify-center transition-transform duration-150"
-                            >
-                              {sku.customImageUrl ? (
-                                <img
-                                  src={sku.customImageUrl}
-                                  alt={sku.title}
-                                  referrerPolicy="no-referrer"
-                                  className={`max-h-full w-full ${
-                                    card.imageFit === 'cover' ? 'object-cover h-full' : 'object-contain'
-                                  }`}
-                                />
-                              ) : (
-                                <ProductIllustration
-                                  artworkId={effectiveArtwork}
-                                  className={`max-h-full ${
-                                    card.imageFit === 'cover' ? 'w-full scale-110' : 'w-auto'
-                                  }`}
-                                />
-                              )}
-                            </div>
-
-                            {/* Dynamic / Conditional Badge */}
-                            {renderState.effectiveBadge && card.preset !== 'minimal' && !isHeatmap && (
-                              <span
-                                className={`absolute top-2 left-2 px-1.5 py-0.5 rounded text-[10px] font-medium ${
-                                  renderState.isSoldOut
-                                    ? 'bg-rose-600 text-white'
-                                    : 'bg-zinc-900/85 text-white'
-                                }`}
-                              >
-                                {renderState.effectiveBadge}
-                              </span>
-                            )}
-
-                            {/* Actionable Heatmap Conversion Layer */}
-                            {isHeatmap && (
-                              <div
-                                onClick={(e) => e.stopPropagation()}
-                                className={`absolute inset-0 bg-gradient-to-t ${heatmapBg} border rounded-md p-1.5 flex flex-col justify-between`}
-                              >
-                                <div className="flex items-center justify-between gap-1">
-                                  <span
-                                    className={`px-1.5 py-0.5 rounded text-[9px] font-semibold ${
-                                      tier === 'high'
-                                        ? 'bg-emerald-600 text-white'
-                                        : tier === 'medium'
-                                          ? 'bg-amber-500 text-zinc-950'
-                                          : 'bg-rose-600 text-white'
-                                    }`}
-                                  >
-                                    {tier === 'high'
-                                      ? 'High'
-                                      : tier === 'medium'
-                                        ? 'Warm'
-                                        : 'Low ATC'}
-                                  </span>
-                                  <span className="px-1.5 py-0.5 rounded bg-zinc-950/85 text-white font-mono text-[9px] tabular-nums">
-                                    Opp {opportunityScore}
-                                  </span>
-                                </div>
-
-                                {/* 1-click Actionable CRO buttons */}
-                                <div className="flex flex-wrap items-center gap-1 justify-center">
-                                  <button
-                                    type="button"
-                                    title="Pin card to top of grid"
-                                    onClick={() => onQuickOptimizeCard(cardId, 'pin-top')}
-                                    className="px-1 py-0.5 rounded bg-zinc-950/90 hover:bg-blue-600 text-white text-[9px] font-medium flex items-center gap-0.5"
-                                  >
-                                    <ArrowUp className="w-2.5 h-2.5" />
-                                    <span>Top</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    title="Switch card to Quick Buy preset"
-                                    onClick={() => onQuickOptimizeCard(cardId, 'quick-buy')}
-                                    className="px-1 py-0.5 rounded bg-zinc-950/90 hover:bg-emerald-600 text-white text-[9px] font-medium flex items-center gap-0.5"
-                                  >
-                                    <Zap className="w-2.5 h-2.5" />
-                                    <span>Quick</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    title="Enable sale badge"
-                                    onClick={() => onQuickOptimizeCard(cardId, 'enable-badge')}
-                                    className="px-1 py-0.5 rounded bg-zinc-950/90 hover:bg-amber-600 text-white text-[9px] font-medium flex items-center gap-0.5"
-                                  >
-                                    <Tag className="w-2.5 h-2.5" />
-                                    <span>Badge</span>
-                                  </button>
-                                </div>
-
-                                <div className="flex items-center justify-between text-[9px] font-mono tabular-nums bg-zinc-950/80 text-zinc-100 px-1.5 py-0.5 rounded">
-                                  <span>{sku.analytics.addToCartRate}% ATC</span>
-                                  <span>${sku.analytics.revenue.toLocaleString()}</span>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Card Metadata & Price */}
-                          <div
-                            className={`flex-1 flex flex-col ${
-                              card.textAlign === 'center'
-                                ? 'items-center text-center'
-                                : card.textAlign === 'right'
-                                  ? 'items-end text-right'
-                                  : 'items-start text-left'
-                            }`}
-                          >
-                            {card.preset !== 'minimal' && (
-                              <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 font-medium">
-                                <span>{sku.category}</span>
-                                {renderState.sizesCountLabel && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span>{renderState.sizesCountLabel}</span>
-                                  </>
-                                )}
-                              </div>
-                            )}
-
-                            <h3 className="text-[13px] font-semibold text-zinc-900 leading-snug mt-0.5">
-                              {card.bindings.titleField === 'product.sku'
-                                ? sku.sku
-                                : sku.title}
-                            </h3>
-
-                            <div className="flex items-baseline gap-2 mt-1">
-                              <span
-                                className={`text-sm text-zinc-950 tabular-nums ${
-                                  card.priceTypography === 'mono'
-                                    ? 'font-mono font-semibold'
-                                    : card.priceTypography === 'medium'
-                                      ? 'font-medium'
-                                      : 'font-bold'
-                                }`}
-                              >
-                                ${effectivePrice.toFixed(2)}
-                              </span>
-                              {card.showOriginalPrice && sku.compareAtPrice && (
-                                <span className="text-xs text-zinc-400 line-through tabular-nums">
-                                  ${sku.compareAtPrice.toFixed(2)}
-                                </span>
-                              )}
-                            </div>
-
-                            {renderState.lowStockLabel && card.preset !== 'minimal' && (
-                              <span
-                                className={`mt-1 text-[10px] font-medium ${
-                                  renderState.isSoldOut ? 'text-rose-600' : 'text-amber-700'
-                                }`}
-                              >
-                                {renderState.lowStockLabel}
-                              </span>
-                            )}
-
-                            {/* Colorway Variants inside Card */}
-                            {sku.variants && sku.variants.length > 0 && card.preset !== 'minimal' && (
-                              <div
-                                className="mt-2 flex items-center gap-1.5"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                {sku.variants.map((variant) => {
-                                  const isVarSelected = activeVariant?.id === variant.id;
-                                  return (
-                                    <button
-                                      key={variant.id}
-                                      type="button"
-                                      title={variant.name}
-                                      aria-label={`Select colorway ${variant.name} for ${sku.title}`}
-                                      onClick={() =>
-                                        setSelectedVariants((prev) => ({
-                                          ...prev,
-                                          [cardId]: variant.id,
-                                        }))
-                                      }
-                                      style={{ backgroundColor: variant.colorHex }}
-                                      className={`w-4 h-4 rounded-full border transition-transform ${
-                                        isVarSelected
-                                          ? 'ring-2 ring-zinc-900 ring-offset-1 border-white scale-110'
-                                          : 'border-zinc-300 hover:scale-105'
-                                      }`}
-                                    />
-                                  );
-                                })}
-                              </div>
-                            )}
-
-                            {/* Smart Card Preset: Quick-Order inline size selector */}
-                            {card.preset === 'quick-order' && !renderState.isSoldOut && (
-                              <div
-                                className="mt-2.5 w-full flex flex-wrap gap-1"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                {sku.sizes.slice(0, 4).map((sz) => (
-                                  <button
-                                    key={sz}
-                                    type="button"
-                                    onClick={() =>
-                                      setSelectedSizes((prev) => ({
-                                        ...prev,
-                                        [cardId]: sz,
-                                      }))
-                                    }
-                                    className={`flex-1 min-w-[30px] py-1 text-[10px] font-mono rounded border transition-colors ${
-                                      activeSize === sz
-                                        ? 'bg-zinc-900 text-white border-zinc-900'
-                                        : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:border-zinc-400'
-                                    }`}
-                                  >
-                                    {sz}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Action Button (Editorial preset reveals on hover / selection) */}
-                          <button
-                            type="button"
-                            disabled={renderState.isSoldOut}
-                            onClick={(e) => {
-                              if (isPreview) {
-                                e.stopPropagation();
-                                if (!renderState.isSoldOut) {
-                                  onAddToCart(sku, activeSize, activeVariant?.id);
-                                  onSetCartOpen(true);
-                                }
-                              }
-                            }}
-                            style={{
-                              backgroundColor: renderState.isSoldOut
-                                ? '#E4E4E7'
-                                : stateStyle.buttonBg,
-                              color: renderState.isSoldOut
-                                ? '#71717A'
-                                : stateStyle.buttonText,
-                              borderRadius: buttonRadius,
-                            }}
-                            className={`mt-3 w-full py-2 px-3 text-xs font-semibold transition-all disabled:cursor-not-allowed ${
-                              isEditorial && !isSelected
-                                ? 'opacity-0 group-hover/card:opacity-100'
-                                : 'opacity-100'
-                            }`}
-                          >
-                            {renderState.effectiveButtonLabel}
-                          </button>
+                          <span className="text-zinc-700 truncate">
+                            {item.quantity}× {sku.title} ({item.size})
+                          </span>
+                          <span className="font-mono tabular-nums text-zinc-950 font-medium">
+                            ${(sku.price * item.quantity).toFixed(2)}
+                          </span>
                         </div>
                       );
                     })}
                   </div>
-                )}
+
+                  {targetDoc.checkout.showPromoField && (
+                    <div className="flex gap-1.5 min-w-0" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="text"
+                        value={promoCodeInput}
+                        onChange={(e) => setPromoCodeInput(e.target.value)}
+                        placeholder="Promo (KINETIC15)"
+                        className="min-w-0 flex-1 px-2.5 py-1.5 rounded border border-zinc-300 bg-white text-xs text-zinc-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setAppliedPromo(promoCodeInput.trim().toUpperCase())}
+                        className="shrink-0 px-2.5 py-1.5 rounded bg-zinc-200 hover:bg-zinc-300 text-xs font-medium text-zinc-900"
+                      >
+                        Apply
+                      </button>
+                    </div>
+                  )}
+
+                  {cartSummary.appliedPromoLabel && (
+                    <div className="flex justify-between text-[11px] text-emerald-700 font-medium">
+                      <span>{cartSummary.appliedPromoLabel}</span>
+                      <span className="font-mono">-${cartSummary.discountAmount.toFixed(2)}</span>
+                    </div>
+                  )}
+
+                  <div className="pt-2 border-t border-zinc-200 flex items-center justify-between text-sm font-bold text-zinc-950">
+                    <span>Total</span>
+                    <span className="font-mono tabular-nums">${cartSummary.finalTotal.toFixed(2)}</span>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={cart.length === 0}
+                    style={{ backgroundColor: targetDoc.themeTokens.primaryAction }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCheckoutDone(true);
+                      onClearCart();
+                    }}
+                    className="w-full py-2.5 rounded-lg text-xs font-semibold text-white disabled:opacity-40"
+                  >
+                    {targetDoc.checkout.ctaLabel}
+                  </button>
+                </div>
               </div>
             )}
           </section>
+        ) : (
+          /* HOME PAGE CONTENT */
+          <>
+            {/* 2. HERO BANNER */}
+            {heroNode?.visible && (
+              <section
+                onClick={(e) => handleSelectableClick('page-hero', e, targetDoc)}
+                className={`relative px-5 pt-5 pb-4 ${
+                  !isPreview && selectedId === 'page-hero'
+                    ? 'ring-2 ring-inset ring-blue-500'
+                    : !isPreview
+                      ? 'hover:ring-1 hover:ring-inset hover:ring-blue-400/50 cursor-pointer'
+                      : ''
+                }`}
+              >
+                {!isPreview && selectedId === 'page-hero' && (
+                  <span className="absolute top-2 left-5 px-1.5 py-0.5 bg-blue-600 text-white text-[10px] font-medium rounded z-20">
+                    Hero Banner ({bp})
+                  </span>
+                )}
+
+                <div className={`grid gap-4 ${bp === 'mobile' ? 'grid-cols-1' : 'grid-cols-12'}`}>
+                  <div
+                    style={{
+                      paddingTop: `${resolvedHero.paddingY}px`,
+                      paddingBottom: `${resolvedHero.paddingY}px`,
+                    }}
+                    className={`relative ${
+                      bp === 'mobile' ? 'col-span-1' : 'col-span-8'
+                    } rounded-xl bg-gradient-to-br from-zinc-100 via-zinc-50 to-slate-100 border border-zinc-200/80 px-6 flex overflow-hidden ${
+                      bp === 'mobile' ? 'flex-col gap-4' : 'items-center justify-between gap-4'
+                    }`}
+                  >
+                    {/* Milestone 1.2 Interactive Hero PaddingY Handle */}
+                    {allowInlineAndHandles && showGuides && !isPreview && selectedId === 'page-hero' && (
+                      <div
+                        role="slider"
+                        aria-label="Hero padding Y handle"
+                        aria-valuenow={resolvedHero.paddingY}
+                        onPointerDown={(e) =>
+                          beginSpacingDrag(e, 'y', resolvedHero.paddingY, 16, 64, 'hero padY', (py) => {
+                            onUpdateDoc((prev) => {
+                              if (bp === 'desktop') {
+                                return { ...prev, hero: { ...prev.hero, paddingY: py } };
+                              }
+                              return {
+                                ...prev,
+                                hero: {
+                                  ...prev.hero,
+                                  breakpoints: {
+                                    ...prev.hero.breakpoints,
+                                    [bp]: { ...prev.hero.breakpoints[bp], paddingY: py },
+                                  },
+                                },
+                              };
+                            });
+                          })
+                        }
+                        title="Drag to adjust Hero vertical padding (4px snap)"
+                        className="absolute bottom-1 left-1/2 -translate-x-1/2 h-3 px-2 rounded bg-blue-600/90 text-white font-mono text-[9px] flex items-center gap-1 cursor-ns-resize z-30 shadow"
+                      >
+                        <span>↕ padY {resolvedHero.paddingY}px</span>
+                      </div>
+                    )}
+
+                    <div
+                      className={`max-w-sm ${
+                        targetDoc.hero.alignment === 'center'
+                          ? 'text-center mx-auto'
+                          : targetDoc.hero.alignment === 'right'
+                            ? 'text-right ml-auto'
+                            : 'text-left'
+                      }`}
+                    >
+                      {editingInlineId === 'hero.headline' && allowInlineAndHandles ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          value={inlineDraft}
+                          onChange={(e) => setInlineDraft(e.target.value)}
+                          onClick={(e) => e.stopPropagation()}
+                          onBlur={() => commitInlineEdit('hero.headline', inlineDraft)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') commitInlineEdit('hero.headline', inlineDraft);
+                            if (e.key === 'Escape') setEditingInlineId(null);
+                          }}
+                          aria-label="Edit hero headline inline"
+                          className="w-full bg-white border-2 border-blue-500 rounded px-2 py-1 font-bold text-zinc-950 text-lg focus:outline-none"
+                        />
+                      ) : (
+                        <h1
+                          onDoubleClick={(e) =>
+                            allowInlineAndHandles &&
+                            startInlineEdit('hero.headline', targetDoc.hero.headline, e)
+                          }
+                          title={!isPreview ? tr(locale, 'inlineEditHint') : undefined}
+                          style={{
+                            fontSize: `${resolvedHero.headlineSize}px`,
+                            fontFamily:
+                              targetDoc.themeTokens.fontHeading === 'Outfit'
+                                ? 'var(--font-display)'
+                                : 'var(--font-sans)',
+                          }}
+                          className="font-bold leading-[1.15] tracking-tight text-zinc-950 text-balance"
+                        >
+                          {targetDoc.hero.headline}
+                        </h1>
+                      )}
+
+                      {editingInlineId === 'hero.subtitle' && allowInlineAndHandles ? (
+                        <textarea
+                          rows={2}
+                          autoFocus
+                          value={inlineDraft}
+                          onChange={(e) => setInlineDraft(e.target.value)}
+                          onClick={(e) => e.stopPropagation()}
+                          onBlur={() => commitInlineEdit('hero.subtitle', inlineDraft)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              commitInlineEdit('hero.subtitle', inlineDraft);
+                            }
+                            if (e.key === 'Escape') setEditingInlineId(null);
+                          }}
+                          aria-label="Edit hero subtitle inline"
+                          className="mt-2 w-full bg-white border-2 border-blue-500 rounded px-2 py-1 text-xs text-zinc-800 focus:outline-none resize-none"
+                        />
+                      ) : (
+                        <p
+                          onDoubleClick={(e) =>
+                            allowInlineAndHandles &&
+                            startInlineEdit('hero.subtitle', targetDoc.hero.subtitle, e)
+                          }
+                          title={!isPreview ? tr(locale, 'inlineEditHint') : undefined}
+                          className="mt-2.5 text-xs sm:text-[13px] leading-relaxed text-zinc-600"
+                        >
+                          {targetDoc.hero.subtitle}
+                        </p>
+                      )}
+
+                      {editingInlineId === 'hero.ctaLabel' && allowInlineAndHandles ? (
+                        <input
+                          type="text"
+                          autoFocus
+                          value={inlineDraft}
+                          onChange={(e) => setInlineDraft(e.target.value)}
+                          onClick={(e) => e.stopPropagation()}
+                          onBlur={() => commitInlineEdit('hero.ctaLabel', inlineDraft)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') commitInlineEdit('hero.ctaLabel', inlineDraft);
+                            if (e.key === 'Escape') setEditingInlineId(null);
+                          }}
+                          aria-label="Edit hero CTA label inline"
+                          className="mt-4 bg-white border-2 border-blue-500 rounded px-3 py-1.5 text-xs font-semibold text-zinc-950 focus:outline-none"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onDoubleClick={(e) =>
+                            allowInlineAndHandles &&
+                            startInlineEdit('hero.ctaLabel', targetDoc.hero.ctaLabel, e)
+                          }
+                          onClick={(e) => {
+                            if (isPreview) {
+                              e.stopPropagation();
+                              setCategoryFilter('All');
+                            }
+                          }}
+                          style={{ backgroundColor: targetDoc.hero.ctaBg }}
+                          className="mt-4 px-4 py-2 rounded-md text-xs font-semibold text-white hover:opacity-90 transition-opacity"
+                        >
+                          {targetDoc.hero.ctaLabel}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="w-full sm:w-44 shrink-0">
+                      <HeroVisualArtwork />
+                    </div>
+                  </div>
+
+                  {bp !== 'mobile' && (
+                    <div
+                      style={{ backgroundColor: targetDoc.hero.accentCardBg }}
+                      className="col-span-4 rounded-xl border border-zinc-200/80 p-4 flex flex-col justify-between overflow-hidden"
+                    >
+                      <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500">
+                        <span>Capsule 04</span>
+                        <span className="font-mono tabular-nums">480 GSM</span>
+                      </div>
+                      <div className="flex items-center justify-center gap-1 my-2">
+                        <div className="w-20 h-20">
+                          <ProductIllustration artworkId="hoodie-obsidian" />
+                        </div>
+                        <div className="w-20 h-20 -ml-5">
+                          <ProductIllustration artworkId="hoodie-sand" />
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-semibold text-zinc-900">
+                          Heavyweight Fleece
+                        </span>
+                        <span className="text-xs font-mono tabular-nums text-zinc-600">
+                          From $74
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* 2B. TRUST BADGES STRIP */}
+            {trustNode?.visible && (
+              <section
+                onClick={(e) => handleSelectableClick('page-trust-badges', e, targetDoc)}
+                className={`mx-5 mb-4 rounded-lg border border-zinc-200 bg-zinc-50/80 px-4 py-3 grid gap-3 ${
+                  bp === 'mobile' ? 'grid-cols-1' : 'grid-cols-3'
+                } ${
+                  !isPreview && selectedId === 'page-trust-badges'
+                    ? 'ring-2 ring-blue-500'
+                    : !isPreview
+                      ? 'hover:border-blue-300 cursor-pointer'
+                      : ''
+                }`}
+              >
+                {targetDoc.trustBadges.items.map((item, idx) => (
+                  <div key={item.id} className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-md bg-white border border-zinc-200 flex items-center justify-center text-zinc-700 shrink-0">
+                      {idx === 0 ? (
+                        <Truck className="w-3.5 h-3.5" />
+                      ) : idx === 1 ? (
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      ) : (
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-zinc-900 truncate">
+                        {item.title}
+                      </div>
+                      <div className="text-[11px] text-zinc-500 truncate">
+                        {item.subtitle}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </section>
+            )}
+
+            {/* 2C. FEATURED COLLECTION */}
+            {featuredNode?.visible && (
+              <section
+                onClick={(e) => handleSelectableClick('page-featured-collection', e, targetDoc)}
+                className={`mx-5 mb-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4 ${
+                  !isPreview && selectedId === 'page-featured-collection'
+                    ? 'ring-2 ring-blue-500'
+                    : !isPreview
+                      ? 'hover:border-blue-300 cursor-pointer'
+                      : ''
+                }`}
+              >
+                <div className="flex items-center justify-between mb-3">
+                  <div>
+                    <h2 className="font-display text-sm font-bold text-zinc-950">
+                      {targetDoc.featuredCollection.title}
+                    </h2>
+                    <p className="text-[11px] text-zinc-500">
+                      {targetDoc.featuredCollection.subtitle}
+                    </p>
+                  </div>
+                  <span className="text-[10px] font-mono text-amber-700 bg-amber-100 px-2 py-0.5 rounded">
+                    Pinned Capsule
+                  </span>
+                </div>
+                <div className={`grid gap-3 ${bp === 'mobile' ? 'grid-cols-1' : 'grid-cols-3'}`}>
+                  {targetDoc.featuredCollection.pinnedSkuIds.map((sid) => {
+                    const sku = getSkuById(sid, catalog);
+                    return (
+                      <div
+                        key={sid}
+                        className="bg-white border border-zinc-200 rounded-md p-2.5 flex items-center gap-3"
+                      >
+                        <div className="w-12 h-12 rounded bg-zinc-100 flex items-center justify-center p-1 shrink-0">
+                          <ProductIllustration artworkId={sku.artworkId} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-zinc-900 truncate">
+                            {sku.title}
+                          </div>
+                          <div className="text-[11px] font-mono tabular-nums text-zinc-600">
+                            ${sku.price.toFixed(2)}
+                          </div>
+                        </div>
+                        {isPreview && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onAddToCart(sku, sku.sizes[0]);
+                              onSetCartOpen(true);
+                            }}
+                            className="px-2 py-1 rounded bg-zinc-900 text-white text-[10px] font-semibold"
+                          >
+                            Add
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* 3. PRODUCT CATALOG */}
+            {catalogNode?.visible && (
+              <section
+                onClick={(e) => handleSelectableClick('page-catalog', e, targetDoc)}
+                className={`relative ${
+                  !isPreview && selectedId === 'page-catalog'
+                    ? 'ring-2 ring-inset ring-emerald-500'
+                    : ''
+                }`}
+              >
+                {/* Filters Bar */}
+                {filtersNode?.visible && (
+                  <div
+                    onClick={(e) => handleSelectableClick('page-filters', e, targetDoc)}
+                    className={`px-5 py-3 border-y border-zinc-100 flex flex-wrap items-center justify-between gap-3 bg-white ${
+                      !isPreview && selectedId === 'page-filters'
+                        ? 'ring-2 ring-inset ring-blue-500'
+                        : !isPreview
+                          ? 'hover:bg-zinc-50/70 cursor-pointer'
+                          : ''
+                    }`}
+                  >
+                    <div
+                      className={
+                        targetDoc.filters.styleVariant === 'underline'
+                          ? 'flex items-center gap-4 border-b border-zinc-200'
+                          : 'flex items-center gap-1 bg-zinc-100 p-1 rounded-lg'
+                      }
+                    >
+                      {(['All', 'Sneakers', 'Hoodies', 'Sale'] as const).map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCategoryFilter(cat);
+                          }}
+                          className={
+                            targetDoc.filters.styleVariant === 'underline'
+                              ? `pb-1.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
+                                  categoryFilter === cat
+                                    ? 'border-zinc-950 text-zinc-950'
+                                    : 'border-transparent text-zinc-500 hover:text-zinc-900'
+                                }`
+                              : `px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                                  categoryFilter === cat
+                                    ? 'bg-white text-zinc-950 shadow-sm'
+                                    : 'text-zinc-600 hover:text-zinc-900'
+                                }`
+                          }
+                        >
+                          {cat === 'Sale' ? 'On Sale' : cat}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {targetDoc.filters.showSearchInput && (
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            onClick={(e) => e.stopPropagation()}
+                            placeholder="Search catalog..."
+                            aria-label="Search catalog products"
+                            className="pl-8 pr-3 py-1.5 text-xs rounded-md border border-zinc-200 bg-zinc-50 text-zinc-800 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400 w-36"
+                          />
+                        </div>
+                      )}
+                      {targetDoc.filters.showSortSelect && (
+                        <select
+                          value={sortBy}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                          aria-label="Sort catalog"
+                          className="px-2.5 py-1.5 text-xs rounded-md border border-zinc-200 bg-white text-zinc-700 focus:outline-none focus:border-zinc-400"
+                        >
+                          <option value="featured">Featured</option>
+                          <option value="price-asc">Price: Low to High</option>
+                          <option value="price-desc">Price: High to Low</option>
+                          <option value="atc">Top Converting</option>
+                        </select>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* ITEM GRID */}
+                {gridNode?.visible && (
+                  <div
+                    onClick={(e) => handleSelectableClick('page-grid', e, targetDoc)}
+                    onDragOver={(e) => {
+                      if (isPreview) return;
+                      e.preventDefault();
+                    }}
+                    onDrop={(e) => {
+                      if (isPreview) return;
+                      const skuId = e.dataTransfer.getData('application/store-sku-id');
+                      if (skuId) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onDropSkuAtCard(skuId);
+                      }
+                    }}
+                    style={{
+                      paddingLeft: `${resolvedGrid.paddingX}px`,
+                      paddingRight: `${resolvedGrid.paddingX}px`,
+                      paddingTop: `${resolvedGrid.paddingY}px`,
+                      paddingBottom: `${resolvedGrid.paddingY}px`,
+                    }}
+                    className={`relative ${
+                      !isPreview && selectedId === 'page-grid'
+                        ? 'ring-2 ring-inset ring-blue-500 bg-blue-50/20'
+                        : ''
+                    }`}
+                  >
+                    {/* Milestone 1.2: Visual Interactive Spacing Handles on Item Grid */}
+                    {allowInlineAndHandles && showGuides && !isPreview && selectedId === 'page-grid' && (
+                      <>
+                        {/* Padding Y Drag Handle */}
+                        <div
+                          role="slider"
+                          aria-label="Grid vertical padding handle"
+                          aria-valuenow={resolvedGrid.paddingY}
+                          onPointerDown={(e) =>
+                            beginSpacingDrag(e, 'y', resolvedGrid.paddingY, 8, 64, 'padY', (py) => {
+                              onUpdateDoc((prev) => {
+                                if (bp === 'desktop') {
+                                  return { ...prev, grid: { ...prev.grid, paddingY: py } };
+                                }
+                                return {
+                                  ...prev,
+                                  grid: {
+                                    ...prev.grid,
+                                    breakpoints: {
+                                      ...prev.grid.breakpoints,
+                                      [bp]: { ...prev.grid.breakpoints[bp], paddingY: py },
+                                    },
+                                  },
+                                };
+                              });
+                            })
+                          }
+                          title="Drag to adjust grid vertical padding (4px snap)"
+                          className="absolute top-1 left-1/2 -translate-x-1/2 h-4 px-2 rounded bg-blue-600 text-white font-mono text-[9px] flex items-center cursor-ns-resize z-30 shadow"
+                        >
+                          ↕ padY {resolvedGrid.paddingY}px
+                        </div>
+
+                        {/* Padding X Drag Handle */}
+                        <div
+                          role="slider"
+                          aria-label="Grid horizontal padding handle"
+                          aria-valuenow={resolvedGrid.paddingX}
+                          onPointerDown={(e) =>
+                            beginSpacingDrag(e, 'x', resolvedGrid.paddingX, 8, 64, 'padX', (px) => {
+                              onUpdateDoc((prev) => {
+                                if (bp === 'desktop') {
+                                  return { ...prev, grid: { ...prev.grid, paddingX: px } };
+                                }
+                                return {
+                                  ...prev,
+                                  grid: {
+                                    ...prev.grid,
+                                    breakpoints: {
+                                      ...prev.grid.breakpoints,
+                                      [bp]: { ...prev.grid.breakpoints[bp], paddingX: px },
+                                    },
+                                  },
+                                };
+                              });
+                            })
+                          }
+                          title="Drag to adjust grid horizontal padding (4px snap)"
+                          className="absolute top-1/2 left-1 -translate-y-1/2 px-1.5 py-1 rounded bg-indigo-600 text-white font-mono text-[9px] cursor-ew-resize z-30 shadow"
+                        >
+                          ↔ {resolvedGrid.paddingX}px
+                        </div>
+
+                        {/* Interactive Row/Col Gap Controls */}
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="mb-2.5 mt-3 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono bg-blue-600/10 border border-blue-500/30 rounded px-2.5 py-1 text-blue-700"
+                        >
+                          <span>
+                            Item Grid ({bp}) · {targetDoc.grid.sourceMode.toUpperCase()} · {resolvedGrid.columns} cols
+                          </span>
+                          <div className="flex items-center gap-3">
+                            <label className="flex items-center gap-1">
+                              <span>rowGap: {resolvedGrid.rowGap}px</span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={48}
+                                step={4}
+                                value={resolvedGrid.rowGap}
+                                onChange={(e) =>
+                                  onUpdateDoc((prev) => ({
+                                    ...prev,
+                                    grid: updateGridGap(prev.grid, 'row', Number(e.target.value), bp),
+                                  }))
+                                }
+                                aria-label="Canvas row gap handle"
+                                className="w-16 accent-blue-600"
+                              />
+                            </label>
+                            <label className="flex items-center gap-1">
+                              <span>colGap: {resolvedGrid.colGap}px</span>
+                              <input
+                                type="range"
+                                min={0}
+                                max={48}
+                                step={4}
+                                value={resolvedGrid.colGap}
+                                onChange={(e) =>
+                                  onUpdateDoc((prev) => ({
+                                    ...prev,
+                                    grid: updateGridGap(prev.grid, 'col', Number(e.target.value), bp),
+                                  }))
+                                }
+                                aria-label="Canvas col gap handle"
+                                className="w-16 accent-indigo-600"
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      </>
+                    )}
+
+                    {sortedItems.length === 0 ? (
+                      <div className="py-12 text-center border border-dashed border-zinc-300 rounded-lg">
+                        <p className="text-sm font-medium text-zinc-700">
+                          No products match the current filter
+                        </p>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCategoryFilter('All');
+                            setSearchQuery('');
+                          }}
+                          className="mt-2 px-3 py-1.5 text-xs font-medium bg-zinc-900 text-white rounded-md"
+                        >
+                          Clear Filters
+                        </button>
+                      </div>
+                    ) : (
+                      <div
+                        data-testid={isSecondaryFrame ? 'item-grid-secondary' : 'item-grid'}
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: gridCols,
+                          rowGap: `${resolvedGrid.rowGap}px`,
+                          columnGap: `${resolvedGrid.colGap}px`,
+                        }}
+                      >
+                        {sortedItems.map(({ cardId, card, sku, isPinned, isVirtual, appliedAutoFomo }, idx) => {
+                          const node = targetDoc.nodes[cardId];
+                          const isSelected = !isPreview && !isSecondaryFrame && selectedId === cardId;
+                          const isHovered = hoveredCardId === cardId;
+
+                          const previewState: InteractionState = isSelected
+                            ? activeInspectorState
+                            : isHovered
+                              ? 'hover'
+                              : 'normal';
+
+                          const { stateStyle, cardRadius, buttonRadius } =
+                            resolveCardEffectiveStyles(targetDoc, card, previewState);
+
+                          const renderState = resolveCardRenderState(card, sku);
+                          const activeVariant =
+                            sku.variants?.find((v) => v.id === selectedVariants[cardId]) ??
+                            sku.variants?.[0];
+                          const effectiveArtwork = activeVariant?.artworkId ?? sku.artworkId;
+                          const effectivePrice = sku.price + (activeVariant?.priceDelta ?? 0);
+                          const activeSize =
+                            selectedSizes[cardId] ?? sku.sizes[Math.min(1, sku.sizes.length - 1)];
+
+                          const tier = classifyConversionTier(sku.analytics.addToCartRate);
+                          const opportunityScore = computeOpportunityScore(
+                            sku.analytics.views,
+                            sku.analytics.addToCartRate,
+                          );
+
+                          const heatmapBg =
+                            tier === 'high'
+                              ? 'from-emerald-500/20 via-emerald-500/5 to-transparent border-emerald-500/50'
+                              : tier === 'medium'
+                                ? 'from-amber-500/20 via-amber-500/5 to-transparent border-amber-500/50'
+                                : 'from-rose-500/20 via-rose-500/5 to-transparent border-rose-500/50';
+
+                          const shadowClass =
+                            stateStyle.shadowLevel === 'lg'
+                              ? 'shadow-lg'
+                              : stateStyle.shadowLevel === 'md'
+                                ? 'shadow-md'
+                                : stateStyle.shadowLevel === 'sm'
+                                  ? 'shadow-sm'
+                                  : '';
+
+                          const isEditorial = card.preset === 'editorial';
+
+                          // Milestone 2.3 Token Dependency Highlighting
+                          const tokenHighlightActive =
+                            !isPreview && hoveredTokenType !== null;
+                          const isTokenLinked = card.useGlobalTokens;
+
+                          return (
+                            <div
+                              key={cardId}
+                              data-testid={`product-card-${cardId}`}
+                              data-token-linked={String(isTokenLinked)}
+                              draggable={!isPreview && !node?.locked && !isSecondaryFrame && !isVirtual}
+                              onDragStart={(e) => {
+                                if (isPreview || isVirtual) return;
+                                setDraggedCardId(cardId);
+                                e.dataTransfer.setData('application/store-card-id', cardId);
+                                e.dataTransfer.effectAllowed = 'move';
+                              }}
+                              onDragOver={(e) => {
+                                if (isPreview || isVirtual) return;
+                                e.preventDefault();
+                                if (dragOverCardId !== cardId) setDragOverCardId(cardId);
+                              }}
+                              onDragLeave={() => {
+                                if (dragOverCardId === cardId) setDragOverCardId(null);
+                              }}
+                              onDrop={(e) => {
+                                if (isPreview || isVirtual) return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setDragOverCardId(null);
+                                const skuId = e.dataTransfer.getData('application/store-sku-id');
+                                const srcCardId =
+                                  e.dataTransfer.getData('application/store-card-id') || draggedCardId;
+                                if (skuId) {
+                                  onDropSkuAtCard(skuId, cardId);
+                                } else if (srcCardId && srcCardId !== cardId) {
+                                  onReorderCards(srcCardId, cardId);
+                                }
+                                setDraggedCardId(null);
+                              }}
+                              onDragEnd={() => {
+                                setDraggedCardId(null);
+                                setDragOverCardId(null);
+                              }}
+                              onMouseEnter={() => setHoveredCardId(cardId)}
+                              onMouseLeave={() => setHoveredCardId(null)}
+                              onClick={(e) => {
+                                if (isPreview) {
+                                  e.stopPropagation();
+                                  onSelectPdpSku(sku.id);
+                                  onPageChange('pdp');
+                                  return;
+                                }
+                                if (!isVirtual) {
+                                  handleSelectableClick(cardId, e, targetDoc);
+                                }
+                              }}
+                              style={{
+                                backgroundColor: stateStyle.cardBg,
+                                borderColor:
+                                  tokenHighlightActive && !isTokenLinked
+                                    ? '#F59E0B'
+                                    : dragOverCardId === cardId
+                                      ? '#8B5CF6'
+                                      : isSelected
+                                        ? '#3B82F6'
+                                        : stateStyle.borderColor,
+                                borderRadius: cardRadius,
+                                padding: `${card.cardPadding}px`,
+                                transform: `translateY(${stateStyle.cardLiftY}px)`,
+                              }}
+                              className={`group/card relative transition-all duration-150 flex flex-col ${shadowClass} ${
+                                tokenHighlightActive
+                                  ? isTokenLinked
+                                    ? 'border ring-2 ring-blue-500 ring-offset-1 ring-offset-white'
+                                    : 'border-2 border-dashed border-amber-500'
+                                  : dragOverCardId === cardId
+                                    ? 'border ring-2 ring-violet-500'
+                                    : isSelected
+                                      ? 'border ring-2 ring-blue-500 ring-offset-2 ring-offset-white z-10'
+                                      : !isPreview
+                                        ? 'border hover:border-blue-300 cursor-pointer'
+                                        : 'border cursor-pointer'
+                              }`}
+                            >
+                              {/* Milestone 2.3 Token Dependency Badge */}
+                              {tokenHighlightActive && (
+                                <span
+                                  className={`absolute -top-2.5 right-1.5 px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold z-20 shadow-sm ${
+                                    isTokenLinked
+                                      ? 'bg-blue-600 text-white'
+                                      : 'bg-amber-500 text-zinc-950'
+                                  }`}
+                                >
+                                  {isTokenLinked
+                                    ? tr(locale, 'linkedTokenBadge')
+                                    : tr(locale, 'overrideTokenBadge')}
+                                </span>
+                              )}
+
+                              {/* Pinned / Auto FOMO Indicator */}
+                              {!tokenHighlightActive && !isHeatmap && (isPinned || appliedAutoFomo) && (
+                                <span className="absolute -top-2 left-2 px-1.5 py-0.5 rounded bg-zinc-900 text-white text-[9px] font-mono flex items-center gap-0.5 z-20">
+                                  {isPinned && <Pin className="w-2.5 h-2.5 text-amber-400" />}
+                                  <span>{isPinned ? 'Pinned' : 'FOMO'}</span>
+                                </span>
+                              )}
+
+                              {/* Active State Badge Indicator */}
+                              {isSelected && (
+                                <span
+                                  className={`absolute -bottom-4 right-1 px-1.5 py-0.5 text-[9px] font-mono font-semibold rounded shadow-sm z-20 ${
+                                    activeInspectorState === 'hover'
+                                      ? 'bg-amber-500 text-zinc-950'
+                                      : activeInspectorState === 'active'
+                                        ? 'bg-violet-600 text-white'
+                                        : 'bg-zinc-800 text-zinc-200'
+                                  }`}
+                                >
+                                  state: {activeInspectorState}
+                                </span>
+                              )}
+
+                              {/* Spacing Rulers around Selected Card */}
+                              {isSelected && showGuides && (
+                                <>
+                                  <div
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute -bottom-4 left-2 px-1.5 py-0.5 bg-blue-600 text-white font-mono text-[9px] rounded shadow-sm whitespace-nowrap z-20"
+                                  >
+                                    gap {resolvedGrid.rowGap}px
+                                  </div>
+                                  <div
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute top-1/2 -left-1 -translate-x-full -translate-y-1/2 px-1 py-0.5 bg-indigo-600 text-white font-mono text-[9px] rounded shadow-sm whitespace-nowrap z-20"
+                                  >
+                                    {resolvedGrid.colGap}px
+                                  </div>
+                                </>
+                              )}
+
+                              {/* Context Mini-Bar directly above Selected Card */}
+                              {isSelected && !isVirtual && (
+                                <div
+                                  role="toolbar"
+                                  aria-label="Selected card actions"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="absolute -top-10 left-0 bg-[#14171D] text-zinc-100 border border-white/15 rounded-md shadow-xl px-1.5 py-1 flex items-center gap-0.5 z-30 whitespace-nowrap"
+                                >
+                                  <button
+                                    type="button"
+                                    title="Duplicate card (Cmd+D)"
+                                    aria-label="Duplicate card"
+                                    onClick={() => onDuplicateCard(cardId)}
+                                    className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white"
+                                  >
+                                    <Copy className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Hide card"
+                                    aria-label="Hide card"
+                                    onClick={() => onHideNode(cardId)}
+                                    className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white"
+                                  >
+                                    <EyeOff className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Move left"
+                                    aria-label="Move card left"
+                                    disabled={idx === 0}
+                                    onClick={() => onMoveCard(cardId, 'prev')}
+                                    className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white disabled:opacity-30"
+                                  >
+                                    <ArrowLeft className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Move right"
+                                    aria-label="Move card right"
+                                    disabled={idx === sortedItems.length - 1}
+                                    onClick={() => onMoveCard(cardId, 'next')}
+                                    className="p-1 rounded hover:bg-white/10 text-zinc-300 hover:text-white disabled:opacity-30"
+                                  >
+                                    <ArrowRight className="w-3 h-3" />
+                                  </button>
+                                  <span className="w-px h-3.5 bg-white/15 mx-0.5" />
+                                  <button
+                                    type="button"
+                                    title="Select parent Item Grid"
+                                    aria-label="Select parent Item Grid"
+                                    onClick={() => onSelect('page-grid')}
+                                    className="px-1.5 py-0.5 rounded hover:bg-blue-600/30 text-[10px] font-medium text-blue-300 flex items-center gap-1"
+                                  >
+                                    <ArrowUp className="w-2.5 h-2.5" />
+                                    <span>Grid</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Delete card (Del)"
+                                    aria-label="Delete card"
+                                    onClick={() => onDeleteCard(cardId)}
+                                    className="p-1 rounded hover:bg-rose-500/20 text-zinc-400 hover:text-rose-300"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              )}
+
+                              {/* Product Image Container */}
+                              <div
+                                className={`relative rounded-md bg-zinc-100 flex items-center justify-center p-2 overflow-hidden mb-2.5 ${
+                                  isEditorial ? 'aspect-[3/4]' : 'h-36'
+                                }`}
+                              >
+                                <div
+                                  style={{ transform: `scale(${stateStyle.imageScale})` }}
+                                  className="w-full h-full flex items-center justify-center transition-transform duration-150"
+                                >
+                                  {sku.customImageUrl ? (
+                                    <img
+                                      src={sku.customImageUrl}
+                                      alt={sku.title}
+                                      referrerPolicy="no-referrer"
+                                      className={`max-h-full w-full ${
+                                        card.imageFit === 'cover' ? 'object-cover h-full' : 'object-contain'
+                                      }`}
+                                    />
+                                  ) : (
+                                    <ProductIllustration
+                                      artworkId={effectiveArtwork}
+                                      className={`max-h-full ${
+                                        card.imageFit === 'cover' ? 'w-full scale-110' : 'w-auto'
+                                      }`}
+                                    />
+                                  )}
+                                </div>
+
+                                {/* Dynamic / Conditional Badge */}
+                                {renderState.effectiveBadge && card.preset !== 'minimal' && !isHeatmap && (
+                                  <span
+                                    className={`absolute top-2 left-2 px-1.5 py-0.5 rounded text-[10px] font-medium ${
+                                      renderState.isSoldOut
+                                        ? 'bg-rose-600 text-white'
+                                        : 'bg-zinc-900/85 text-white'
+                                    }`}
+                                  >
+                                    {renderState.effectiveBadge}
+                                  </span>
+                                )}
+
+                                {/* Actionable Heatmap Conversion Layer */}
+                                {isHeatmap && (
+                                  <div
+                                    onClick={(e) => e.stopPropagation()}
+                                    className={`absolute inset-0 bg-gradient-to-t ${heatmapBg} border rounded-md p-1.5 flex flex-col justify-between`}
+                                  >
+                                    <div className="flex items-center justify-between gap-1">
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded text-[9px] font-semibold ${
+                                          tier === 'high'
+                                            ? 'bg-emerald-600 text-white'
+                                            : tier === 'medium'
+                                              ? 'bg-amber-500 text-zinc-950'
+                                              : 'bg-rose-600 text-white'
+                                        }`}
+                                      >
+                                        {tier === 'high'
+                                          ? 'High'
+                                          : tier === 'medium'
+                                            ? 'Warm'
+                                            : 'Low ATC'}
+                                      </span>
+                                      <span className="px-1.5 py-0.5 rounded bg-zinc-950/85 text-white font-mono text-[9px] tabular-nums">
+                                        Opp {opportunityScore}
+                                      </span>
+                                    </div>
+
+                                    {/* 1-click Actionable CRO buttons */}
+                                    <div className="flex flex-wrap items-center gap-1 justify-center">
+                                      <button
+                                        type="button"
+                                        title="Pin card to top of grid"
+                                        onClick={() => onQuickOptimizeCard(cardId, 'pin-top')}
+                                        className="px-1 py-0.5 rounded bg-zinc-950/90 hover:bg-blue-600 text-white text-[9px] font-medium flex items-center gap-0.5"
+                                      >
+                                        <ArrowUp className="w-2.5 h-2.5" />
+                                        <span>Top</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        title="Switch card to Quick Buy preset"
+                                        onClick={() => onQuickOptimizeCard(cardId, 'quick-buy')}
+                                        className="px-1 py-0.5 rounded bg-zinc-950/90 hover:bg-emerald-600 text-white text-[9px] font-medium flex items-center gap-0.5"
+                                      >
+                                        <Zap className="w-2.5 h-2.5" />
+                                        <span>Quick</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        title="Enable sale badge"
+                                        onClick={() => onQuickOptimizeCard(cardId, 'enable-badge')}
+                                        className="px-1 py-0.5 rounded bg-zinc-950/90 hover:bg-amber-600 text-white text-[9px] font-medium flex items-center gap-0.5"
+                                      >
+                                        <Tag className="w-2.5 h-2.5" />
+                                        <span>Badge</span>
+                                      </button>
+                                    </div>
+
+                                    <div className="flex items-center justify-between text-[9px] font-mono tabular-nums bg-zinc-950/80 text-zinc-100 px-1.5 py-0.5 rounded">
+                                      <span>{sku.analytics.addToCartRate}% ATC</span>
+                                      <span>${sku.analytics.revenue.toLocaleString()}</span>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Card Metadata & Price */}
+                              <div
+                                className={`flex-1 flex flex-col ${
+                                  card.textAlign === 'center'
+                                    ? 'items-center text-center'
+                                    : card.textAlign === 'right'
+                                      ? 'items-end text-right'
+                                      : 'items-start text-left'
+                                }`}
+                              >
+                                {card.preset !== 'minimal' && (
+                                  <div className="flex items-center gap-1.5 text-[11px] text-zinc-500 font-medium">
+                                    <span>{sku.category}</span>
+                                    {renderState.sizesCountLabel && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
+                                        <span>{renderState.sizesCountLabel}</span>
+                                      </>
+                                    )}
+                                  </div>
+                                )}
+
+                                <h3 className="text-[13px] font-semibold text-zinc-900 leading-snug mt-0.5">
+                                  {card.bindings.titleField === 'product.sku'
+                                    ? sku.sku
+                                    : sku.title}
+                                </h3>
+
+                                <div className="flex items-baseline gap-2 mt-1">
+                                  <span
+                                    className={`text-sm text-zinc-950 tabular-nums ${
+                                      card.priceTypography === 'mono'
+                                        ? 'font-mono font-semibold'
+                                        : card.priceTypography === 'medium'
+                                          ? 'font-medium'
+                                          : 'font-bold'
+                                    }`}
+                                  >
+                                    ${effectivePrice.toFixed(2)}
+                                  </span>
+                                  {card.showOriginalPrice && sku.compareAtPrice && (
+                                    <span className="text-xs text-zinc-400 line-through tabular-nums">
+                                      ${sku.compareAtPrice.toFixed(2)}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {renderState.lowStockLabel && card.preset !== 'minimal' && (
+                                  <span
+                                    className={`mt-1 text-[10px] font-medium ${
+                                      renderState.isSoldOut ? 'text-rose-600' : 'text-amber-700'
+                                    }`}
+                                  >
+                                    {renderState.lowStockLabel}
+                                  </span>
+                                )}
+
+                                {/* Colorway Variants inside Card */}
+                                {sku.variants && sku.variants.length > 0 && card.preset !== 'minimal' && (
+                                  <div
+                                    className="mt-2 flex items-center gap-1.5"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    {sku.variants.map((variant) => {
+                                      const isVarSelected = activeVariant?.id === variant.id;
+                                      return (
+                                        <button
+                                          key={variant.id}
+                                          type="button"
+                                          title={variant.name}
+                                          aria-label={`Select colorway ${variant.name} for ${sku.title}`}
+                                          onClick={() =>
+                                            setSelectedVariants((prev) => ({
+                                              ...prev,
+                                              [cardId]: variant.id,
+                                            }))
+                                          }
+                                          style={{ backgroundColor: variant.colorHex }}
+                                          className={`w-4 h-4 rounded-full border transition-transform ${
+                                            isVarSelected
+                                              ? 'ring-2 ring-zinc-900 ring-offset-1 border-white scale-110'
+                                              : 'border-zinc-300 hover:scale-105'
+                                          }`}
+                                        />
+                                      );
+                                    })}
+                                  </div>
+                                )}
+
+                                {/* Smart Card Preset: Quick-Order inline size selector */}
+                                {card.preset === 'quick-order' && !renderState.isSoldOut && (
+                                  <div
+                                    className="mt-2.5 w-full flex flex-wrap gap-1"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    {sku.sizes.slice(0, 4).map((sz) => (
+                                      <button
+                                        key={sz}
+                                        type="button"
+                                        onClick={() =>
+                                          setSelectedSizes((prev) => ({
+                                            ...prev,
+                                            [cardId]: sz,
+                                          }))
+                                        }
+                                        className={`flex-1 min-w-[30px] py-1 text-[10px] font-mono rounded border transition-colors ${
+                                          activeSize === sz
+                                            ? 'bg-zinc-900 text-white border-zinc-900'
+                                            : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:border-zinc-400'
+                                        }`}
+                                      >
+                                        {sz}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Action Button with Inline Double-Click Editing */}
+                              {editingInlineId === `card.buttonLabel:${cardId}` && allowInlineAndHandles ? (
+                                <input
+                                  type="text"
+                                  autoFocus
+                                  value={inlineDraft}
+                                  onChange={(e) => setInlineDraft(e.target.value)}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onBlur={() => commitInlineEdit(`card.buttonLabel:${cardId}`, inlineDraft)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                      commitInlineEdit(`card.buttonLabel:${cardId}`, inlineDraft);
+                                    }
+                                    if (e.key === 'Escape') setEditingInlineId(null);
+                                  }}
+                                  aria-label={`Edit button label for ${sku.title}`}
+                                  className="mt-3 w-full py-1.5 px-2 text-xs font-semibold text-center bg-white text-zinc-950 border-2 border-blue-500 rounded focus:outline-none"
+                                />
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={renderState.isSoldOut}
+                                  onDoubleClick={(e) =>
+                                    allowInlineAndHandles &&
+                                    !isVirtual &&
+                                    startInlineEdit(
+                                      `card.buttonLabel:${cardId}`,
+                                      card.buttonLabel,
+                                      e,
+                                    )
+                                  }
+                                  onClick={(e) => {
+                                    if (isPreview) {
+                                      e.stopPropagation();
+                                      if (!renderState.isSoldOut) {
+                                        onAddToCart(sku, activeSize, activeVariant?.id);
+                                        onSetCartOpen(true);
+                                      }
+                                    }
+                                  }}
+                                  style={{
+                                    backgroundColor: renderState.isSoldOut
+                                      ? '#E4E4E7'
+                                      : stateStyle.buttonBg,
+                                    color: renderState.isSoldOut
+                                      ? '#71717A'
+                                      : stateStyle.buttonText,
+                                    borderRadius: buttonRadius,
+                                  }}
+                                  className={`mt-3 w-full py-2 px-3 text-xs font-semibold transition-all disabled:cursor-not-allowed ${
+                                    isEditorial && !isSelected
+                                      ? 'opacity-0 group-hover/card:opacity-100'
+                                      : 'opacity-100'
+                                  }`}
+                                >
+                                  {renderState.effectiveButtonLabel}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
+          </>
         )}
 
         {/* 4. GLOBAL FOOTER */}
         {footerNode?.visible && (
           <footer
-            onClick={(e) => handleSelectableClick('global-footer', e)}
+            onClick={(e) => handleSelectableClick('global-footer', e, targetDoc)}
             className={`border-t border-zinc-200 bg-zinc-50 px-5 py-5 text-xs text-zinc-600 flex flex-wrap items-center justify-between gap-4 ${
               !isPreview && selectedId === 'global-footer'
                 ? 'ring-2 ring-inset ring-violet-500'
@@ -1193,11 +2122,11 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
           >
             <div>
               <div className="font-display font-bold text-zinc-900 text-sm">
-                {doc.header.brandName}
+                {targetDoc.header.brandName}
               </div>
-              <p className="mt-1 text-zinc-500">{doc.footer.copyright}</p>
+              <p className="mt-1 text-zinc-500">{targetDoc.footer.copyright}</p>
             </div>
-            {doc.footer.showNewsletter && (
+            {targetDoc.footer.showNewsletter && (
               <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                 <input
                   type="email"
@@ -1228,7 +2157,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
               <div className="flex items-center gap-2">
                 <ShoppingBag className="w-4 h-4 text-zinc-900" />
                 <span className="font-semibold text-sm text-zinc-950">
-                  {doc.cartDrawer.title} ({cartSummary.itemCount})
+                  {targetDoc.cartDrawer.title} ({cartSummary.itemCount})
                 </span>
               </div>
               <button
@@ -1350,7 +2279,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
               )}
 
               {/* Cross-Sell / Upsell Recommendations */}
-              {doc.cartDrawer.showCrossSell && !checkoutDone && crossSells.length > 0 && (
+              {targetDoc.cartDrawer.showCrossSell && !checkoutDone && crossSells.length > 0 && (
                 <div className="pt-2 border-t border-zinc-100">
                   <div className="text-[11px] font-semibold text-zinc-800 mb-2 flex items-center gap-1">
                     <Sparkles className="w-3 h-3 text-blue-600" />
@@ -1391,7 +2320,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
 
             {cart.length > 0 && !checkoutDone && (
               <div className="p-3.5 border-t border-zinc-200 bg-zinc-50 space-y-2.5">
-                {doc.cartDrawer.enablePromoCode && (
+                {targetDoc.cartDrawer.enablePromoCode && (
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
@@ -1433,16 +2362,14 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                 </div>
                 <button
                   type="button"
-                  style={{ backgroundColor: doc.cartDrawer.accentColor }}
+                  style={{ backgroundColor: targetDoc.cartDrawer.accentColor }}
                   onClick={() => {
-                    setCheckoutDone(true);
-                    setAppliedPromo(undefined);
-                    setPromoCodeInput('');
-                    onClearCart();
+                    onSetCartOpen(false);
+                    onPageChange('checkout');
                   }}
                   className="w-full py-2 rounded-md text-xs font-semibold text-white hover:opacity-95"
                 >
-                  {doc.cartDrawer.checkoutLabel}
+                  {targetDoc.cartDrawer.checkoutLabel}
                 </button>
               </div>
             )}
@@ -1452,8 +2379,20 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
     );
   };
 
+  const snapA = snapshots.find((s) => s.id === abSnapshotAId) ?? snapshots[0];
+  const snapB = snapshots.find((s) => s.id === abSnapshotBId) ?? snapshots[1] ?? snapshots[0];
+
+  const docA = snapA?.doc ?? doc;
+  const docB = snapB?.doc ?? doc;
+  const estAtcLive = computeEstimatedStorefrontAtc(doc, catalog);
+  const estAtcA = computeEstimatedStorefrontAtc(docA, catalog);
+  const estAtcB = computeEstimatedStorefrontAtc(docB, catalog);
+  const estAtcDelta = Number((estAtcB - estAtcA).toFixed(1));
+
   const frameWidthLabel = splitView
-    ? 'Split · Desktop + 390px'
+    ? splitMode === 'ab'
+      ? 'A/B Split'
+      : 'Split · Desktop + 390px'
     : breakpoint === 'desktop'
       ? 'Fluid · 100%'
       : breakpoint === 'tablet'
@@ -1462,34 +2401,68 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
 
   return (
     <main className="flex-1 flex flex-col min-w-0 bg-[#0D0F13] relative overflow-hidden">
-      {/* Top Document Tab Strip */}
+      {/* Top Document & Multi-Page Tab Strip */}
       <div className="h-9 bg-[#14171D] border-b border-white/[0.08] px-3 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2">
-          <div className="px-3 py-1.5 bg-[#0D0F13] border-t-2 border-t-blue-500 border-x border-white/[0.08] rounded-t text-xs font-medium text-zinc-100 flex items-center gap-2">
-            <span>Home Page</span>
-            <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
-              {frameWidthLabel}
+        <div className="flex items-center gap-1.5 min-w-0">
+          {(
+            [
+              { id: 'home', label: tr(locale, 'pageHome'), icon: Home, nodeTarget: 'page-grid' },
+              { id: 'pdp', label: tr(locale, 'pagePdp'), icon: FileText, nodeTarget: 'pdp-template' },
+              { id: 'checkout', label: tr(locale, 'pageCheckout'), icon: CreditCard, nodeTarget: 'checkout-template' },
+            ] as const
+          ).map(({ id, label, icon: Icon, nodeTarget }) => {
+            const active = activePage === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  onPageChange(id);
+                  if (id === 'checkout') onSetCartOpen(false);
+                  if (!isPreview) onSelect(nodeTarget);
+                }}
+                className={`px-2.5 py-1.5 rounded-t text-xs font-medium flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                  active
+                    ? 'bg-[#0D0F13] border-t-2 border-t-blue-500 border-x border-white/[0.08] text-zinc-100'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Icon className="w-3 h-3" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+
+          <span className="font-mono text-[10px] text-zinc-500 tabular-nums px-1.5 hidden md:inline">
+            {frameWidthLabel}
+          </span>
+
+          {activeSpacingBadge && (
+            <span className="px-2 py-0.5 rounded bg-blue-600 text-white font-mono text-[10px]">
+              {activeSpacingBadge}
             </span>
-          </div>
+          )}
+
           {isHeatmap && (
-            <div className="flex items-center gap-2 px-2.5 py-1 rounded bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200">
-              <Flame className="w-3.5 h-3.5 text-amber-400" />
-              <span>Actionable Heatmap</span>
-              <span className="text-zinc-400">·</span>
-              <span className="text-emerald-300">High ≥14%</span>
-              <span className="text-amber-300">Warm 9–13%</span>
-              <span className="text-rose-300">Low &lt;9%</span>
+            <div className="flex items-center gap-2 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-[10px] text-amber-200 whitespace-nowrap">
+              <Flame className="w-3 h-3 text-amber-400" />
+              <span>High ≥14% · Warm 9–13% · Low &lt;9%</span>
             </div>
           )}
           {isPreview && (
-            <div className="px-2.5 py-0.5 rounded bg-blue-500/15 border border-blue-500/30 text-[11px] text-blue-300 font-medium">
-              Live Preview — Test Swatches, Sizes & Cart Promo (KINETIC15)
+            <div className="px-2 py-0.5 rounded bg-blue-500/15 border border-blue-500/30 text-[10px] text-blue-300 font-medium whitespace-nowrap hidden lg:block">
+              Preview · Click card for PDP · Promo: KINETIC15
             </div>
           )}
         </div>
 
-        <div className="text-[11px] text-zinc-500 font-mono tabular-nums hidden sm:block">
-          {Math.round(zoom * 100)}%
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-[10px] font-mono text-emerald-400 tabular-nums hidden sm:inline">
+            {tr(locale, 'estAtc')}: {estAtcLive}%
+          </span>
+          <span className="text-[11px] text-zinc-500 font-mono tabular-nums hidden sm:inline">
+            {Math.round(zoom * 100)}%
+          </span>
         </div>
       </div>
 
@@ -1497,22 +2470,101 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
       <div
         className="flex-1 overflow-auto ide-canvas-bg p-5 pb-24"
         onClick={() => {
-          if (!isPreview) onSelect('page-grid');
+          if (!isPreview && activePage === 'home') onSelect('page-grid');
         }}
       >
         {splitView ? (
-          <div className="flex items-start justify-center gap-4 mx-auto">
-            <div className="space-y-1.5 flex-1 min-w-0 max-w-[520px]">
-              <div className="text-[11px] font-mono text-zinc-400">Desktop Frame (Fluid)</div>
-              {renderStorefrontFrame('desktop', false)}
+          splitMode === 'ab' ? (
+            <div className="space-y-3 mx-auto">
+              <div className="flex items-center justify-center gap-3 text-xs">
+                <span className="font-mono text-zinc-400">
+                  A/B Compare ({tr(locale, 'estAtc')}):
+                </span>
+                <span
+                  className={`font-mono font-semibold tabular-nums px-2 py-0.5 rounded ${
+                    estAtcDelta >= 0
+                      ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                      : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
+                  }`}
+                >
+                  {estAtcDelta >= 0 ? `+${estAtcDelta}%` : `${estAtcDelta}%`} vs {snapA?.name}
+                </span>
+              </div>
+
+              <div className="flex items-start justify-center gap-4 mx-auto">
+                <div className="space-y-2 w-[426px] shrink-0 overflow-hidden">
+                  <div className="flex items-center justify-between gap-2 bg-[#14171D] border border-white/[0.08] rounded px-2.5 py-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[10px] font-mono text-zinc-400">{tr(locale, 'snapshotA')}:</span>
+                      <select
+                        value={abSnapshotAId}
+                        onChange={(e) => onAbSnapshotAChange(e.target.value)}
+                        aria-label="Select Snapshot A"
+                        className="bg-[#0D0F13] border border-white/10 rounded px-1.5 py-0.5 text-xs text-zinc-100 max-w-[160px]"
+                      >
+                        {snapshots.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <span className="text-[11px] font-mono font-semibold text-zinc-200 tabular-nums">
+                      {tr(locale, 'estAtc')}: {estAtcA}%
+                    </span>
+                  </div>
+                  {renderStorefrontFrame(docA, 'desktop', false, false)}
+                </div>
+
+                <div className="space-y-2 w-[426px] shrink-0 overflow-hidden">
+                  <div className="flex items-center justify-between gap-2 bg-[#14171D] border border-blue-500/30 rounded px-2.5 py-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[10px] font-mono text-blue-300">{tr(locale, 'snapshotB')}:</span>
+                      <select
+                        value={abSnapshotBId}
+                        onChange={(e) => onAbSnapshotBChange(e.target.value)}
+                        aria-label="Select Snapshot B"
+                        className="bg-[#0D0F13] border border-white/10 rounded px-1.5 py-0.5 text-xs text-zinc-100 max-w-[160px]"
+                      >
+                        {snapshots.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <span className="text-[11px] font-mono font-semibold text-emerald-300 tabular-nums">
+                      {tr(locale, 'estAtc')}: {estAtcB}%
+                    </span>
+                  </div>
+                  {renderStorefrontFrame(docB, 'desktop', true, false)}
+                </div>
+              </div>
             </div>
-            <div className="space-y-1.5 w-[312px] shrink-0 overflow-hidden">
-              <div className="text-[11px] font-mono text-blue-400">Mobile Frame (390px)</div>
-              {renderStorefrontFrame('mobile', true)}
+          ) : (
+            <div className="flex items-start justify-center gap-4 mx-auto">
+              <div className="space-y-1.5 flex-1 min-w-0 max-w-[520px]">
+                <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                  <span>Desktop Frame (Fluid)</span>
+                  <span className="text-emerald-400 tabular-nums">
+                    {tr(locale, 'estAtc')}: {estAtcLive}%
+                  </span>
+                </div>
+                {renderStorefrontFrame(doc, 'desktop', false, true)}
+              </div>
+              <div className="space-y-1.5 w-[312px] shrink-0 overflow-hidden">
+                <div className="flex items-center justify-between text-[11px] font-mono text-blue-400">
+                  <span>Mobile Frame (390px)</span>
+                  <span className="text-emerald-400 tabular-nums">
+                    {tr(locale, 'estAtc')}: {estAtcLive}%
+                  </span>
+                </div>
+                {renderStorefrontFrame(doc, 'mobile', true, false)}
+              </div>
             </div>
-          </div>
+          )
         ) : (
-          renderStorefrontFrame(breakpoint, false)
+          renderStorefrontFrame(doc, breakpoint, false, true)
         )}
       </div>
 
@@ -1520,7 +2572,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
       <div
         role="toolbar"
         aria-label="Canvas controls"
-        className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-[#161A22]/95 backdrop-blur-md border border-white/12 rounded-full px-3 py-1.5 shadow-2xl flex items-center gap-1.5 z-30"
+        className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-[#161A22]/95 border border-white/12 rounded-full px-3 py-1.5 shadow-2xl flex items-center gap-1.5 z-30"
       >
         <button
           type="button"
@@ -1585,7 +2637,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
           }`}
         >
           <Ruler className="w-3 h-3" />
-          <span>Guides</span>
+          <span>{tr(locale, 'guides')}</span>
         </button>
       </div>
     </main>

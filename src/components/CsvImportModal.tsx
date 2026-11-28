@@ -32,7 +32,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ onImport, onClos
       aria-modal="true"
       aria-label="Import Catalog CSV"
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}

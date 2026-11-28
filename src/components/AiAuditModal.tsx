@@ -1,29 +1,44 @@
 import React, { useState } from 'react';
-import { AlertCircle, ArrowUp, Check, Loader2, Sparkles, X } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowRightLeft,
+  ArrowUp,
+  Check,
+  Columns2,
+  Loader2,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import {
   AiAuditRecommendation,
   AiMerchandisingAuditResult,
+  Locale,
   ProductSku,
   StoreDocument,
 } from '../engine/types';
 import { getSkuById } from '../engine/storeEngine';
+import { tr } from '../i18n/translations';
 
 interface AiAuditModalProps {
   doc: StoreDocument;
   catalog: ProductSku[];
+  locale: Locale;
   onClose: () => void;
   onApplyHeroSuggestion: (hero: AiMerchandisingAuditResult['heroSuggestion']) => void;
   onApplyCardRecommendation: (rec: AiAuditRecommendation) => void;
   onApplyAll: (result: AiMerchandisingAuditResult) => void;
+  onCreateSnapshotFromAi: (result: AiMerchandisingAuditResult) => void;
 }
 
 export const AiAuditModal: React.FC<AiAuditModalProps> = ({
   doc,
   catalog,
+  locale,
   onClose,
   onApplyHeroSuggestion,
   onApplyCardRecommendation,
   onApplyAll,
+  onCreateSnapshotFromAi,
 }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +68,19 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
         };
       });
 
+      const fullCatalogPayload = catalog.map((s) => ({
+        id: s.id,
+        sku: s.sku,
+        title: s.title,
+        category: s.category,
+        price: s.price,
+        compareAtPrice: s.compareAtPrice,
+        stock: s.stock,
+        views: s.analytics.views,
+        addToCartRate: s.analytics.addToCartRate,
+        revenue: s.analytics.revenue,
+      }));
+
       const res = await fetch('/api/ai/merchandising-audit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -63,7 +91,12 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
             subtitle: doc.hero.subtitle,
             ctaLabel: doc.hero.ctaLabel,
           },
+          dynamicRules: {
+            sourceMode: doc.grid.sourceMode,
+            ...doc.grid.dynamicRules,
+          },
           cards: cardsPayload,
+          fullCatalog: fullCatalogPayload,
         }),
       });
       const data = await res.json();
@@ -83,9 +116,9 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="AI Merchandising Audit"
+      aria-label={tr(locale, 'aiModalTitle')}
       onClick={onClose}
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -95,7 +128,7 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-violet-400" />
             <h2 className="text-sm font-semibold text-white">
-              AI Merchandising Audit
+              {tr(locale, 'aiModalTitle')}
             </h2>
           </div>
           <button
@@ -112,7 +145,9 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
           {!result && !loading && !error && (
             <div className="space-y-3">
               <p className="text-zinc-300 leading-relaxed">
-                Analyze your live grid order, conversion rates (ATC%), inventory levels, and Hero copy using Gemini to surface high-impact merchandising optimizations.
+                {locale === 'ru'
+                  ? 'Анализ текущей сетки, правил динамического мерчандайзинга, всего каталога SKU (включая резерв) и Hero-копирайта для поиска точек роста конверсии (ATC%).'
+                  : 'Analyze your live grid order, dynamic merchandising rules, full catalog inventory (including reserve SKUs), and Hero copy to uncover conversion uplifts.'}
               </p>
               <button
                 type="button"
@@ -120,7 +155,9 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
                 className="w-full py-2.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-semibold flex items-center justify-center gap-2 transition-colors"
               >
                 <Sparkles className="w-4 h-4" />
-                <span>Run Live Merchandising Audit</span>
+                <span>
+                  {locale === 'ru' ? 'Запустить AI аудит' : 'Run Live Merchandising Audit'}
+                </span>
               </button>
             </div>
           )}
@@ -128,7 +165,11 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
           {loading && (
             <div className="py-10 flex flex-col items-center justify-center gap-2.5 text-zinc-300">
               <Loader2 className="w-6 h-6 text-violet-400 animate-spin" />
-              <span>Analyzing grid conversion telemetry & catalog pricing...</span>
+              <span>
+                {locale === 'ru'
+                  ? 'Анализ телеметрии конверсии и резервных SKU...'
+                  : 'Analyzing grid conversion telemetry & reserve catalog SKUs...'}
+              </span>
             </div>
           )}
 
@@ -136,7 +177,9 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
             <div className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-200 space-y-2">
               <div className="flex items-center gap-2 font-semibold">
                 <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-                <span>AI Merchandising Audit Unavailable</span>
+                <span>
+                  {locale === 'ru' ? 'AI аудит временно недоступен' : 'AI Merchandising Audit Unavailable'}
+                </span>
               </div>
               <p className="text-[11px] text-rose-200/80 leading-relaxed">{error}</p>
               <button
@@ -144,7 +187,7 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
                 onClick={runAudit}
                 className="px-3 py-1 rounded bg-rose-600/30 hover:bg-rose-600/40 text-white text-[11px] font-medium"
               >
-                Retry Audit
+                {locale === 'ru' ? 'Повторить' : 'Retry Audit'}
               </button>
             </div>
           )}
@@ -153,7 +196,7 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
             <div className="space-y-4">
               <div className="p-3 rounded-lg bg-[#0D0F13] border border-white/[0.08]">
                 <div className="text-[11px] font-semibold text-violet-300 mb-1">
-                  Executive CRO Summary
+                  {locale === 'ru' ? 'CRO резюме' : 'Executive CRO Summary'}
                 </div>
                 <p className="text-zinc-200 leading-relaxed">{result.summary}</p>
               </div>
@@ -162,7 +205,7 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
               <div className="p-3 rounded-lg bg-[#0D0F13] border border-white/[0.08] space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold text-zinc-200">
-                    Hero Copy Upgrade
+                    {locale === 'ru' ? 'Улучшение Hero-баннера' : 'Hero Copy Upgrade'}
                   </span>
                   <button
                     type="button"
@@ -191,7 +234,7 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
               {/* Card Recommendations */}
               <div className="space-y-2">
                 <div className="text-[11px] font-semibold text-zinc-300">
-                  Card & Grid Optimizations
+                  {locale === 'ru' ? 'Оптимизации карточек и замены SKU' : 'Card & SKU Swap Optimizations'}
                 </div>
                 {result.cardRecommendations.map((rec) => {
                   const isApplied = appliedIds[rec.cardId];
@@ -201,7 +244,7 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
                       className="p-3 rounded-lg bg-[#0D0F13] border border-white/[0.08] flex items-start justify-between gap-3"
                     >
                       <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-semibold text-white">{rec.skuTitle}</span>
                           <span className="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300 font-mono text-[10px]">
                             {rec.recommendedPreset}
@@ -210,6 +253,12 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
                             <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[10px] flex items-center gap-0.5">
                               <ArrowUp className="w-2.5 h-2.5" />
                               Pin Top
+                            </span>
+                          )}
+                          {rec.replacementSkuTitle && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px] flex items-center gap-0.5">
+                              <ArrowRightLeft className="w-2.5 h-2.5" />
+                              Swap → {rec.replacementSkuTitle}
                             </span>
                           )}
                         </div>
@@ -239,7 +288,7 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
           )}
         </div>
 
-        <div className="px-5 py-3 bg-[#12151B] border-t border-white/[0.08] flex items-center justify-between">
+        <div className="px-5 py-3 bg-[#12151B] border-t border-white/[0.08] flex items-center justify-between gap-2 flex-wrap">
           {result ? (
             <>
               <button
@@ -247,18 +296,31 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
                 onClick={runAudit}
                 className="px-3 py-1.5 rounded border border-white/10 text-zinc-300 hover:bg-white/5 text-xs"
               >
-                Re-run Audit
+                {locale === 'ru' ? 'Перезапустить' : 'Re-run'}
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onApplyAll(result);
-                  onClose();
-                }}
-                className="px-4 py-1.5 rounded bg-violet-600 hover:bg-violet-500 text-white font-semibold text-xs"
-              >
-                Apply All Optimizations
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCreateSnapshotFromAi(result);
+                    onClose();
+                  }}
+                  className="px-3 py-1.5 rounded bg-blue-600/25 hover:bg-blue-600/40 border border-blue-500/40 text-blue-200 font-medium text-xs flex items-center gap-1.5"
+                >
+                  <Columns2 className="w-3.5 h-3.5" />
+                  <span>{tr(locale, 'createAbSnapshot')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onApplyAll(result);
+                    onClose();
+                  }}
+                  className="px-3.5 py-1.5 rounded bg-violet-600 hover:bg-violet-500 text-white font-semibold text-xs"
+                >
+                  {tr(locale, 'applyAll')}
+                </button>
+              </div>
             </>
           ) : (
             <button
@@ -266,7 +328,7 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
               onClick={onClose}
               className="ml-auto px-4 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs"
             >
-              Close
+              {tr(locale, 'close')}
             </button>
           )}
         </div>

@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
+  CreditCard,
   Eye,
   EyeOff,
+  FileText,
   Filter,
   Globe,
   LayoutGrid,
@@ -20,12 +22,16 @@ import {
   Star,
   Unlock,
 } from 'lucide-react';
-import { StoreDocument, StoreNode } from '../engine/types';
+import { Locale, PageTemplateId, StoreDocument, StoreNode } from '../engine/types';
+import { tr } from '../i18n/translations';
 
 interface HierarchyPanelProps {
   doc: StoreDocument;
   selectedId: string;
+  activePage: PageTemplateId;
+  locale: Locale;
   onSelect: (nodeId: string) => void;
+  onPageChange: (page: PageTemplateId) => void;
   onToggleVisibility: (nodeId: string) => void;
   onToggleLock: (nodeId: string) => void;
   onAddQuickCard: () => void;
@@ -34,7 +40,10 @@ interface HierarchyPanelProps {
 export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
   doc,
   selectedId,
+  activePage,
+  locale,
   onSelect,
+  onPageChange,
   onToggleVisibility,
   onToggleLock,
   onAddQuickCard,
@@ -75,6 +84,10 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
         return <Filter className="w-3.5 h-3.5 text-zinc-400" />;
       case 'grid':
         return <LayoutGrid className="w-3.5 h-3.5 text-sky-400" />;
+      case 'pdp-template':
+        return <FileText className="w-3.5 h-3.5 text-sky-400" />;
+      case 'checkout-template':
+        return <CreditCard className="w-3.5 h-3.5 text-emerald-400" />;
       case 'card':
         return <Square className="w-3 h-3 text-zinc-400" />;
     }
@@ -108,7 +121,12 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
         >
           <button
             type="button"
-            onClick={() => onSelect(node.id)}
+            onClick={() => {
+              if (node.scope === 'page' && activePage !== 'home') {
+                onPageChange('home');
+              }
+              onSelect(node.id);
+            }}
             className="flex items-center gap-1.5 min-w-0 flex-1 text-left focus:outline-none"
           >
             {hasChildren ? (
@@ -191,7 +209,9 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
       className="flex flex-col bg-[#161920] border-b border-white/[0.08] min-h-0 flex-1"
     >
       <div className="px-3 py-2 border-b border-white/[0.07] flex items-center justify-between">
-        <h2 className="text-xs font-semibold text-zinc-200 tracking-wide">Structure</h2>
+        <h2 className="text-xs font-semibold text-zinc-200 tracking-wide">
+          {tr(locale, 'structure')}
+        </h2>
         <button
           type="button"
           onClick={onAddQuickCard}
@@ -210,8 +230,8 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter layers..."
-            aria-label="Filter layers"
+            placeholder={tr(locale, 'filterLayers')}
+            aria-label={tr(locale, 'filterLayers')}
             className="w-full bg-[#0E1014] border border-white/[0.08] rounded-md pl-8 pr-2.5 py-1 text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500/60"
           />
         </div>
@@ -221,7 +241,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
         <div>
           <div className="px-2 pb-1 flex items-center gap-1.5 text-[11px] font-medium text-violet-300/90">
             <Globe className="w-3 h-3" />
-            <span>Global Components</span>
+            <span>{tr(locale, 'globalComponents')}</span>
           </div>
           <div className="space-y-0.5">
             {doc.globalOrder.map((gid) => {
@@ -233,7 +253,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
 
         <div className="pt-2 border-t border-white/[0.06]">
           <div className="px-2 pb-1 flex items-center justify-between text-[11px] font-medium text-zinc-400">
-            <span>Home Page Sections</span>
+            <span>{tr(locale, 'homeSections')}</span>
             <span className="font-mono text-[10px] text-zinc-500">/</span>
           </div>
           <div className="space-y-0.5">
@@ -242,6 +262,47 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
               return node ? renderNodeRow(node, 0) : null;
             })}
           </div>
+        </div>
+
+        {/* Store Page Templates */}
+        <div className="pt-2 border-t border-white/[0.06] space-y-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              onPageChange('pdp');
+              onSelect('pdp-template');
+            }}
+            className={`w-full px-2 py-1 rounded text-xs flex items-center justify-between transition-colors ${
+              activePage === 'pdp'
+                ? 'bg-blue-600/20 text-white border border-blue-500/40'
+                : 'text-zinc-300 hover:bg-white/[0.05] border border-transparent'
+            }`}
+          >
+            <span className="flex items-center gap-1.5 truncate">
+              <FileText className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              <span className="truncate font-medium">{tr(locale, 'pdpTemplate')}</span>
+            </span>
+            <span className="font-mono text-[10px] text-zinc-500">/pdp</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onPageChange('checkout');
+              onSelect('checkout-template');
+            }}
+            className={`w-full px-2 py-1 rounded text-xs flex items-center justify-between transition-colors ${
+              activePage === 'checkout'
+                ? 'bg-emerald-600/20 text-white border border-emerald-500/40'
+                : 'text-zinc-300 hover:bg-white/[0.05] border border-transparent'
+            }`}
+          >
+            <span className="flex items-center gap-1.5 truncate">
+              <CreditCard className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="truncate font-medium">{tr(locale, 'checkoutTemplate')}</span>
+            </span>
+            <span className="font-mono text-[10px] text-zinc-500">/pay</span>
+          </button>
         </div>
       </div>
     </section>

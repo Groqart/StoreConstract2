@@ -1,25 +1,77 @@
 import React, { useState } from 'react';
-import { Check, Code2, Copy, Download, FileCode, FileJson, Rocket, X } from 'lucide-react';
-import { ProductSku, StoreDocument } from '../engine/types';
 import {
+  Check,
+  Code2,
+  Copy,
+  Download,
+  FileCode,
+  FileJson,
+  Rocket,
+  Webhook,
+  X,
+} from 'lucide-react';
+import { Locale, ProductSku, StoreDocument, WebhookConfig, WebhookTarget } from '../engine/types';
+import {
+  buildSchemaOrgJsonLd,
   generateReactStorefrontCode,
   generateStandaloneHtmlBundle,
+  resolveGridCards,
 } from '../engine/storeEngine';
+import { tr } from '../i18n/translations';
 
 interface PublishModalProps {
   doc: StoreDocument;
   catalog: ProductSku[];
+  locale: Locale;
+  onUpdateWebhooks: (patch: Partial<WebhookConfig>) => void;
   onClose: () => void;
 }
 
-export const PublishModal: React.FC<PublishModalProps> = ({ doc, catalog, onClose }) => {
-  const [activeTab, setActiveTab] = useState<'summary' | 'react' | 'html' | 'json'>('summary');
+const WEBHOOK_PRESETS: Record<
+  WebhookTarget,
+  { label: string; endpoint: string; idLabel: string; idPlaceholder: string }
+> = {
+  telegram: {
+    label: 'Telegram Bot',
+    endpoint: 'https://api.telegram.org/bot<TOKEN>/sendMessage',
+    idLabel: 'Chat ID / Channel',
+    idPlaceholder: '@kinetic_orders',
+  },
+  moysklad: {
+    label: 'MoySklad (МойСклад)',
+    endpoint: 'https://api.moysklad.ru/api/remap/1.2/entity/customerorder',
+    idLabel: 'Organization ID',
+    idPlaceholder: 'org-kinetic-01',
+  },
+  retailcrm: {
+    label: 'RetailCRM',
+    endpoint: 'https://kinetic.retailcrm.ru/api/v5/orders/create',
+    idLabel: 'Site Code',
+    idPlaceholder: 'kinetic-store',
+  },
+  stripe: {
+    label: 'Stripe Checkout',
+    endpoint: 'https://api.stripe.com/v1/checkout/sessions',
+    idLabel: 'Publishable Account',
+    idPlaceholder: 'acct_kinetic_live',
+  },
+};
+
+export const PublishModal: React.FC<PublishModalProps> = ({
+  doc,
+  catalog,
+  locale,
+  onUpdateWebhooks,
+  onClose,
+}) => {
+  const [activeTab, setActiveTab] = useState<'summary' | 'webhooks' | 'react' | 'html' | 'json'>('summary');
   const [copied, setCopied] = useState<string | null>(null);
   const liveUrl = 'https://kinetic-studio.store-engine.app';
 
   const reactCode = generateReactStorefrontCode(doc, catalog);
   const htmlCode = generateStandaloneHtmlBundle(doc, catalog);
   const jsonCode = JSON.stringify(doc, null, 2);
+  const schemaLd = buildSchemaOrgJsonLd(doc, catalog);
 
   const handleCopy = (label: string, text: string) => {
     navigator.clipboard?.writeText(text);
@@ -37,16 +89,22 @@ export const PublishModal: React.FC<PublishModalProps> = ({ doc, catalog, onClos
     URL.revokeObjectURL(url);
   };
 
-  const visibleCards = (doc.nodes['page-grid']?.childrenIds ?? []).filter(
-    (id) => doc.nodes[id]?.visible,
-  ).length;
+  const visibleCards = resolveGridCards(doc, catalog).length;
+  const webhooks = doc.webhooks ?? {
+    enabled: true,
+    target: 'telegram',
+    endpointUrl: WEBHOOK_PRESETS.telegram.endpoint,
+    chatOrStoreId: '@kinetic_orders',
+    includeSchemaOrg: true,
+  };
+  const activePreset = WEBHOOK_PRESETS[webhooks.target];
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Publish and export storefront"
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+      aria-label={tr(locale, 'publishModalTitle')}
+      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
@@ -57,7 +115,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({ doc, catalog, onClos
           <div className="flex items-center gap-2">
             <Rocket className="w-4 h-4 text-emerald-400" />
             <h2 className="text-sm font-semibold text-white">
-              Publish & Headless Export
+              {tr(locale, 'publishModalTitle')}
             </h2>
           </div>
           <button
@@ -71,10 +129,11 @@ export const PublishModal: React.FC<PublishModalProps> = ({ doc, catalog, onClos
         </div>
 
         {/* Tabs */}
-        <div className="flex items-center gap-1 px-5 pt-2 bg-[#12151B] border-b border-white/[0.08] text-xs shrink-0">
+        <div className="flex items-center gap-1 px-5 pt-2 bg-[#12151B] border-b border-white/[0.08] text-xs shrink-0 overflow-x-auto">
           {(
             [
-              { id: 'summary', label: 'Summary', icon: Rocket },
+              { id: 'summary', label: locale === 'ru' ? 'Обзор' : 'Summary', icon: Rocket },
+              { id: 'webhooks', label: tr(locale, 'webhooksSeoTab'), icon: Webhook },
               { id: 'react', label: 'React + Tailwind', icon: Code2 },
               { id: 'html', label: 'Standalone HTML', icon: FileCode },
               { id: 'json', label: 'JSON Schema', icon: FileJson },
@@ -100,7 +159,15 @@ export const PublishModal: React.FC<PublishModalProps> = ({ doc, catalog, onClos
           {activeTab === 'summary' && (
             <div className="space-y-4">
               <p className="text-zinc-300 leading-relaxed">
-                Your storefront for <strong className="text-white">{doc.header.brandName}</strong> is compiled with {visibleCards} active SKU cards, global design tokens (<span className="font-mono text-zinc-200">{doc.themeTokens.primaryAction}</span>), and zero platform lock-in.
+                {locale === 'ru' ? (
+                  <>
+                    Витрина <strong className="text-white">{doc.header.brandName}</strong> скомпилирована с {visibleCards} активными SKU, дизайн-токенами (<span className="font-mono text-zinc-200">{doc.themeTokens.primaryAction}</span>), Schema.org JSON-LD и интеграцией <strong className="text-emerald-400">{activePreset.label}</strong>.
+                  </>
+                ) : (
+                  <>
+                    Your storefront for <strong className="text-white">{doc.header.brandName}</strong> is compiled with {visibleCards} active SKU cards, global design tokens (<span className="font-mono text-zinc-200">{doc.themeTokens.primaryAction}</span>), Schema.org JSON-LD, and <strong className="text-emerald-400">{activePreset.label}</strong> webhook dispatch.
+                  </>
+                )}
               </p>
 
               <div className="flex items-center gap-2 bg-[#0D0F13] border border-white/[0.08] rounded-lg p-2">
@@ -133,28 +200,115 @@ export const PublishModal: React.FC<PublishModalProps> = ({ doc, catalog, onClos
                 </div>
                 <div className="p-3 rounded-lg bg-[#0D0F13] border border-white/[0.06]">
                   <div className="font-mono text-sm font-semibold text-white tabular-nums">
-                    {String(doc.grid.columns)} / {String(doc.grid.breakpoints.mobile?.columns ?? 1)}
+                    {webhooks.includeSchemaOrg ? 'JSON-LD ON' : 'JSON-LD OFF'}
                   </div>
-                  <div className="text-[11px] text-zinc-400 mt-0.5">Desktop / Mobile Cols</div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">Schema.org Product</div>
                 </div>
                 <div className="p-3 rounded-lg bg-[#0D0F13] border border-white/[0.06]">
                   <div className="font-mono text-sm font-semibold text-emerald-400">
-                    Ready
+                    {activePreset.label.split(' ')[0]}
                   </div>
-                  <div className="text-[11px] text-zinc-400 mt-0.5">React & HTML Export</div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">Order Webhook</div>
                 </div>
               </div>
             </div>
           )}
 
-          {activeTab !== 'summary' && (
+          {activeTab === 'webhooks' && (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-lg bg-[#0D0F13] border border-white/[0.08] space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-zinc-100">
+                    {locale === 'ru' ? 'Интеграция заказов (Webhook)' : 'Order Dispatch Webhook'}
+                  </span>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <span className="text-[11px] text-zinc-400">
+                      {webhooks.enabled ? 'Enabled' : 'Disabled'}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={webhooks.enabled}
+                      onChange={(e) => onUpdateWebhooks({ enabled: e.target.checked })}
+                      className="accent-emerald-500"
+                    />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {(Object.keys(WEBHOOK_PRESETS) as WebhookTarget[]).map((target) => (
+                    <button
+                      key={target}
+                      type="button"
+                      onClick={() =>
+                        onUpdateWebhooks({
+                          target,
+                          endpointUrl: WEBHOOK_PRESETS[target].endpoint,
+                          chatOrStoreId: WEBHOOK_PRESETS[target].idPlaceholder,
+                        })
+                      }
+                      className={`px-3 py-2 rounded-md border text-left transition-colors ${
+                        webhooks.target === target
+                          ? 'bg-emerald-500/15 border-emerald-500/50 text-white'
+                          : 'bg-[#141820] border-white/[0.08] text-zinc-400 hover:text-zinc-200'
+                      }`}
+                    >
+                      <div className="font-semibold text-xs">{WEBHOOK_PRESETS[target].label}</div>
+                      <div className="text-[10px] font-mono text-zinc-500 truncate mt-0.5">
+                        {WEBHOOK_PRESETS[target].endpoint}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-2 pt-1">
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 mb-1">Webhook Endpoint URL</label>
+                    <input
+                      type="text"
+                      value={webhooks.endpointUrl}
+                      onChange={(e) => onUpdateWebhooks({ endpointUrl: e.target.value })}
+                      className="w-full bg-[#141820] border border-white/[0.1] rounded px-2.5 py-1.5 font-mono text-[11px] text-zinc-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-zinc-400 mb-1">{activePreset.idLabel}</label>
+                    <input
+                      type="text"
+                      value={webhooks.chatOrStoreId}
+                      onChange={(e) => onUpdateWebhooks({ chatOrStoreId: e.target.value })}
+                      className="w-full bg-[#141820] border border-white/[0.1] rounded px-2.5 py-1.5 font-mono text-[11px] text-zinc-100"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-lg bg-[#0D0F13] border border-white/[0.08] space-y-2">
+                <label className="flex items-center justify-between cursor-pointer">
+                  <span className="font-semibold text-zinc-100">
+                    Schema.org JSON-LD (Product + Offer)
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={webhooks.includeSchemaOrg}
+                    onChange={(e) => onUpdateWebhooks({ includeSchemaOrg: e.target.checked })}
+                    className="accent-emerald-500"
+                  />
+                </label>
+                <pre className="p-2.5 rounded bg-[#0A0C10] border border-white/[0.06] font-mono text-[10px] text-zinc-400 max-h-36 overflow-auto">
+                  {schemaLd}
+                </pre>
+              </div>
+            </div>
+          )}
+
+          {(activeTab === 'react' || activeTab === 'html' || activeTab === 'json') && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-zinc-400">
                   {activeTab === 'react'
-                    ? 'Drop-in React + Tailwind storefront component'
+                    ? 'Drop-in React + Tailwind storefront with Schema.org & webhook handler'
                     : activeTab === 'html'
-                      ? 'Self-contained HTML/CSS/JS bundle for Cloudflare Pages / Vercel'
+                      ? 'Self-contained HTML/CSS/JS bundle with JSON-LD & order webhook'
                       : 'Raw StoreDocument JSON AST'}
                 </span>
                 <div className="flex items-center gap-2">
@@ -211,7 +365,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({ doc, catalog, onClos
             onClick={onClose}
             className="px-4 py-1.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs"
           >
-            Done
+            {locale === 'ru' ? 'Готово' : 'Done'}
           </button>
         </div>
       </div>

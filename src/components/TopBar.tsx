@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Bookmark,
+  ChevronDown,
   CloudCheck,
   CloudUpload,
   Columns2,
@@ -22,17 +23,29 @@ import {
   Undo2,
   Upload,
 } from 'lucide-react';
-import { Breakpoint, CampaignSnapshot, CanvasMode, EditorComplexity } from '../engine/types';
+import {
+  Breakpoint,
+  CampaignSnapshot,
+  CanvasMode,
+  EditorComplexity,
+  Locale,
+  SplitViewMode,
+} from '../engine/types';
+import { tr } from '../i18n/translations';
 
 interface TopBarProps {
   breakpoint: Breakpoint;
   onBreakpointChange: (bp: Breakpoint) => void;
   splitView: boolean;
+  splitMode: SplitViewMode;
   onToggleSplitView: () => void;
+  onSplitModeChange: (mode: SplitViewMode) => void;
   canvasMode: CanvasMode;
   onCanvasModeChange: (mode: CanvasMode) => void;
   complexity: EditorComplexity;
   onComplexityChange: (mode: EditorComplexity) => void;
+  locale: Locale;
+  onLocaleChange: (locale: Locale) => void;
   syncStatus: 'saved' | 'saving';
   showGuides: boolean;
   onToggleGuides: () => void;
@@ -56,11 +69,15 @@ export const TopBar: React.FC<TopBarProps> = ({
   breakpoint,
   onBreakpointChange,
   splitView,
+  splitMode,
   onToggleSplitView,
+  onSplitModeChange,
   canvasMode,
   onCanvasModeChange,
   complexity,
   onComplexityChange,
+  locale,
+  onLocaleChange,
   syncStatus,
   showGuides,
   onToggleGuides,
@@ -93,71 +110,106 @@ export const TopBar: React.FC<TopBarProps> = ({
     return () => window.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const menuItems: Record<
-    string,
-    {
+  const menuItems: {
+    id: string;
+    label: string;
+    items: {
       label: string;
       shortcut?: string;
       icon?: React.ReactNode;
       action: () => void;
       disabled?: boolean;
-    }[]
-  > = {
-    File: [
-      { label: 'Import Catalog CSV', icon: <Upload className="w-3.5 h-3.5" />, action: onOpenCsvImport },
-      { label: 'Export Store JSON', icon: <Download className="w-3.5 h-3.5" />, action: onExportJson },
-      { label: 'Publish & Export Code', icon: <Rocket className="w-3.5 h-3.5" />, action: onOpenPublish },
-      { label: 'Reset Demo Workspace', icon: <RotateCcw className="w-3.5 h-3.5" />, action: onResetWorkspace },
-    ],
-    Edit: [
-      { label: 'Undo', shortcut: '⌘Z', icon: <Undo2 className="w-3.5 h-3.5" />, action: onUndo, disabled: !canUndo },
-      { label: 'Redo', shortcut: '⇧⌘Z', icon: <Redo2 className="w-3.5 h-3.5" />, action: onRedo, disabled: !canRedo },
-    ],
-    View: [
-      {
-        label: showGuides ? 'Hide Spacing Guides' : 'Show Spacing Guides',
-        icon: <Ruler className="w-3.5 h-3.5" />,
-        action: onToggleGuides,
-      },
-      {
-        label: splitView ? 'Exit Split View' : 'Split Desktop + Mobile',
-        icon: <Columns2 className="w-3.5 h-3.5" />,
-        action: onToggleSplitView,
-      },
-      {
-        label: canvasMode === 'heatmap' ? 'Exit Heatmap Layer' : 'Conversion Heatmap',
-        icon: <Flame className="w-3.5 h-3.5" />,
-        action: () => onCanvasModeChange(canvasMode === 'heatmap' ? 'design' : 'heatmap'),
-      },
-      {
-        label: canvasMode === 'preview' ? 'Exit Live Preview' : 'Interactive Preview',
-        icon: <Eye className="w-3.5 h-3.5" />,
-        action: () => onCanvasModeChange(canvasMode === 'preview' ? 'design' : 'preview'),
-      },
-    ],
-    Tools: [
-      {
-        label: 'AI Merchandising Audit',
-        icon: <Sparkles className="w-3.5 h-3.5 text-violet-400" />,
-        action: onOpenAiAudit,
-      },
-      {
-        label: complexity === 'pro' ? 'Switch to Lite Mode' : 'Switch to Pro Mode',
-        icon: <Layers className="w-3.5 h-3.5" />,
-        action: () => onComplexityChange(complexity === 'pro' ? 'lite' : 'pro'),
-      },
-    ],
-    Help: [
-      { label: 'Keyboard Shortcuts', shortcut: '?', icon: <Keyboard className="w-3.5 h-3.5" />, action: onShowShortcuts },
-    ],
-  };
+    }[];
+  }[] = [
+    {
+      id: 'File',
+      label: tr(locale, 'menuFile'),
+      items: [
+        { label: tr(locale, 'importCsv'), icon: <Upload className="w-3.5 h-3.5" />, action: onOpenCsvImport },
+        { label: tr(locale, 'exportJson'), icon: <Download className="w-3.5 h-3.5" />, action: onExportJson },
+        { label: tr(locale, 'publishExport'), icon: <Rocket className="w-3.5 h-3.5" />, action: onOpenPublish },
+        { label: tr(locale, 'resetWorkspace'), icon: <RotateCcw className="w-3.5 h-3.5" />, action: onResetWorkspace },
+      ],
+    },
+    {
+      id: 'Edit',
+      label: tr(locale, 'menuEdit'),
+      items: [
+        { label: tr(locale, 'undo'), shortcut: '⌘Z', icon: <Undo2 className="w-3.5 h-3.5" />, action: onUndo, disabled: !canUndo },
+        { label: tr(locale, 'redo'), shortcut: '⇧⌘Z', icon: <Redo2 className="w-3.5 h-3.5" />, action: onRedo, disabled: !canRedo },
+      ],
+    },
+    {
+      id: 'View',
+      label: tr(locale, 'menuView'),
+      items: [
+        {
+          label: showGuides ? tr(locale, 'hideGuides') : tr(locale, 'showGuides'),
+          icon: <Ruler className="w-3.5 h-3.5" />,
+          action: onToggleGuides,
+        },
+        {
+          label: tr(locale, 'splitResponsive'),
+          icon: <Columns2 className="w-3.5 h-3.5" />,
+          action: () => {
+            onSplitModeChange('responsive');
+            if (!splitView) onToggleSplitView();
+          },
+        },
+        {
+          label: tr(locale, 'splitAb'),
+          icon: <Columns2 className="w-3.5 h-3.5 text-blue-400" />,
+          action: () => {
+            onSplitModeChange('ab');
+            if (!splitView) onToggleSplitView();
+          },
+        },
+        {
+          label: canvasMode === 'heatmap' ? tr(locale, 'exitHeatmap') : tr(locale, 'conversionHeatmap'),
+          icon: <Flame className="w-3.5 h-3.5" />,
+          action: () => onCanvasModeChange(canvasMode === 'heatmap' ? 'design' : 'heatmap'),
+        },
+        {
+          label: canvasMode === 'preview' ? tr(locale, 'exitPreview') : tr(locale, 'interactivePreview'),
+          icon: <Eye className="w-3.5 h-3.5" />,
+          action: () => onCanvasModeChange(canvasMode === 'preview' ? 'design' : 'preview'),
+        },
+      ],
+    },
+    {
+      id: 'Tools',
+      label: tr(locale, 'menuTools'),
+      items: [
+        {
+          label: tr(locale, 'aiAudit'),
+          icon: <Sparkles className="w-3.5 h-3.5 text-violet-400" />,
+          action: onOpenAiAudit,
+        },
+        {
+          label: complexity === 'pro' ? tr(locale, 'switchToLite') : tr(locale, 'switchToPro'),
+          icon: <Layers className="w-3.5 h-3.5" />,
+          action: () => onComplexityChange(complexity === 'pro' ? 'lite' : 'pro'),
+        },
+      ],
+    },
+    {
+      id: 'Help',
+      label: tr(locale, 'menuHelp'),
+      items: [
+        { label: tr(locale, 'shortcuts'), shortcut: '?', icon: <Keyboard className="w-3.5 h-3.5" />, action: onShowShortcuts },
+      ],
+    },
+  ];
 
   const activeSnap = snapshots.find((s) => s.id === activeSnapshotId) ?? snapshots[0];
 
   return (
-    <header className="h-12 bg-[#14171D] border-b border-white/[0.08] px-3 flex items-center justify-between gap-2 select-none shrink-0 z-30">
+    <header
+      ref={menuRef}
+      className="h-12 bg-[#14171D] border-b border-white/[0.08] px-3 flex items-center justify-between gap-2 select-none shrink-0 z-30"
+    >
       {/* Zone 1: Brand + Clean Menu Bar + Campaign Snapshot Switcher */}
-      <div ref={menuRef} className="flex items-center gap-3 min-w-0">
+      <div className="flex items-center gap-2.5 min-w-0">
         <div className="flex items-center gap-2 shrink-0">
           <div className="w-7 h-7 rounded-md bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-inner border border-white/15">
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -171,22 +223,22 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         <nav aria-label="Editor menus" className="hidden xl:flex items-center gap-0.5 relative">
-          {Object.keys(menuItems).map((menuName) => (
-            <div key={menuName} className="relative">
+          {menuItems.map((menu) => (
+            <div key={menu.id} className="relative">
               <button
                 type="button"
-                onClick={() => setOpenMenu(openMenu === menuName ? null : menuName)}
+                onClick={() => setOpenMenu(openMenu === menu.id ? null : menu.id)}
                 className={`px-2 py-1 text-xs rounded transition-colors whitespace-nowrap ${
-                  openMenu === menuName
+                  openMenu === menu.id
                     ? 'bg-white/10 text-white'
                     : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/5'
                 }`}
               >
-                {menuName}
+                {menu.label}
               </button>
-              {openMenu === menuName && (
+              {openMenu === menu.id && (
                 <div className="absolute left-0 top-full mt-1 w-56 bg-[#1A1E26] border border-white/12 rounded-lg shadow-xl py-1 z-50">
-                  {menuItems[menuName].map((item) => (
+                  {menu.items.map((item) => (
                     <button
                       key={item.label}
                       type="button"
@@ -217,17 +269,17 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={() => setOpenMenu(openMenu === 'snapshots' ? null : 'snapshots')}
-            aria-label="Campaign snapshots"
+            aria-label={tr(locale, 'snapshotsTitle')}
             className="px-2 py-1 rounded bg-[#0D0F13] border border-white/[0.08] hover:border-white/20 text-[11px] text-zinc-300 flex items-center gap-1.5 whitespace-nowrap"
           >
             <Bookmark className="w-3 h-3 text-blue-400" />
-            <span className="max-w-[110px] truncate">{activeSnap?.name ?? 'Core Storefront'}</span>
+            <span className="max-w-[100px] truncate">{activeSnap?.name ?? 'Core Storefront'}</span>
           </button>
 
           {openMenu === 'snapshots' && (
             <div className="absolute left-0 top-full mt-1 w-64 bg-[#1A1E26] border border-white/12 rounded-lg shadow-xl p-2 z-50 space-y-2">
               <div className="text-[11px] font-semibold text-zinc-300 px-1">
-                Campaign Snapshots
+                {tr(locale, 'snapshotsTitle')}
               </div>
               <div className="space-y-1 max-h-44 overflow-y-auto">
                 {snapshots.map((snap) => (
@@ -263,7 +315,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   type="text"
                   value={snapshotDraft}
                   onChange={(e) => setSnapshotDraft(e.target.value)}
-                  placeholder="New snapshot name..."
+                  placeholder={tr(locale, 'newSnapshotPlaceholder')}
                   className="flex-1 bg-[#0D0F13] border border-white/10 rounded px-2 py-1 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
                 />
                 <button
@@ -279,12 +331,12 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Zone 2: Breakpoints + Split View + Canvas Mode + AI Audit */}
-      <div className="flex items-center gap-2 shrink-0">
+      {/* Zone 2: Breakpoints + Split View (Responsive / A/B) + Canvas Mode + AI Audit */}
+      <div className="flex items-center gap-1.5 shrink-0">
         <div
           role="group"
           aria-label="Responsive breakpoint"
-          className="flex items-center bg-[#0D0F13] border border-white/[0.08] rounded-md p-0.5"
+          className="flex items-center bg-[#0D0F13] border border-white/[0.08] rounded-md p-0.5 relative"
         >
           {(
             [
@@ -316,17 +368,64 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             aria-label="Split responsive view"
             aria-pressed={splitView}
-            title="Compare Desktop + Mobile side-by-side"
+            title="Compare Desktop+Mobile or A/B Snapshots"
             onClick={onToggleSplitView}
-            className={`px-2 py-1 rounded transition-colors flex items-center gap-1 text-[11px] font-medium ${
+            className={`px-2 py-1 rounded-l transition-colors flex items-center gap-1 text-[11px] font-medium whitespace-nowrap ${
               splitView
                 ? 'bg-blue-600/25 text-blue-300 border border-blue-500/35'
                 : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
             <Columns2 className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Split</span>
+            <span className="hidden md:inline">
+              {splitView && splitMode === 'ab'
+                ? 'A/B'
+                : tr(locale, 'splitViewLabel')}
+            </span>
           </button>
+          <button
+            type="button"
+            aria-label="Split view mode"
+            onClick={() => setOpenMenu(openMenu === 'split-mode' ? null : 'split-mode')}
+            className={`px-1 py-1 rounded-r transition-colors ${
+              splitView ? 'text-blue-300 bg-blue-600/15' : 'text-zinc-500 hover:text-zinc-200'
+            }`}
+          >
+            <ChevronDown className="w-3 h-3" />
+          </button>
+
+          {openMenu === 'split-mode' && (
+            <div className="absolute right-0 top-full mt-1 w-44 bg-[#1A1E26] border border-white/12 rounded-lg shadow-xl py-1 z-50">
+              <button
+                type="button"
+                onClick={() => {
+                  onSplitModeChange('responsive');
+                  setOpenMenu(null);
+                }}
+                className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between ${
+                  splitView && splitMode === 'responsive'
+                    ? 'bg-blue-600/25 text-white'
+                    : 'text-zinc-300 hover:bg-white/5'
+                }`}
+              >
+                <span>{tr(locale, 'splitResponsive')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onSplitModeChange('ab');
+                  setOpenMenu(null);
+                }}
+                className={`w-full px-3 py-1.5 text-left text-xs flex items-center justify-between ${
+                  splitView && splitMode === 'ab'
+                    ? 'bg-blue-600/25 text-white'
+                    : 'text-zinc-300 hover:bg-white/5'
+                }`}
+              >
+                <span>{tr(locale, 'splitAb')}</span>
+              </button>
+            </div>
+          )}
         </div>
 
         <div
@@ -343,7 +442,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 : 'text-zinc-400 hover:text-zinc-200'
             }`}
           >
-            Design
+            {tr(locale, 'design')}
           </button>
           <button
             type="button"
@@ -355,7 +454,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             }`}
           >
             <Flame className="w-3.5 h-3.5" />
-            <span>Heatmap</span>
+            <span>{tr(locale, 'heatmap')}</span>
           </button>
         </div>
 
@@ -365,12 +464,12 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="px-2.5 py-1.5 rounded-md bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/35 text-violet-200 text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
         >
           <Sparkles className="w-3.5 h-3.5 text-violet-300" />
-          <span>AI Audit</span>
+          <span>{tr(locale, 'aiAudit')}</span>
         </button>
       </div>
 
-      {/* Zone 3: Cloud Sync + Preview + Lite/Pro + Publish + Single Profile */}
-      <div className="flex items-center gap-2 shrink-0">
+      {/* Zone 3: Cloud Sync + Locale RU/EN + Preview + Lite/Pro + Publish + Profile */}
+      <div className="flex items-center gap-1.5 shrink-0">
         <div
           className="hidden 2xl:flex items-center gap-1.5 text-xs text-zinc-400 px-1.5 py-1"
           aria-live="polite"
@@ -378,15 +477,24 @@ export const TopBar: React.FC<TopBarProps> = ({
           {syncStatus === 'saving' ? (
             <>
               <CloudUpload className="w-3.5 h-3.5 text-blue-400 animate-pulse" />
-              <span className="text-zinc-300">Saving...</span>
+              <span className="text-zinc-300">{tr(locale, 'saving')}</span>
             </>
           ) : (
             <>
               <CloudCheck className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Saved</span>
+              <span>{tr(locale, 'saved')}</span>
             </>
           )}
         </div>
+
+        <button
+          type="button"
+          aria-label="Switch interface language"
+          onClick={() => onLocaleChange(locale === 'en' ? 'ru' : 'en')}
+          className="px-2 py-1 rounded bg-[#0D0F13] border border-white/[0.08] hover:border-white/20 text-[11px] font-mono font-semibold text-zinc-200 whitespace-nowrap"
+        >
+          {locale.toUpperCase()}
+        </button>
 
         <button
           type="button"
@@ -401,12 +509,12 @@ export const TopBar: React.FC<TopBarProps> = ({
           {canvasMode === 'preview' ? (
             <>
               <Eye className="w-3.5 h-3.5" />
-              <span>Exit Preview</span>
+              <span>{tr(locale, 'exitPreviewBtn')}</span>
             </>
           ) : (
             <>
               <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Preview</span>
+              <span>{tr(locale, 'preview')}</span>
             </>
           )}
         </button>
@@ -445,14 +553,14 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={onOpenPublish}
           className="px-3 py-1.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0"
         >
-          Publish
+          {tr(locale, 'publish')}
         </button>
 
-        <div className="flex items-center gap-1.5 pl-2 border-l border-white/[0.08] shrink-0">
+        <div className="flex items-center gap-1.5 pl-1.5 border-l border-white/[0.08] shrink-0">
           <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-sky-500 to-indigo-500 flex items-center justify-center text-[11px] font-bold text-white border border-white/15">
             AK
           </div>
-          <span className="hidden lg:inline text-xs font-medium text-zinc-200 whitespace-nowrap">
+          <span className="hidden 2xl:inline text-xs font-medium text-zinc-200 whitespace-nowrap">
             AlexK
           </span>
         </div>

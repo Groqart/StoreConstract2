@@ -13,17 +13,21 @@ import {
   AssetTab,
   ColorSwatch,
   CustomMediaAsset,
+  Locale,
   ProductSku,
   ThemeTokens,
+  TokenHighlightType,
 } from '../engine/types';
 import { COLOR_SWATCHES, UI_BLOCK_TEMPLATES } from '../engine/initialData';
 import { ProductIllustration } from './ProductIllustration';
+import { tr } from '../i18n/translations';
 
 interface AssetsPanelProps {
   catalog: ProductSku[];
   selectedCardSkuId?: string;
   themeTokens: ThemeTokens;
   customMedia: CustomMediaAsset[];
+  locale: Locale;
   onInsertSkuCard: (sku: ProductSku) => void;
   onBindSkuToSelected: (sku: ProductSku) => void;
   onApplyBlockTemplate: (templateId: string) => void;
@@ -32,6 +36,7 @@ interface AssetsPanelProps {
   onAddCustomMedia: (asset: CustomMediaAsset) => void;
   onApplyMediaToSelectedSku: (imageUrl: string) => void;
   onOpenCsvImport: () => void;
+  onHoverToken: (type: TokenHighlightType) => void;
 }
 
 export const AssetsPanel: React.FC<AssetsPanelProps> = ({
@@ -39,6 +44,7 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
   selectedCardSkuId,
   themeTokens,
   customMedia,
+  locale,
   onInsertSkuCard,
   onBindSkuToSelected,
   onApplyBlockTemplate,
@@ -47,6 +53,7 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
   onAddCustomMedia,
   onApplyMediaToSelectedSku,
   onOpenCsvImport,
+  onHoverToken,
 }) => {
   const [activeTab, setActiveTab] = useState<AssetTab>('catalog');
   const [search, setSearch] = useState('');
@@ -54,10 +61,10 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
   const [customUrlInput, setCustomUrlInput] = useState('');
 
   const tabs: { id: AssetTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'blocks', label: 'Blocks', icon: <Box className="w-3 h-3 shrink-0" /> },
-    { id: 'catalog', label: 'Catalog', icon: <Database className="w-3 h-3 shrink-0" /> },
-    { id: 'media', label: 'Media', icon: <ImageIcon className="w-3 h-3 shrink-0" /> },
-    { id: 'styles', label: 'Styles', icon: <Palette className="w-3 h-3 shrink-0" /> },
+    { id: 'blocks', label: tr(locale, 'blocks'), icon: <Box className="w-3 h-3 shrink-0" /> },
+    { id: 'catalog', label: tr(locale, 'catalog'), icon: <Database className="w-3 h-3 shrink-0" /> },
+    { id: 'media', label: tr(locale, 'media'), icon: <ImageIcon className="w-3 h-3 shrink-0" /> },
+    { id: 'styles', label: tr(locale, 'styles'), icon: <Palette className="w-3 h-3 shrink-0" /> },
   ];
 
   const filteredSkus = catalog.filter(
@@ -93,7 +100,7 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
     >
       <div className="px-3 py-2 border-b border-white/[0.07] flex items-center justify-between">
         <h2 className="text-xs font-semibold text-zinc-200 tracking-wide">
-          Store Library
+          {tr(locale, 'storeLibrary')}
         </h2>
         <div className="flex items-center gap-2">
           <button
@@ -124,7 +131,10 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                setActiveTab(tab.id);
+                if (tab.id !== 'styles') onHoverToken(null);
+              }}
               className={`py-2 px-1 text-[11px] font-medium flex items-center justify-center gap-1 border-b-2 transition-colors whitespace-nowrap ${
                 active
                   ? 'border-blue-500 text-white bg-white/[0.03]'
@@ -147,7 +157,7 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search or drag SKU to grid..."
+                placeholder={tr(locale, 'searchCatalogPlaceholder')}
                 aria-label="Search SKU or product"
                 className="w-full bg-[#0E1014] border border-white/[0.08] rounded-md pl-8 pr-2.5 py-1 text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500/60"
               />
@@ -366,12 +376,21 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
 
         {activeTab === 'styles' && (
           <div className="space-y-3">
-            <div>
+            <div className="px-2 py-1 rounded bg-blue-500/10 border border-blue-500/20 text-[10px] text-blue-300">
+              {tr(locale, 'tokenHoverHint')}
+            </div>
+
+            <div
+              onMouseEnter={() => onHoverToken('color')}
+              onMouseLeave={() => onHoverToken(null)}
+            >
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[11px] font-medium text-zinc-300">
-                  Global Primary Token
+                  {tr(locale, 'globalPrimaryToken')}
                 </span>
-                <span className="text-[10px] text-blue-400">All linked cards</span>
+                <span className="text-[10px] text-blue-400">
+                  {tr(locale, 'allLinkedCards')}
+                </span>
               </div>
               <div className="grid grid-cols-4 gap-2">
                 {COLOR_SWATCHES.map((swatch) => {
@@ -413,9 +432,13 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
               </div>
             </div>
 
-            <div className="pt-2 border-t border-white/[0.06] space-y-2">
+            <div
+              onMouseEnter={() => onHoverToken('radius')}
+              onMouseLeave={() => onHoverToken(null)}
+              className="pt-2 border-t border-white/[0.06] space-y-2"
+            >
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-zinc-300">Global Radius</span>
+                <span className="text-zinc-300">{tr(locale, 'globalRadius')}</span>
                 <span className="font-mono tabular-nums text-zinc-400">
                   {themeTokens.radiusScale}px
                 </span>
@@ -436,7 +459,7 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
 
             <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
               <div className="text-[11px] font-medium text-zinc-300">
-                Typography Tokens
+                {tr(locale, 'typographyTokens')}
               </div>
               <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                 {(['Outfit', 'Plus Jakarta Sans'] as const).map((font) => (

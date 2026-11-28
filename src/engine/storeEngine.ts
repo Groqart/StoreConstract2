@@ -1,4 +1,5 @@
 import {
+  AiMerchandisingAuditResult,
   Breakpoint,
   CardBindingField,
   CardConfig,
@@ -15,7 +16,52 @@ import {
   StoreNode,
   UnitValue,
 } from './types';
-import { makeDefaultCard, PRODUCT_CATALOG, PROMO_CODES } from './initialData';
+import {
+  createInitialStoreDocument,
+  makeDefaultCard,
+  PRODUCT_CATALOG,
+  PROMO_CODES,
+} from './initialData';
+
+export function migrateStoreDocument(raw: Partial<StoreDocument> | null | undefined): StoreDocument {
+  const base = createInitialStoreDocument();
+  if (!raw || !raw.nodes || !raw.cards || !raw.grid || !raw.themeTokens) {
+    return base;
+  }
+  const mergedNodes: StoreDocument['nodes'] = {
+    ...raw.nodes,
+    'pdp-template': raw.nodes['pdp-template'] ?? base.nodes['pdp-template'],
+    'checkout-template': raw.nodes['checkout-template'] ?? base.nodes['checkout-template'],
+  };
+  return {
+    ...base,
+    ...raw,
+    nodes: mergedNodes,
+    promoTicker: { ...base.promoTicker, ...(raw.promoTicker ?? {}) },
+    header: { ...base.header, ...(raw.header ?? {}) },
+    hero: { ...base.hero, ...(raw.hero ?? {}) },
+    trustBadges: { ...base.trustBadges, ...(raw.trustBadges ?? {}) },
+    featuredCollection: { ...base.featuredCollection, ...(raw.featuredCollection ?? {}) },
+    filters: { ...base.filters, ...(raw.filters ?? {}) },
+    grid: {
+      ...base.grid,
+      ...(raw.grid ?? {}),
+      dynamicRules: {
+        ...base.grid.dynamicRules,
+        ...(raw.grid?.dynamicRules ?? {}),
+      },
+      conditionalRules: {
+        ...base.grid.conditionalRules,
+        ...(raw.grid?.conditionalRules ?? {}),
+      },
+    },
+    cartDrawer: { ...base.cartDrawer, ...(raw.cartDrawer ?? {}) },
+    footer: { ...base.footer, ...(raw.footer ?? {}) },
+    pdp: { ...base.pdp, ...(raw.pdp ?? {}) },
+    checkout: { ...base.checkout, ...(raw.checkout ?? {}) },
+    webhooks: { ...base.webhooks, ...(raw.webhooks ?? {}) },
+  };
+}
 
 export function cloneDoc(doc: StoreDocument): StoreDocument {
   return structuredClone(doc);
@@ -287,11 +333,12 @@ export function resolveGridForBreakpoint(
     rowGap: ov?.rowGap ?? grid.rowGap,
     colGap: ov?.colGap ?? grid.colGap,
     paddingX: ov?.paddingX ?? grid.paddingX,
-    paddingY: grid.paddingY,
+    paddingY: ov?.paddingY ?? grid.paddingY,
     hasOverride: Boolean(
       ov &&
         (ov.columns !== undefined ||
           ov.paddingX !== undefined ||
+          ov.paddingY !== undefined ||
           ov.rowGap !== undefined ||
           ov.colGap !== undefined),
     ),
@@ -627,43 +674,340 @@ export function parseCatalogCsv(csvText: string): ProductSku[] {
   return results;
 }
 
+export interface ResolvedGridCardItem {
+  cardId: string;
+  card: CardConfig;
+  sku: ProductSku;
+  isPinned: boolean;
+  isVirtual: boolean;
+  appliedAutoFomo: boolean;
+  appliedAutoBestSeller: boolean;
+}
+
+export function resolveGridCards(
+  doc: StoreDocument,
+  catalog: ProductSku[] = PRODUCT_CATALOG,
+): ResolvedGridCardItem[] {
+  const gridIds = doc.nodes['page-grid']?.childrenIds ?? [];
+  const rules = doc.grid.dynamicRules ?? {
+    categoryFilter: 'all',
+    sortBy: 'manual',
+    hideOutOfStock: false,
+    limit: 8,
+    pinnedCardIds: [],
+  };
+  const cond = doc.grid.conditionalRules ?? {
+    autoQuickOrderLowStock: false,
+    autoBestSellerBadge: false,
+  };
+
+  const applyConditionalCardRules = (
+    card: CardConfig,
+    sku: ProductSku,
+  ): {
+    effectiveCard: CardConfig;
+    effectiveSku: ProductSku;
+    appliedAutoFomo: boolean;
+    appliedAutoBestSeller: boolean;
+  } => {
+    let effectiveCard = card;
+    let effectiveSku = sku;
+    let appliedAutoFomo = false;
+    let appliedAutoBestSeller = false;
+
+    if (cond.autoQuickOrderLowStock && sku.stock > 0 && sku.stock < 10) {
+      effectiveCard = {
+        ...effectiveCard,
+        preset: 'quick-order',
+        buttonLabel: effectiveCard.buttonLabel === 'Add to Cart' ? 'Quick Add' : effectiveCard.buttonLabel,
+      };
+      appliedAutoFomo = true;
+    }
+
+    if (cond.autoBestSellerBadge && sku.analytics.addToCartRate >= 15) {
+      effectiveCard = {
+        ...effectiveCard,
+        showSaleBadge: true,
+        bindings: { ...effectiveCard.bindings, badgeField: 'product.badge' },
+      };
+      if (!sku.badge || sku.badge === 'Imported') {
+        effectiveSku = { ...sku, badge: 'Best Seller' };
+      } else if (!sku.badge.toLowerCase().includes('best')) {
+        effectiveSku = { ...sku, badge: `Best Seller · ${sku.badge}` };
+      }
+      appliedAutoBestSeller = true;
+    }
+
+    return { effectiveCard, effectiveSku, appliedAutoFomo, appliedAutoBestSeller };
+  };
+
+  const visibleManualItems: ResolvedGridCardItem[] = [];
+  const representedSkuIds = new Set<string>();
+
+  for (const cardId of gridIds) {
+    const node = doc.nodes[cardId];
+    const card = doc.cards[cardId];
+    if (!node || !card || !node.visible) continue;
+    const rawSku = getSkuById(card.skuId, catalog);
+    representedSkuIds.add(rawSku.id);
+    const { effectiveCard, effectiveSku, appliedAutoFomo, appliedAutoBestSeller } =
+      applyConditionalCardRules(card, rawSku);
+
+    visibleManualItems.push({
+      cardId,
+      card: effectiveCard,
+      sku: effectiveSku,
+      isPinned: rules.pinnedCardIds.includes(cardId),
+      isVirtual: false,
+      appliedAutoFomo,
+      appliedAutoBestSeller,
+    });
+  }
+
+  if (doc.grid.sourceMode !== 'dynamic') {
+    return visibleManualItems;
+  }
+
+  // Include reserve catalog SKUs (e.g. imported via CSV) as dynamic candidates
+  const allCandidates: ResolvedGridCardItem[] = [...visibleManualItems];
+  for (const sku of catalog) {
+    if (representedSkuIds.has(sku.id)) continue;
+    const virtualId = `dyn-${sku.id}`;
+    const baseCard = makeDefaultCard(virtualId, sku.id, 'marketplace');
+    const { effectiveCard, effectiveSku, appliedAutoFomo, appliedAutoBestSeller } =
+      applyConditionalCardRules(baseCard, sku);
+    allCandidates.push({
+      cardId: virtualId,
+      card: effectiveCard,
+      sku: effectiveSku,
+      isPinned: rules.pinnedCardIds.includes(virtualId),
+      isVirtual: true,
+      appliedAutoFomo,
+      appliedAutoBestSeller,
+    });
+  }
+
+  const pinnedSet = new Set(rules.pinnedCardIds);
+  const pinnedItems = rules.pinnedCardIds
+    .map((pid) => allCandidates.find((item) => item.cardId === pid))
+    .filter((item): item is ResolvedGridCardItem => Boolean(item))
+    .filter((item) => !rules.hideOutOfStock || item.sku.stock > 0);
+
+  const remaining = allCandidates.filter((item) => {
+    if (pinnedSet.has(item.cardId)) return false;
+    if (rules.categoryFilter !== 'all' && item.sku.category !== rules.categoryFilter) {
+      return false;
+    }
+    if (rules.hideOutOfStock && item.sku.stock === 0) {
+      return false;
+    }
+    return true;
+  });
+
+  remaining.sort((a, b) => {
+    switch (rules.sortBy) {
+      case 'conversion':
+        return b.sku.analytics.addToCartRate - a.sku.analytics.addToCartRate;
+      case 'revenue':
+        return b.sku.analytics.revenue - a.sku.analytics.revenue;
+      case 'price-asc':
+        return a.sku.price - b.sku.price;
+      case 'price-desc':
+        return b.sku.price - a.sku.price;
+      case 'stock-asc':
+        return a.sku.stock - b.sku.stock;
+      case 'manual':
+      default:
+        return 0;
+    }
+  });
+
+  const limit = Math.max(1, rules.limit || 8);
+  return [...pinnedItems, ...remaining].slice(0, limit);
+}
+
+export function computeEstimatedStorefrontAtc(
+  doc: StoreDocument,
+  catalog: ProductSku[] = PRODUCT_CATALOG,
+): number {
+  const items = resolveGridCards(doc, catalog);
+  if (items.length === 0) return 0;
+
+  let total = 0;
+  for (const item of items) {
+    const renderState = resolveCardRenderState(item.card, item.sku);
+    let score = item.sku.analytics.addToCartRate;
+    if (item.card.preset === 'quick-order') score += 1.8;
+    if (renderState.effectiveBadge) score += 0.9;
+    total += score;
+  }
+  return Number((total / items.length).toFixed(1));
+}
+
+export function applyAiRecommendationsToDoc(
+  doc: StoreDocument,
+  auditResult: AiMerchandisingAuditResult,
+  catalog: ProductSku[] = PRODUCT_CATALOG,
+): StoreDocument {
+  let next: StoreDocument = {
+    ...cloneDoc(doc),
+    hero: {
+      ...doc.hero,
+      headline: auditResult.heroSuggestion.headline,
+      subtitle: auditResult.heroSuggestion.subtitle,
+      ctaLabel: auditResult.heroSuggestion.ctaLabel,
+    },
+  };
+
+  for (const rec of auditResult.cardRecommendations) {
+    const existingCard = next.cards[rec.cardId];
+    if (!existingCard) continue;
+
+    let updatedCard = applySmartCardPreset(existingCard, rec.recommendedPreset);
+    if (rec.enableBadge) {
+      updatedCard = { ...updatedCard, showSaleBadge: true };
+    }
+
+    if (rec.replacementSkuId) {
+      const replacement = catalog.find((s) => s.id === rec.replacementSkuId);
+      if (replacement) {
+        updatedCard = { ...updatedCard, skuId: replacement.id };
+        if (next.nodes[rec.cardId]) {
+          next.nodes[rec.cardId] = {
+            ...next.nodes[rec.cardId],
+            name: replacement.title,
+          };
+        }
+      }
+    }
+
+    next.cards[rec.cardId] = updatedCard;
+
+    if (rec.moveToTop) {
+      next = moveCardNode(next, rec.cardId, 'top');
+      if (next.grid.sourceMode === 'dynamic') {
+        const pinned = next.grid.dynamicRules.pinnedCardIds.filter((id) => id !== rec.cardId);
+        next.grid.dynamicRules = {
+          ...next.grid.dynamicRules,
+          pinnedCardIds: [rec.cardId, ...pinned],
+        };
+      }
+    }
+  }
+  return next;
+}
+
+export function buildSchemaOrgJsonLd(
+  doc: StoreDocument,
+  catalog: ProductSku[],
+): string {
+  const items = resolveGridCards(doc, catalog);
+  const schema = {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: `${doc.header.brandName} Catalog`,
+    numberOfItems: items.length,
+    itemListElement: items.map((item, idx) => ({
+      '@type': 'ListItem',
+      position: idx + 1,
+      item: {
+        '@type': 'Product',
+        name: item.sku.title,
+        sku: item.sku.sku,
+        category: item.sku.category,
+        offers: {
+          '@type': 'Offer',
+          priceCurrency: 'USD',
+          price: item.sku.price.toFixed(2),
+          availability:
+            item.sku.stock > 0
+              ? 'https://schema.org/InStock'
+              : 'https://schema.org/OutOfStock',
+        },
+      },
+    })),
+  };
+  return JSON.stringify(schema, null, 2);
+}
+
 export function generateReactStorefrontCode(
   doc: StoreDocument,
   catalog: ProductSku[],
 ): string {
-  const cardIds = (doc.nodes['page-grid']?.childrenIds ?? []).filter(
-    (id) => doc.nodes[id]?.visible,
-  );
-  const gridItems = cardIds.map((id) => {
-    const card = doc.cards[id];
-    const sku = getSkuById(card?.skuId ?? '', catalog);
-    return {
-      id,
-      title: sku.title,
-      sku: sku.sku,
-      category: sku.category,
-      price: sku.price,
-      compareAtPrice: sku.compareAtPrice ?? null,
-      stock: sku.stock,
-      preset: card?.preset ?? 'marketplace',
-    };
-  });
+  const resolvedItems = resolveGridCards(doc, catalog);
+  const gridItems = resolvedItems.map(({ cardId, card, sku }) => ({
+    id: cardId,
+    title: sku.title,
+    sku: sku.sku,
+    category: sku.category,
+    price: sku.price,
+    compareAtPrice: sku.compareAtPrice ?? null,
+    stock: sku.stock,
+    preset: card.preset,
+  }));
+
+  const webhooks = doc.webhooks ?? {
+    enabled: true,
+    target: 'telegram',
+    endpointUrl: 'https://api.telegram.org/bot<TOKEN>/sendMessage',
+    chatOrStoreId: '@kinetic_orders',
+    includeSchemaOrg: true,
+  };
+
+  const schemaLd = webhooks.includeSchemaOrg
+    ? buildSchemaOrgJsonLd(doc, catalog)
+    : null;
 
   return `import React, { useState } from 'react';
 
 const PRODUCTS = ${JSON.stringify(gridItems, null, 2)};
+const WEBHOOK_CONFIG = ${JSON.stringify(webhooks, null, 2)};${
+    schemaLd
+      ? `\nconst SCHEMA_ORG_LD = ${JSON.stringify(JSON.parse(schemaLd), null, 2)};`
+      : ''
+  }
+
+async function dispatchOrderWebhook(items) {
+  if (!WEBHOOK_CONFIG.enabled || !WEBHOOK_CONFIG.endpointUrl) return;
+  const payload =
+    WEBHOOK_CONFIG.target === 'telegram'
+      ? {
+          chat_id: WEBHOOK_CONFIG.chatOrStoreId,
+          text: \`New order (\${items.length} items): \${items.map((i) => i.title).join(', ')}\`,
+        }
+      : {
+          source: 'store-engine-2.0',
+          target: WEBHOOK_CONFIG.target,
+          storeId: WEBHOOK_CONFIG.chatOrStoreId,
+          items,
+        };
+  await fetch(WEBHOOK_CONFIG.endpointUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
 
 export function ${doc.header.brandName.replace(/[^A-Za-z0-9]/g, '') || 'Kinetic'}Storefront() {
   const [cart, setCart] = useState([]);
 
   return (
-    <div className="min-h-screen bg-white text-zinc-900">
+    <div className="min-h-screen bg-white text-zinc-900">${
+      schemaLd
+        ? `\n      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(SCHEMA_ORG_LD) }} />`
+        : ''
+    }
       <header className="border-b border-zinc-200 px-6 py-4 flex items-center justify-between">
         <span className="font-bold text-lg tracking-tight">${doc.header.brandName}</span>
         <nav className="flex items-center gap-6 text-sm text-zinc-600">
           ${doc.header.navLinks.map((l) => `<a href="#${l.toLowerCase()}">${l}</a>`).join('\n          ')}
         </nav>
-        <span className="text-sm font-medium">Bag ({cart.length})</span>
+        <button
+          onClick={() => dispatchOrderWebhook(cart)}
+          className="text-sm font-medium px-3 py-1 rounded border border-zinc-200 hover:bg-zinc-50"
+        >
+          Bag ({cart.length}) · Checkout
+        </button>
       </header>
 
       <section className="max-w-6xl mx-auto px-6 py-10">
@@ -715,18 +1059,26 @@ export function generateStandaloneHtmlBundle(
   doc: StoreDocument,
   catalog: ProductSku[],
 ): string {
-  const cardIds = (doc.nodes['page-grid']?.childrenIds ?? []).filter(
-    (id) => doc.nodes[id]?.visible,
-  );
-  const cardsHtml = cardIds
-    .map((id) => {
-      const card = doc.cards[id];
-      const sku = getSkuById(card?.skuId ?? '', catalog);
+  const resolvedItems = resolveGridCards(doc, catalog);
+  const webhooks = doc.webhooks ?? {
+    enabled: true,
+    target: 'telegram',
+    endpointUrl: 'https://api.telegram.org/bot<TOKEN>/sendMessage',
+    chatOrStoreId: '@kinetic_orders',
+    includeSchemaOrg: true,
+  };
+
+  const schemaTag = webhooks.includeSchemaOrg
+    ? `\n  <script type="application/ld+json">\n${buildSchemaOrgJsonLd(doc, catalog)}\n  </script>`
+    : '';
+
+  const cardsHtml = resolvedItems
+    .map(({ card, sku }) => {
       return `<article class="card">
         <div class="meta">${sku.category}</div>
         <h3>${sku.title}</h3>
         <div class="price">$${sku.price.toFixed(2)}${sku.compareAtPrice ? ` <s>$${sku.compareAtPrice.toFixed(2)}</s>` : ''}</div>
-        <button onclick="addToBag('${sku.title.replace(/'/g, '')}', ${sku.price})">${sku.stock === 0 ? 'Sold Out' : card?.buttonLabel || 'Add to Cart'}</button>
+        <button onclick="addToBag('${sku.sku}', '${sku.title.replace(/'/g, '')}', ${sku.price})">${sku.stock === 0 ? 'Sold Out' : card.buttonLabel || 'Add to Cart'}</button>
       </article>`;
     })
     .join('\n      ');
@@ -736,7 +1088,7 @@ export function generateStandaloneHtmlBundle(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>${doc.header.brandName} — Storefront</title>
+  <title>${doc.header.brandName} — Storefront</title>${schemaTag}
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #18181b; }
     header { display: flex; justify-content: space-between; align-items: center; padding: 16px 32px; border-bottom: 1px solid #e4e4e7; }
@@ -753,7 +1105,7 @@ export function generateStandaloneHtmlBundle(
   </style>
 </head>
 <body>
-  <header><strong>${doc.header.brandName}</strong><span id="bag">Bag (0)</span></header>
+  <header><strong>${doc.header.brandName}</strong><button id="bag" onclick="submitOrderWebhook()">Bag (0) · Checkout</button></header>
   <main>
     <section class="hero">
       <h1>${doc.hero.headline}</h1>
@@ -765,9 +1117,22 @@ export function generateStandaloneHtmlBundle(
     </section>
   </main>
   <script>
-    let count = 0;
-    function addToBag() { count++; document.getElementById('bag').textContent = 'Bag (' + count + ')'; }
+    const cartItems = [];
+    const WEBHOOK = ${JSON.stringify(webhooks)};
+    function addToBag(sku, title, price) {
+      cartItems.push({ sku, title, price });
+      document.getElementById('bag').textContent = 'Bag (' + cartItems.length + ') · Checkout';
+    }
+    async function submitOrderWebhook() {
+      if (!WEBHOOK.enabled || cartItems.length === 0) return;
+      await fetch(WEBHOOK.endpointUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target: WEBHOOK.target, storeId: WEBHOOK.chatOrStoreId, items: cartItems })
+      });
+    }
   </script>
 </body>
 </html>`;
 }
+

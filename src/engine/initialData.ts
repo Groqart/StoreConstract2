@@ -397,6 +397,26 @@ export function createInitialStoreDocument(): StoreDocument {
       parentId: 'page-catalog',
       childrenIds: cardIds,
     },
+    'pdp-template': {
+      id: 'pdp-template',
+      name: 'Product Detail (PDP)',
+      kind: 'pdp-template',
+      scope: 'page',
+      visible: true,
+      locked: false,
+      parentId: null,
+      childrenIds: [],
+    },
+    'checkout-template': {
+      id: 'checkout-template',
+      name: 'Checkout Flow',
+      kind: 'checkout-template',
+      scope: 'page',
+      visible: true,
+      locked: false,
+      parentId: null,
+      childrenIds: [],
+    },
   };
 
   cardIds.forEach((cid, idx) => {
@@ -479,6 +499,18 @@ export function createInitialStoreDocument(): StoreDocument {
       gapLinked: true,
       paddingX: 24,
       paddingY: 24,
+      sourceMode: 'manual',
+      dynamicRules: {
+        categoryFilter: 'all',
+        sortBy: 'conversion',
+        hideOutOfStock: false,
+        limit: 8,
+        pinnedCardIds: [],
+      },
+      conditionalRules: {
+        autoQuickOrderLowStock: false,
+        autoBestSellerBadge: false,
+      },
       breakpoints: {
         tablet: { columns: 2, paddingX: 20, rowGap: 16, colGap: 16 },
         mobile: { columns: 1, paddingX: 16, rowGap: 14, colGap: 14 },
@@ -497,6 +529,28 @@ export function createInitialStoreDocument(): StoreDocument {
       copyright: '© 2026 Kinetic Studio. All rights reserved.',
       showNewsletter: true,
       columns: 3,
+    },
+    pdp: {
+      showSizeGuide: true,
+      showStockStatus: true,
+      showVariants: true,
+      showCrossSell: true,
+      ctaLabel: 'Add to Bag',
+      layoutVariant: 'gallery-left',
+    },
+    checkout: {
+      title: 'Express Checkout',
+      showPromoField: true,
+      showExpressPay: true,
+      requirePhone: true,
+      ctaLabel: 'Complete Order',
+    },
+    webhooks: {
+      enabled: true,
+      target: 'telegram',
+      endpointUrl: 'https://api.telegram.org/bot<TOKEN>/sendMessage',
+      chatOrStoreId: '@kinetic_orders',
+      includeSchemaOrg: true,
     },
   };
 }

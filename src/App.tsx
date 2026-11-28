@@ -10,10 +10,16 @@ import {
   CustomMediaAsset,
   EditorComplexity,
   InteractionState,
+  Locale,
+  PageTemplateId,
   ProductSku,
   SmartCardPreset,
+  SplitViewMode,
   StoreDocument,
   ThemeTokens,
+  TokenHighlightType,
+  WebhookConfig,
+  WorkspaceState,
 } from './engine/types';
 import {
   createDefaultCampaignSnapshots,
@@ -22,10 +28,12 @@ import {
 } from './engine/initialData';
 import {
   addCardFromSku,
+  applyAiRecommendationsToDoc,
   applySmartCardPreset,
   createHistory,
   deleteCardNode,
   duplicateCardNode,
+  migrateStoreDocument,
   moveCardNode,
   pushHistory,
   redoHistory,
@@ -43,44 +51,110 @@ import { PublishModal } from './components/PublishModal';
 import { AiAuditModal } from './components/AiAuditModal';
 import { CsvImportModal } from './components/CsvImportModal';
 import { X } from 'lucide-react';
+import { tr } from './i18n/translations';
 
-const STORAGE_KEY = 'store-engine-doc-v3';
+const WORKSPACE_STORAGE_KEY = 'store-engine-workspace-v4';
+const LEGACY_STORAGE_KEY = 'store-engine-doc-v3';
 
-function loadInitialDocument(): StoreDocument {
+function loadInitialWorkspace(): WorkspaceState {
+  const defaultSnapshots = createDefaultCampaignSnapshots().map((s) => ({
+    ...s,
+    doc: migrateStoreDocument(s.doc),
+  }));
+
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as StoreDocument;
-      if (
-        parsed &&
-        parsed.nodes &&
-        parsed.cards &&
-        parsed.grid &&
-        parsed.themeTokens &&
-        parsed.promoTicker &&
-        parsed.grid.breakpoints
-      ) {
-        return parsed;
+    const rawV4 = localStorage.getItem(WORKSPACE_STORAGE_KEY);
+    if (rawV4) {
+      const parsed = JSON.parse(rawV4) as Partial<WorkspaceState>;
+      if (parsed && parsed.doc) {
+        const migratedDoc = migrateStoreDocument(parsed.doc);
+        const migratedSnaps =
+          Array.isArray(parsed.snapshots) && parsed.snapshots.length > 0
+            ? parsed.snapshots.map((s) => ({
+                ...s,
+                doc: migrateStoreDocument(s.doc),
+              }))
+            : defaultSnapshots;
+        return {
+          version: 4,
+          doc: migratedDoc,
+          catalog:
+            Array.isArray(parsed.catalog) && parsed.catalog.length > 0
+              ? parsed.catalog
+              : PRODUCT_CATALOG,
+          customMedia: Array.isArray(parsed.customMedia) ? parsed.customMedia : [],
+          snapshots: migratedSnaps,
+          activeSnapshotId: parsed.activeSnapshotId || migratedSnaps[0]?.id || 'snap-default',
+          activePage: parsed.activePage || 'home',
+          locale: parsed.locale === 'ru' ? 'ru' : 'en',
+        };
+      }
+    }
+
+    const rawV3 = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (rawV3) {
+      const parsedV3 = JSON.parse(rawV3) as Partial<StoreDocument>;
+      if (parsedV3 && parsedV3.nodes && parsedV3.cards) {
+        return {
+          version: 4,
+          doc: migrateStoreDocument(parsedV3),
+          catalog: PRODUCT_CATALOG,
+          customMedia: [],
+          snapshots: defaultSnapshots,
+          activeSnapshotId: 'snap-default',
+          activePage: 'home',
+          locale: 'en',
+        };
       }
     }
   } catch {
-    // fallback to clean initial document
+    // fallback to clean default workspace
   }
-  return createInitialStoreDocument();
+
+  return {
+    version: 4,
+    doc: createInitialStoreDocument(),
+    catalog: PRODUCT_CATALOG,
+    customMedia: [],
+    snapshots: defaultSnapshots,
+    activeSnapshotId: 'snap-default',
+    activePage: 'home',
+    locale: 'en',
+  };
 }
 
 export default function App() {
-  const [history, setHistory] = useState(() => createHistory(loadInitialDocument()));
-  const [catalog, setCatalog] = useState<ProductSku[]>(PRODUCT_CATALOG);
-  const [customMedia, setCustomMedia] = useState<CustomMediaAsset[]>([]);
-  const [snapshots, setSnapshots] = useState<CampaignSnapshot[]>(() =>
-    createDefaultCampaignSnapshots(),
+  const [initialWorkspace] = useState<WorkspaceState>(() => loadInitialWorkspace());
+
+  const [history, setHistory] = useState(() => createHistory(initialWorkspace.doc));
+  const [catalog, setCatalog] = useState<ProductSku[]>(initialWorkspace.catalog);
+  const [customMedia, setCustomMedia] = useState<CustomMediaAsset[]>(
+    initialWorkspace.customMedia,
   );
-  const [activeSnapshotId, setActiveSnapshotId] = useState<string>('snap-default');
+  const [snapshots, setSnapshots] = useState<CampaignSnapshot[]>(
+    initialWorkspace.snapshots,
+  );
+  const [activeSnapshotId, setActiveSnapshotId] = useState<string>(
+    initialWorkspace.activeSnapshotId,
+  );
+  const [activePage, setActivePage] = useState<PageTemplateId>(
+    initialWorkspace.activePage,
+  );
+  const [locale, setLocale] = useState<Locale>(initialWorkspace.locale);
 
   const [selectedId, setSelectedId] = useState<string>('card-3');
   const [breakpoint, setBreakpoint] = useState<Breakpoint>('desktop');
   const [splitView, setSplitView] = useState<boolean>(false);
+  const [splitMode, setSplitMode] = useState<SplitViewMode>('responsive');
+  const [abSnapshotAId, setAbSnapshotAId] = useState<string>(
+    initialWorkspace.snapshots[0]?.id ?? 'snap-default',
+  );
+  const [abSnapshotBId, setAbSnapshotBId] = useState<string>(
+    initialWorkspace.snapshots[1]?.id ?? initialWorkspace.snapshots[0]?.id ?? 'snap-bf',
+  );
+  const [pdpSkuId, setPdpSkuId] = useState<string>('sku-03');
+  const [hoveredTokenType, setHoveredTokenType] = useState<TokenHighlightType>(null);
+
   const [canvasMode, setCanvasMode] = useState<CanvasMode>('design');
   const [complexity, setComplexity] = useState<EditorComplexity>('pro');
   const [activeInspectorState, setActiveInspectorState] =
@@ -116,13 +190,24 @@ export default function App() {
     syncTimerRef.current = window.setTimeout(() => setSyncStatus('saved'), 450);
   }, []);
 
+  // Unified v4 workspace persistence
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(doc));
+      const workspace: WorkspaceState = {
+        version: 4,
+        doc,
+        catalog,
+        customMedia,
+        snapshots,
+        activeSnapshotId,
+        activePage,
+        locale,
+      };
+      localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
     } catch {
       // ignore storage quota errors
     }
-  }, [doc]);
+  }, [doc, catalog, customMedia, snapshots, activeSnapshotId, activePage, locale]);
 
   const handleUndo = useCallback(() => {
     setHistory((prev) => undoHistory(prev));
@@ -239,6 +324,30 @@ export default function App() {
     selectedId,
   ]);
 
+  const handlePageChange = (nextPage: PageTemplateId) => {
+    setActivePage(nextPage);
+    if (nextPage === 'pdp') {
+      setSelectedId('pdp-template');
+    } else if (nextPage === 'checkout') {
+      setSelectedId('checkout-template');
+    } else if (selectedId === 'pdp-template' || selectedId === 'checkout-template') {
+      const firstCard = doc.nodes['page-grid']?.childrenIds[0];
+      setSelectedId(firstCard || 'page-grid');
+    }
+  };
+
+  const handleSelectNode = (nodeId: string) => {
+    setSelectedId(nodeId);
+    if (nodeId === 'pdp-template') {
+      setActivePage('pdp');
+    } else if (nodeId === 'checkout-template') {
+      setActivePage('checkout');
+    } else if (nodeId.startsWith('page-') || nodeId.startsWith('card-')) {
+      setActivePage('home');
+    }
+    if (canvasMode === 'preview') setCanvasMode('design');
+  };
+
   const handleReorderCards = (sourceCardId: string, targetCardId: string) => {
     commitDoc((prev) => reorderCardToIndex(prev, sourceCardId, targetCardId));
     showToast('Reordered grid card');
@@ -252,6 +361,7 @@ export default function App() {
     const res = addCardFromSku(doc, sku, preset, insertIndex);
     commitDoc(() => res.doc);
     setSelectedId(res.newCardId);
+    setActivePage('home');
     showToast(`Added ${sku.title} to grid`);
   };
 
@@ -259,7 +369,9 @@ export default function App() {
     const sku = catalog.find((item) => item.id === skuId);
     if (!sku) return;
     const gridChildren = doc.nodes['page-grid']?.childrenIds ?? [];
-    const insertIdx = targetCardId ? Math.max(0, gridChildren.indexOf(targetCardId)) : undefined;
+    const insertIdx = targetCardId
+      ? Math.max(0, gridChildren.indexOf(targetCardId))
+      : undefined;
     handleInsertSkuCard(sku, 'marketplace', insertIdx);
   };
 
@@ -322,6 +434,7 @@ export default function App() {
           },
         },
       }));
+      setActivePage('home');
       setSelectedId('page-trust-badges');
       showToast('Trust Badges section enabled');
       return;
@@ -337,6 +450,7 @@ export default function App() {
           },
         },
       }));
+      setActivePage('home');
       setSelectedId('page-featured-collection');
       showToast('Featured Collection enabled');
     }
@@ -383,7 +497,23 @@ export default function App() {
     action: 'pin-top' | 'quick-buy' | 'enable-badge',
   ) => {
     if (action === 'pin-top') {
-      commitDoc((prev) => moveCardNode(prev, cardId, 'top'));
+      commitDoc((prev) => {
+        const moved = moveCardNode(prev, cardId, 'top');
+        if (moved.grid.sourceMode === 'dynamic') {
+          const rest = moved.grid.dynamicRules.pinnedCardIds.filter((id) => id !== cardId);
+          return {
+            ...moved,
+            grid: {
+              ...moved.grid,
+              dynamicRules: {
+                ...moved.grid.dynamicRules,
+                pinnedCardIds: [cardId, ...rest],
+              },
+            },
+          };
+        }
+        return moved;
+      });
       showToast('Pinned card to top of grid');
       return;
     }
@@ -466,10 +596,11 @@ export default function App() {
   const handleLoadSnapshot = (id: string) => {
     const snap = snapshots.find((s) => s.id === id);
     if (!snap) return;
-    commitDoc(() => structuredClone(snap.doc));
+    const migrated = migrateStoreDocument(structuredClone(snap.doc));
+    commitDoc(() => migrated);
     setActiveSnapshotId(id);
-    const firstCard = snap.doc.nodes['page-grid']?.childrenIds[0];
-    if (firstCard) setSelectedId(firstCard);
+    const firstCard = migrated.nodes['page-grid']?.childrenIds[0];
+    if (firstCard && activePage === 'home') setSelectedId(firstCard);
     showToast(`Loaded campaign: ${snap.name}`);
   };
 
@@ -514,15 +645,33 @@ export default function App() {
       let next = prev;
       const existingCard = next.cards[rec.cardId];
       if (existingCard) {
-        const updatedCard = applySmartCardPreset(existingCard, rec.recommendedPreset);
+        let updatedCard = applySmartCardPreset(existingCard, rec.recommendedPreset);
+        if (rec.enableBadge) {
+          updatedCard = { ...updatedCard, showSaleBadge: true };
+        }
+        if (rec.replacementSkuId) {
+          const replacement = catalog.find((s) => s.id === rec.replacementSkuId);
+          if (replacement) {
+            updatedCard = { ...updatedCard, skuId: replacement.id };
+            if (next.nodes[rec.cardId]) {
+              next = {
+                ...next,
+                nodes: {
+                  ...next.nodes,
+                  [rec.cardId]: {
+                    ...next.nodes[rec.cardId],
+                    name: replacement.title,
+                  },
+                },
+              };
+            }
+          }
+        }
         next = {
           ...next,
           cards: {
             ...next.cards,
-            [rec.cardId]: {
-              ...updatedCard,
-              showSaleBadge: rec.enableBadge ? true : updatedCard.showSaleBadge,
-            },
+            [rec.cardId]: updatedCard,
           },
         };
         if (rec.moveToTop) {
@@ -535,46 +684,55 @@ export default function App() {
   };
 
   const handleApplyAllAudit = (auditResult: AiMerchandisingAuditResult) => {
-    commitDoc((prev) => {
-      let next: StoreDocument = {
-        ...prev,
-        hero: {
-          ...prev.hero,
-          headline: auditResult.heroSuggestion.headline,
-          subtitle: auditResult.heroSuggestion.subtitle,
-          ctaLabel: auditResult.heroSuggestion.ctaLabel,
-        },
-      };
-      for (const rec of auditResult.cardRecommendations) {
-        const existingCard = next.cards[rec.cardId];
-        if (!existingCard) continue;
-        const updatedCard = applySmartCardPreset(existingCard, rec.recommendedPreset);
-        next = {
-          ...next,
-          cards: {
-            ...next.cards,
-            [rec.cardId]: {
-              ...updatedCard,
-              showSaleBadge: rec.enableBadge ? true : updatedCard.showSaleBadge,
-            },
-          },
-        };
-        if (rec.moveToTop) {
-          next = moveCardNode(next, rec.cardId, 'top');
-        }
-      }
-      return next;
-    });
+    commitDoc((prev) => applyAiRecommendationsToDoc(prev, auditResult, catalog));
     showToast('Applied all AI merchandising optimizations');
+  };
+
+  const handleCreateSnapshotFromAi = (auditResult: AiMerchandisingAuditResult) => {
+    const optimizedDoc = applyAiRecommendationsToDoc(doc, auditResult, catalog);
+    const timeLabel = new Date().toTimeString().slice(0, 5);
+    const baselineId = activeSnapshotId;
+    const aiSnap: CampaignSnapshot = {
+      id: `snap-ai-${Date.now().toString(36)}`,
+      name: `AI Optimized · ${timeLabel}`,
+      updatedAt: new Date().toISOString().slice(0, 10),
+      doc: optimizedDoc,
+    };
+    setSnapshots((prev) => [aiSnap, ...prev]);
+    setAbSnapshotAId(baselineId);
+    setAbSnapshotBId(aiSnap.id);
+    setSplitMode('ab');
+    setSplitView(true);
+    setActiveSnapshotId(aiSnap.id);
+    commitDoc(() => optimizedDoc);
+    setAiAuditOpen(false);
+    showToast(`Created A/B snapshot "${aiSnap.name}"`);
+  };
+
+  const handleUpdateWebhooks = (patch: Partial<WebhookConfig>) => {
+    commitDoc((prev) => ({
+      ...prev,
+      webhooks: { ...prev.webhooks, ...patch },
+    }));
   };
 
   const handleResetWorkspace = () => {
     const fresh = createInitialStoreDocument();
+    const freshSnaps = createDefaultCampaignSnapshots().map((s) => ({
+      ...s,
+      doc: migrateStoreDocument(s.doc),
+    }));
     setCatalog(PRODUCT_CATALOG);
+    setCustomMedia([]);
+    setSnapshots(freshSnaps);
     setHistory(createHistory(fresh));
     setSelectedId('card-3');
+    setActivePage('home');
     setBreakpoint('desktop');
     setSplitView(false);
+    setSplitMode('responsive');
+    setAbSnapshotAId(freshSnaps[0]?.id ?? 'snap-default');
+    setAbSnapshotBId(freshSnaps[1]?.id ?? 'snap-bf');
     setCanvasMode('design');
     setZoom(1);
     setActiveSnapshotId('snap-default');
@@ -602,7 +760,12 @@ export default function App() {
         breakpoint={breakpoint}
         onBreakpointChange={setBreakpoint}
         splitView={splitView}
+        splitMode={splitMode}
         onToggleSplitView={() => setSplitView((v) => !v)}
+        onSplitModeChange={(mode) => {
+          setSplitMode(mode);
+          if (!splitView) setSplitView(true);
+        }}
         canvasMode={canvasMode}
         onCanvasModeChange={(m) => {
           setCanvasMode(m);
@@ -610,6 +773,8 @@ export default function App() {
         }}
         complexity={complexity}
         onComplexityChange={setComplexity}
+        locale={locale}
+        onLocaleChange={setLocale}
         syncStatus={syncStatus}
         showGuides={showGuides}
         onToggleGuides={() => setShowGuides((v) => !v)}
@@ -635,10 +800,10 @@ export default function App() {
           <HierarchyPanel
             doc={doc}
             selectedId={selectedId}
-            onSelect={(id) => {
-              setSelectedId(id);
-              if (canvasMode === 'preview') setCanvasMode('design');
-            }}
+            activePage={activePage}
+            locale={locale}
+            onSelect={handleSelectNode}
+            onPageChange={handlePageChange}
             onToggleVisibility={(id) => {
               commitDoc((prev) => toggleNodeVisibility(prev, id));
             }}
@@ -652,6 +817,7 @@ export default function App() {
             selectedCardSkuId={selectedCard?.skuId}
             themeTokens={doc.themeTokens}
             customMedia={customMedia}
+            locale={locale}
             onInsertSkuCard={(sku) => handleInsertSkuCard(sku)}
             onBindSkuToSelected={handleBindSkuToSelected}
             onApplyBlockTemplate={handleApplyBlockTemplate}
@@ -660,6 +826,7 @@ export default function App() {
             onAddCustomMedia={handleAddCustomMedia}
             onApplyMediaToSelectedSku={handleApplyMediaToSelectedSku}
             onOpenCsvImport={() => setCsvImportOpen(true)}
+            onHoverToken={setHoveredTokenType}
           />
         </aside>
 
@@ -670,6 +837,14 @@ export default function App() {
           selectedId={selectedId}
           breakpoint={breakpoint}
           splitView={splitView}
+          splitMode={splitMode}
+          snapshots={snapshots}
+          abSnapshotAId={abSnapshotAId}
+          abSnapshotBId={abSnapshotBId}
+          activePage={activePage}
+          pdpSkuId={pdpSkuId}
+          locale={locale}
+          hoveredTokenType={hoveredTokenType}
           canvasMode={canvasMode}
           activeInspectorState={activeInspectorState}
           zoom={zoom}
@@ -678,7 +853,18 @@ export default function App() {
           canRedo={history.future.length > 0}
           cart={cart}
           cartOpen={cartOpen}
-          onSelect={setSelectedId}
+          onSelect={handleSelectNode}
+          onPageChange={handlePageChange}
+          onSelectPdpSku={(skuId) => {
+            setPdpSkuId(skuId);
+            setActivePage('pdp');
+            if (canvasMode !== 'preview') {
+              setSelectedId('pdp-template');
+            }
+          }}
+          onAbSnapshotAChange={setAbSnapshotAId}
+          onAbSnapshotBChange={setAbSnapshotBId}
+          onUpdateDoc={commitDoc}
           onDuplicateCard={handleDuplicateCard}
           onHideNode={(id) => {
             commitDoc((prev) => toggleNodeVisibility(prev, id));
@@ -707,9 +893,10 @@ export default function App() {
           selectedId={selectedId}
           breakpoint={breakpoint}
           complexity={complexity}
+          locale={locale}
           activeState={activeInspectorState}
           onActiveStateChange={setActiveInspectorState}
-          onSelect={setSelectedId}
+          onSelect={handleSelectNode}
           onUpdateDoc={commitDoc}
         />
       </div>
@@ -730,6 +917,8 @@ export default function App() {
         <PublishModal
           doc={doc}
           catalog={catalog}
+          locale={locale}
+          onUpdateWebhooks={handleUpdateWebhooks}
           onClose={() => setPublishOpen(false)}
         />
       )}
@@ -739,10 +928,12 @@ export default function App() {
         <AiAuditModal
           doc={doc}
           catalog={catalog}
+          locale={locale}
           onClose={() => setAiAuditOpen(false)}
           onApplyHeroSuggestion={handleApplyHeroSuggestion}
           onApplyCardRecommendation={handleApplyCardRecommendation}
           onApplyAll={handleApplyAllAudit}
+          onCreateSnapshotFromAi={handleCreateSnapshotFromAi}
         />
       )}
 
@@ -759,9 +950,9 @@ export default function App() {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Keyboard shortcuts"
+          aria-label={tr(locale, 'shortcuts')}
           onClick={() => setShortcutsOpen(false)}
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -769,7 +960,7 @@ export default function App() {
           >
             <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between">
               <h2 className="text-xs font-semibold text-white">
-                Keyboard Shortcuts
+                {tr(locale, 'shortcuts')}
               </h2>
               <button
                 type="button"
@@ -787,6 +978,7 @@ export default function App() {
                 ['Duplicate selected card', '⌘D / Ctrl+D'],
                 ['Delete selected card', 'Del / Backspace'],
                 ['Move card in grid', '← / →'],
+                ['Edit text on canvas', 'Double Click'],
                 ['Show shortcuts', '?'],
                 ['Exit Preview / Modals', 'Esc'],
               ].map(([label, key]) => (

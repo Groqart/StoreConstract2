@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { createInitialStoreDocument, PRODUCT_CATALOG } from './initialData';
 import {
   addCardFromSku,
+  applyAiRecommendationsToDoc,
   applySmartCardPreset,
   calculateCartSummary,
   classifyConversionTier,
   computeDiscountPercent,
+  computeEstimatedStorefrontAtc,
   computeOpportunityScore,
   convertUnitValue,
   createHistory,
@@ -17,6 +19,7 @@ import {
   generateStandaloneHtmlBundle,
   getBreadcrumbPath,
   getCrossSellSuggestions,
+  migrateStoreDocument,
   moveCardNode,
   parseCatalogCsv,
   pushHistory,
@@ -25,6 +28,7 @@ import {
   resolveBindingValue,
   resolveCardEffectiveStyles,
   resolveCardRenderState,
+  resolveGridCards,
   resolveGridForBreakpoint,
   resolveHeroForBreakpoint,
   toggleNodeLock,
@@ -202,6 +206,91 @@ test('cart summary with promo code, cross-sell suggestions, heatmap opportunity 
   const doc = createInitialStoreDocument();
   const reactCode = generateReactStorefrontCode(doc, PRODUCT_CATALOG);
   assert.ok(reactCode.includes('export function KINETICStorefront'));
+  assert.ok(reactCode.includes('application/ld+json'));
+  assert.ok(reactCode.includes('dispatchOrderWebhook'));
+
   const htmlCode = generateStandaloneHtmlBundle(doc, PRODUCT_CATALOG);
   assert.ok(htmlCode.includes('<!doctype html>'));
+  assert.ok(htmlCode.includes('https://schema.org'));
+  assert.ok(htmlCode.includes('submitOrderWebhook'));
 });
+
+test('dynamic collection mode resolves pinned cards first, filters, sorts, and applies FOMO + Best Seller rules', () => {
+  const doc = createInitialStoreDocument();
+  doc.grid.sourceMode = 'dynamic';
+  doc.grid.dynamicRules = {
+    categoryFilter: 'Hoodies',
+    sortBy: 'conversion',
+    hideOutOfStock: true,
+    limit: 4,
+    pinnedCardIds: ['card-1'], // Sneaker pinned to stay first even with categoryFilter Hoodies
+  };
+  doc.grid.conditionalRules = {
+    autoQuickOrderLowStock: true,
+    autoBestSellerBadge: true,
+  };
+
+  const resolved = resolveGridCards(doc, PRODUCT_CATALOG);
+  assert.equal(resolved[0].cardId, 'card-1');
+  assert.equal(resolved[0].isPinned, true);
+  // sku-08 (stock 0) should be excluded; remaining must be Hoodies sorted descending by addToCartRate
+  assert.ok(resolved.every((r) => r.sku.stock > 0));
+  const nonPinned = resolved.slice(1);
+  assert.ok(nonPinned.every((r) => r.sku.category === 'Hoodies'));
+  assert.ok(nonPinned[0].sku.analytics.addToCartRate >= nonPinned[1].sku.analytics.addToCartRate);
+
+  // Heavyweight Fleece Hoodie (sku-02) has stock=9 (<10) and ATC=15.2 (>=15)
+  const fleece = resolved.find((r) => r.sku.id === 'sku-02');
+  assert.ok(fleece);
+  assert.equal(fleece?.card.preset, 'quick-order');
+  assert.equal(fleece?.appliedAutoFomo, true);
+  assert.equal(fleece?.appliedAutoBestSeller, true);
+});
+
+test('estimated storefront ATC% reflects quick-order and badge uplift and AI recommendations swap weak SKUs', () => {
+  const doc = createInitialStoreDocument();
+  const baseAtc = computeEstimatedStorefrontAtc(doc, PRODUCT_CATALOG);
+
+  const optimized = applyAiRecommendationsToDoc(
+    doc,
+    {
+      summary: 'Boosted top hero and swapped weak SKU.',
+      heroSuggestion: {
+        headline: 'New High-Margin Capsule',
+        subtitle: 'Limited stock drop',
+        ctaLabel: 'Shop Now',
+      },
+      cardRecommendations: [
+        {
+          cardId: 'card-6',
+          skuTitle: 'Ash Heather Studio Hoodie',
+          recommendedPreset: 'quick-order',
+          enableBadge: true,
+          moveToTop: true,
+          replacementSkuId: 'sku-03',
+          replacementSkuTitle: 'Court High Cobalt',
+          reason: 'Replace 5.4% ATC hoodie with 19.6% ATC flagship sneaker.',
+        },
+      ],
+    },
+    PRODUCT_CATALOG,
+  );
+
+  assert.equal(optimized.hero.headline, 'New High-Margin Capsule');
+  assert.equal(optimized.cards['card-6'].skuId, 'sku-03');
+  assert.equal(optimized.cards['card-6'].preset, 'quick-order');
+  assert.equal(optimized.nodes['page-grid'].childrenIds[0], 'card-6');
+  const nextAtc = computeEstimatedStorefrontAtc(optimized, PRODUCT_CATALOG);
+  assert.ok(nextAtc > baseAtc);
+
+  // Legacy v3 migration fills dynamicRules, pdp, checkout, webhooks
+  const legacy = structuredClone(doc) as unknown as Record<string, unknown>;
+  delete legacy.pdp;
+  delete legacy.checkout;
+  delete legacy.webhooks;
+  const migrated = migrateStoreDocument(legacy as Partial<typeof doc>);
+  assert.ok(migrated.pdp.ctaLabel);
+  assert.ok(migrated.checkout.ctaLabel);
+  assert.equal(migrated.webhooks.target, 'telegram');
+});
+

@@ -23,6 +23,7 @@ import {
   CssUnit,
   EditorComplexity,
   InteractionState,
+  Locale,
   ProductSku,
   SmartCardPreset,
   StoreDocument,
@@ -36,6 +37,7 @@ import {
   resolveHeroForBreakpoint,
   updateGridGap,
 } from '../engine/storeEngine';
+import { tr } from '../i18n/translations';
 
 interface InspectorPanelProps {
   doc: StoreDocument;
@@ -43,6 +45,7 @@ interface InspectorPanelProps {
   selectedId: string;
   breakpoint: Breakpoint;
   complexity: EditorComplexity;
+  locale: Locale;
   activeState: InteractionState;
   onActiveStateChange: (state: InteractionState) => void;
   onSelect: (id: string) => void;
@@ -55,6 +58,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   selectedId,
   breakpoint,
   complexity,
+  locale,
   activeState,
   onActiveStateChange,
   onSelect,
@@ -219,14 +223,47 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </button>
             ))}
           </div>
-          <button
-            type="button"
-            onClick={applyPresetToAll}
-            className="mt-2 w-full py-1.5 rounded border border-white/10 bg-white/[0.03] hover:bg-white/[0.07] text-[11px] font-medium text-zinc-300 transition-colors flex items-center justify-center gap-1.5"
-          >
-            <Sparkles className="w-3 h-3 text-blue-400" />
-            <span>Sync Style to All Cards</span>
-          </button>
+          <div className="mt-2 flex gap-1.5">
+            <button
+              type="button"
+              onClick={applyPresetToAll}
+              className="flex-1 py-1.5 rounded border border-white/10 bg-white/[0.03] hover:bg-white/[0.07] text-[11px] font-medium text-zinc-300 transition-colors flex items-center justify-center gap-1.5"
+            >
+              <Sparkles className="w-3 h-3 text-blue-400" />
+              <span>Sync All</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateDoc((prev) => {
+                  const pinned = prev.grid.dynamicRules.pinnedCardIds;
+                  const exists = pinned.includes(card.id);
+                  const nextPinned = exists
+                    ? pinned.filter((id) => id !== card.id)
+                    : [card.id, ...pinned];
+                  return {
+                    ...prev,
+                    grid: {
+                      ...prev.grid,
+                      dynamicRules: {
+                        ...prev.grid.dynamicRules,
+                        pinnedCardIds: nextPinned,
+                      },
+                    },
+                  };
+                })
+              }
+              className={`px-2.5 py-1.5 rounded border text-[11px] font-medium transition-colors whitespace-nowrap ${
+                doc.grid.dynamicRules.pinnedCardIds.includes(card.id)
+                  ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                  : 'border-white/10 bg-white/[0.03] text-zinc-300 hover:bg-white/[0.07]'
+              }`}
+            >
+              {doc.grid.dynamicRules.pinnedCardIds.includes(card.id)
+                ? tr(locale, 'pinned')
+                : tr(locale, 'pinToTop')}
+            </button>
+          </div>
         </div>
 
         {/* 3. Data Binding & Conditional Rules */}
@@ -837,7 +874,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
         </div>
 
-        <div className="space-y-2.5">
+        <div className="pb-3 border-b border-white/[0.07] space-y-2.5">
           {renderSectionTitle(isPro ? 'Container Padding (Pro)' : 'Section Spacing')}
           <div className="flex items-center justify-between text-xs gap-2">
             <span className="text-zinc-400">Horizontal</span>
@@ -879,17 +916,242 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               min={8}
               max={64}
               step={4}
-              value={doc.grid.paddingY}
-              onChange={(e) =>
-                onUpdateDoc((prev) => ({
-                  ...prev,
-                  grid: { ...prev.grid, paddingY: Number(e.target.value) || 0 },
-                }))
-              }
+              value={resolved.paddingY}
+              onChange={(e) => {
+                const py = Number(e.target.value) || 0;
+                onUpdateDoc((prev) => {
+                  if (breakpoint === 'desktop') {
+                    return { ...prev, grid: { ...prev.grid, paddingY: py } };
+                  }
+                  return {
+                    ...prev,
+                    grid: {
+                      ...prev.grid,
+                      breakpoints: {
+                        ...prev.grid.breakpoints,
+                        [breakpoint]: {
+                          ...prev.grid.breakpoints[breakpoint],
+                          paddingY: py,
+                        },
+                      },
+                    },
+                  };
+                });
+              }}
               aria-label="Grid vertical padding"
               className="w-24 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs font-mono tabular-nums text-zinc-100"
             />
           </div>
+        </div>
+
+        {/* Dynamic Collection Mode & Auto Merchandising Rules */}
+        <div className="pb-3 border-b border-white/[0.07] space-y-2.5">
+          {renderSectionTitle(tr(locale, 'dynamicMerchandising'), doc.grid.sourceMode.toUpperCase())}
+
+          <div className="flex items-center justify-between text-xs gap-2">
+            <span className="text-zinc-400">{tr(locale, 'sourceMode')}</span>
+            <div className="grid grid-cols-2 bg-[#0E1014] border border-white/[0.08] rounded p-0.5 w-36 text-[11px]">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateDoc((prev) => ({
+                    ...prev,
+                    grid: { ...prev.grid, sourceMode: 'manual' },
+                  }))
+                }
+                className={`py-1 rounded font-medium ${
+                  doc.grid.sourceMode === 'manual'
+                    ? 'bg-zinc-800 text-white'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {tr(locale, 'manualMode')}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateDoc((prev) => ({
+                    ...prev,
+                    grid: { ...prev.grid, sourceMode: 'dynamic' },
+                  }))
+                }
+                className={`py-1 rounded font-medium ${
+                  doc.grid.sourceMode === 'dynamic'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {tr(locale, 'dynamicMode')}
+              </button>
+            </div>
+          </div>
+
+          {doc.grid.sourceMode === 'dynamic' && (
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center justify-between text-xs gap-2">
+                <span className="text-zinc-400">{tr(locale, 'categoryFilter')}</span>
+                <select
+                  value={doc.grid.dynamicRules.categoryFilter}
+                  onChange={(e) =>
+                    onUpdateDoc((prev) => ({
+                      ...prev,
+                      grid: {
+                        ...prev.grid,
+                        dynamicRules: {
+                          ...prev.grid.dynamicRules,
+                          categoryFilter: e.target.value as 'all' | 'Sneakers' | 'Hoodies',
+                        },
+                      },
+                    }))
+                  }
+                  aria-label="Dynamic category filter"
+                  className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
+                >
+                  <option value="all">All Categories</option>
+                  <option value="Sneakers">Sneakers</option>
+                  <option value="Hoodies">Hoodies</option>
+                </select>
+              </div>
+
+              <div className="flex items-center justify-between text-xs gap-2">
+                <span className="text-zinc-400">{tr(locale, 'sortBy')}</span>
+                <select
+                  value={doc.grid.dynamicRules.sortBy}
+                  onChange={(e) =>
+                    onUpdateDoc((prev) => ({
+                      ...prev,
+                      grid: {
+                        ...prev.grid,
+                        dynamicRules: {
+                          ...prev.grid.dynamicRules,
+                          sortBy: e.target.value as typeof prev.grid.dynamicRules.sortBy,
+                        },
+                      },
+                    }))
+                  }
+                  aria-label="Dynamic sort rule"
+                  className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
+                >
+                  <option value="conversion">ATC% High → Low</option>
+                  <option value="revenue">Revenue High → Low</option>
+                  <option value="price-asc">Price Low → High</option>
+                  <option value="price-desc">Price High → Low</option>
+                  <option value="stock-asc">Low Stock First</option>
+                  <option value="manual">Manual Order</option>
+                </select>
+              </div>
+
+              <div className="flex items-center justify-between text-xs gap-2">
+                <span className="text-zinc-400">{tr(locale, 'maxCards')}</span>
+                <input
+                  type="number"
+                  min={2}
+                  max={16}
+                  value={doc.grid.dynamicRules.limit}
+                  onChange={(e) =>
+                    onUpdateDoc((prev) => ({
+                      ...prev,
+                      grid: {
+                        ...prev.grid,
+                        dynamicRules: {
+                          ...prev.grid.dynamicRules,
+                          limit: Math.max(1, Number(e.target.value) || 8),
+                        },
+                      },
+                    }))
+                  }
+                  aria-label="Dynamic grid max cards"
+                  className="w-24 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs font-mono tabular-nums text-zinc-100"
+                />
+              </div>
+
+              <label className="flex items-center justify-between text-xs cursor-pointer">
+                <span className="text-zinc-300">{tr(locale, 'hideOutOfStock')}</span>
+                <input
+                  type="checkbox"
+                  checked={doc.grid.dynamicRules.hideOutOfStock}
+                  onChange={(e) =>
+                    onUpdateDoc((prev) => ({
+                      ...prev,
+                      grid: {
+                        ...prev.grid,
+                        dynamicRules: {
+                          ...prev.grid.dynamicRules,
+                          hideOutOfStock: e.target.checked,
+                        },
+                      },
+                    }))
+                  }
+                  className="accent-blue-500 w-3.5 h-3.5"
+                />
+              </label>
+
+              {doc.grid.dynamicRules.pinnedCardIds.length > 0 && (
+                <div className="flex items-center justify-between text-[11px] bg-amber-500/10 border border-amber-500/25 rounded px-2 py-1 text-amber-200">
+                  <span>{doc.grid.dynamicRules.pinnedCardIds.length} pinned card(s)</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateDoc((prev) => ({
+                        ...prev,
+                        grid: {
+                          ...prev.grid,
+                          dynamicRules: { ...prev.grid.dynamicRules, pinnedCardIds: [] },
+                        },
+                      }))
+                    }
+                    className="underline hover:text-white"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-2">
+          {renderSectionTitle(tr(locale, 'gridRulesTitle'))}
+          <label className="flex items-center justify-between text-xs cursor-pointer">
+            <span className="text-zinc-300">{tr(locale, 'autoFomoRule')}</span>
+            <input
+              type="checkbox"
+              checked={doc.grid.conditionalRules.autoQuickOrderLowStock}
+              onChange={(e) =>
+                onUpdateDoc((prev) => ({
+                  ...prev,
+                  grid: {
+                    ...prev.grid,
+                    conditionalRules: {
+                      ...prev.grid.conditionalRules,
+                      autoQuickOrderLowStock: e.target.checked,
+                    },
+                  },
+                }))
+              }
+              className="accent-blue-500 w-3.5 h-3.5"
+            />
+          </label>
+          <label className="flex items-center justify-between text-xs cursor-pointer">
+            <span className="text-zinc-300">{tr(locale, 'autoBestSellerRule')}</span>
+            <input
+              type="checkbox"
+              checked={doc.grid.conditionalRules.autoBestSellerBadge}
+              onChange={(e) =>
+                onUpdateDoc((prev) => ({
+                  ...prev,
+                  grid: {
+                    ...prev.grid,
+                    conditionalRules: {
+                      ...prev.grid.conditionalRules,
+                      autoBestSellerBadge: e.target.checked,
+                    },
+                  },
+                }))
+              }
+              className="accent-blue-500 w-3.5 h-3.5"
+            />
+          </label>
         </div>
       </div>
     );
@@ -1554,6 +1816,128 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       );
     }
 
+    if (selectedNode.kind === 'pdp-template') {
+      return (
+        <div className="space-y-3">
+          {renderSectionTitle(tr(locale, 'pdpTemplate'), '/pdp')}
+          <div className="flex items-center justify-between text-xs gap-2">
+            <span className="text-zinc-400">Layout</span>
+            <select
+              value={doc.pdp.layoutVariant}
+              onChange={(e) =>
+                onUpdateDoc((prev) => ({
+                  ...prev,
+                  pdp: {
+                    ...prev.pdp,
+                    layoutVariant: e.target.value as 'split' | 'gallery-left',
+                  },
+                }))
+              }
+              className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
+            >
+              <option value="gallery-left">Gallery Left</option>
+              <option value="split">50 / 50 Split</option>
+            </select>
+          </div>
+          <div className="flex items-center justify-between text-xs gap-2">
+            <span className="text-zinc-400">CTA Label</span>
+            <input
+              type="text"
+              value={doc.pdp.ctaLabel}
+              onChange={(e) =>
+                onUpdateDoc((prev) => ({
+                  ...prev,
+                  pdp: { ...prev.pdp, ctaLabel: e.target.value },
+                }))
+              }
+              className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
+            />
+          </div>
+          {(
+            [
+              ['showVariants', 'Colorway Swatches'],
+              ['showSizeGuide', 'Size Guide Table'],
+              ['showStockStatus', 'Live Stock Indicator'],
+              ['showCrossSell', 'Related Drops Strip'],
+            ] as const
+          ).map(([key, label]) => (
+            <label key={key} className="flex items-center justify-between text-xs cursor-pointer">
+              <span className="text-zinc-300">{label}</span>
+              <input
+                type="checkbox"
+                checked={doc.pdp[key]}
+                onChange={(e) =>
+                  onUpdateDoc((prev) => ({
+                    ...prev,
+                    pdp: { ...prev.pdp, [key]: e.target.checked },
+                  }))
+                }
+                className="accent-blue-500 w-3.5 h-3.5"
+              />
+            </label>
+          ))}
+        </div>
+      );
+    }
+
+    if (selectedNode.kind === 'checkout-template') {
+      return (
+        <div className="space-y-3">
+          {renderSectionTitle(tr(locale, 'checkoutTemplate'), '/pay')}
+          <div className="flex items-center justify-between text-xs gap-2">
+            <span className="text-zinc-400">Heading</span>
+            <input
+              type="text"
+              value={doc.checkout.title}
+              onChange={(e) =>
+                onUpdateDoc((prev) => ({
+                  ...prev,
+                  checkout: { ...prev.checkout, title: e.target.value },
+                }))
+              }
+              className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
+            />
+          </div>
+          <div className="flex items-center justify-between text-xs gap-2">
+            <span className="text-zinc-400">Submit CTA</span>
+            <input
+              type="text"
+              value={doc.checkout.ctaLabel}
+              onChange={(e) =>
+                onUpdateDoc((prev) => ({
+                  ...prev,
+                  checkout: { ...prev.checkout, ctaLabel: e.target.value },
+                }))
+              }
+              className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
+            />
+          </div>
+          {(
+            [
+              ['showExpressPay', 'Apple / Shop Pay'],
+              ['showPromoField', 'Promo Code Field'],
+              ['requirePhone', 'Require Phone Number'],
+            ] as const
+          ).map(([key, label]) => (
+            <label key={key} className="flex items-center justify-between text-xs cursor-pointer">
+              <span className="text-zinc-300">{label}</span>
+              <input
+                type="checkbox"
+                checked={doc.checkout[key]}
+                onChange={(e) =>
+                  onUpdateDoc((prev) => ({
+                    ...prev,
+                    checkout: { ...prev.checkout, [key]: e.target.checked },
+                  }))
+                }
+                className="accent-blue-500 w-3.5 h-3.5"
+              />
+            </label>
+          ))}
+        </div>
+      );
+    }
+
     return (
       <div className="space-y-3">
         {renderSectionTitle('Product Catalog Section')}
@@ -1580,7 +1964,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         <div className="flex items-center gap-1.5">
           <SlidersHorizontal className="w-3.5 h-3.5 text-zinc-400" />
           <h2 className="text-xs font-semibold text-zinc-200 tracking-wide">
-            Inspector
+            {tr(locale, 'inspector')}
           </h2>
         </div>
         <span className="text-[10px] font-mono uppercase text-zinc-500">
