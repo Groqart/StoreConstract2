@@ -1,20 +1,29 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AlignCenter,
   AlignLeft,
   AlignRight,
   ChevronRight,
   Database,
+  Laptop,
   Link2,
   Link2Off,
+  Plus,
+  RotateCcw,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
+  Tablet,
+  Trash2,
 } from 'lucide-react';
 import {
+  Breakpoint,
+  CardBindings,
   CardConfig,
   CssUnit,
   EditorComplexity,
   InteractionState,
+  ProductSku,
   SmartCardPreset,
   StoreDocument,
 } from '../engine/types';
@@ -23,13 +32,16 @@ import {
   convertUnitValue,
   getBreadcrumbPath,
   getSkuById,
+  resolveGridForBreakpoint,
+  resolveHeroForBreakpoint,
   updateGridGap,
 } from '../engine/storeEngine';
-import { PRODUCT_CATALOG } from '../engine/initialData';
 
 interface InspectorPanelProps {
   doc: StoreDocument;
+  catalog: ProductSku[];
   selectedId: string;
+  breakpoint: Breakpoint;
   complexity: EditorComplexity;
   activeState: InteractionState;
   onActiveStateChange: (state: InteractionState) => void;
@@ -39,33 +51,50 @@ interface InspectorPanelProps {
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   doc,
+  catalog,
   selectedId,
+  breakpoint,
   complexity,
   activeState,
   onActiveStateChange,
   onSelect,
   onUpdateDoc,
 }) => {
+  const [newNavLink, setNewNavLink] = useState('');
   const selectedNode = doc.nodes[selectedId];
   const breadcrumbs = getBreadcrumbPath(doc, selectedId);
-
   const isPro = complexity === 'pro';
 
-  const renderSectionTitle = (title: string, badge?: string) => (
+  const BreakpointBadge = () => (
+    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300 text-[10px] font-mono">
+      {breakpoint === 'desktop' ? (
+        <Laptop className="w-2.5 h-2.5" />
+      ) : breakpoint === 'tablet' ? (
+        <Tablet className="w-2.5 h-2.5" />
+      ) : (
+        <Smartphone className="w-2.5 h-2.5" />
+      )}
+      <span>{breakpoint}</span>
+    </span>
+  );
+
+  const renderSectionTitle = (title: string, badge?: React.ReactNode) => (
     <div className="flex items-center justify-between pb-2">
       <span className="text-[11px] font-semibold text-zinc-200 tracking-wide">
         {title}
       </span>
-      {badge && (
+      {typeof badge === 'string' ? (
         <span className="text-[10px] font-mono text-violet-300 bg-violet-500/15 px-1.5 py-0.5 rounded">
           {badge}
         </span>
+      ) : (
+        badge
       )}
     </div>
   );
 
   const renderCardInspector = (card: CardConfig) => {
-    const sku = getSkuById(card.skuId, PRODUCT_CATALOG);
+    const sku = getSkuById(card.skuId, catalog);
     const stateStyle = card.states[activeState];
 
     const patchCard = (patch: Partial<CardConfig>) => {
@@ -88,6 +117,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           ...prev.cards,
           [card.id]: {
             ...prev.cards[card.id],
+            useGlobalTokens:
+              activeState === 'normal' && patch.buttonBg !== undefined
+                ? false
+                : prev.cards[card.id].useGlobalTokens,
             states: {
               ...prev.cards[card.id].states,
               [activeState]: {
@@ -108,6 +141,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             ...applySmartCardPreset(c, card.preset),
             buttonRadius: card.buttonRadius,
             cardRadius: card.cardRadius,
+            conditionalRules: structuredClone(card.conditionalRules),
             states: structuredClone(card.states),
           };
         }
@@ -151,15 +185,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
         </div>
 
-        {/* 2. Smart Card Preset (Lite & Pro) */}
+        {/* 2. Smart Card Preset (4 Presets: Minimal, Market, Quick Buy, Editorial) */}
         <div className="pb-3 border-b border-white/[0.07]">
           {renderSectionTitle('Smart Card Preset')}
-          <div className="grid grid-cols-3 gap-1 bg-[#0E1014] border border-white/[0.08] rounded-md p-0.5">
+          <div className="grid grid-cols-2 gap-1 bg-[#0E1014] border border-white/[0.08] rounded-md p-1">
             {(
               [
                 { id: 'minimal', label: 'Minimal' },
                 { id: 'marketplace', label: 'Market' },
                 { id: 'quick-order', label: 'Quick Buy' },
+                { id: 'editorial', label: 'Editorial 3:4' },
               ] as { id: SmartCardPreset; label: string }[]
             ).map((p) => (
               <button
@@ -194,7 +229,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </button>
         </div>
 
-        {/* 3. Data Binding & SKU Source */}
+        {/* 3. Data Binding & Conditional Rules */}
         <div className="pb-3 border-b border-white/[0.07] space-y-2.5">
           {renderSectionTitle('Data Binding', 'Catalog SKU')}
 
@@ -209,7 +244,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <select
               value={card.skuId}
               onChange={(e) => {
-                const nextSku = getSkuById(e.target.value, PRODUCT_CATALOG);
+                const nextSku = getSkuById(e.target.value, catalog);
                 onUpdateDoc((prev) => ({
                   ...prev,
                   cards: {
@@ -225,9 +260,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               aria-label="Bound catalog SKU"
               className="w-full bg-[#0E1014] border border-white/[0.1] rounded-md px-2.5 py-1.5 text-xs text-zinc-100 focus:outline-none focus:border-blue-500"
             >
-              {PRODUCT_CATALOG.map((item) => (
+              {catalog.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.title} (${item.price.toFixed(2)})
+                  {item.title} (${item.price.toFixed(2)}{item.stock === 0 ? ' · Sold Out' : ''})
                 </option>
               ))}
             </select>
@@ -255,19 +290,98 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-zinc-300">Price</span>
-              <span className="px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-500/30 text-violet-300 font-mono text-[10px]">
-                {'{product.price}'}
-              </span>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-zinc-300 whitespace-nowrap shrink-0">Badge Source</span>
+              <select
+                value={card.bindings.badgeField}
+                onChange={(e) =>
+                  patchCard({
+                    bindings: {
+                      ...card.bindings,
+                      badgeField: e.target.value as CardBindings['badgeField'],
+                    },
+                  })
+                }
+                aria-label="Badge binding source"
+                className="max-w-[138px] bg-violet-500/15 border border-violet-500/30 rounded px-1.5 py-0.5 text-[10px] font-mono text-violet-200 truncate"
+              >
+                <option value="product.badge">{'{product.badge}'}</option>
+                <option value="product.discountPercent">{'{product.discountPercent}'}</option>
+                <option value="product.stock">{'{product.stock}'}</option>
+                <option value="product.category">{'{product.category}'}</option>
+              </select>
             </div>
+          </div>
 
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-zinc-300">Compare Price</span>
-              <span className="px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-500/30 text-violet-300 font-mono text-[10px]">
-                {'{product.compareAtPrice}'}
-              </span>
+          {/* Conditional Visibility Rules */}
+          <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
+            <div className="text-[11px] font-medium text-zinc-400">
+              Conditional Visibility
             </div>
+            <label className="flex items-center justify-between text-xs cursor-pointer">
+              <span className="text-zinc-300">Hide badge if no discount</span>
+              <input
+                type="checkbox"
+                checked={card.conditionalRules.hideBadgeWhenNoDiscount}
+                onChange={(e) =>
+                  patchCard({
+                    conditionalRules: {
+                      ...card.conditionalRules,
+                      hideBadgeWhenNoDiscount: e.target.checked,
+                    },
+                  })
+                }
+                className="accent-blue-500 w-3.5 h-3.5"
+              />
+            </label>
+            <label className="flex items-center justify-between text-xs cursor-pointer">
+              <span className="text-zinc-300">Disable buy when stock = 0</span>
+              <input
+                type="checkbox"
+                checked={card.conditionalRules.disableWhenOutOfStock}
+                onChange={(e) =>
+                  patchCard({
+                    conditionalRules: {
+                      ...card.conditionalRules,
+                      disableWhenOutOfStock: e.target.checked,
+                    },
+                  })
+                }
+                className="accent-blue-500 w-3.5 h-3.5"
+              />
+            </label>
+            <label className="flex items-center justify-between text-xs cursor-pointer">
+              <span className="text-zinc-300">Show low stock alert</span>
+              <input
+                type="checkbox"
+                checked={card.conditionalRules.showLowStockIndicator}
+                onChange={(e) =>
+                  patchCard({
+                    conditionalRules: {
+                      ...card.conditionalRules,
+                      showLowStockIndicator: e.target.checked,
+                    },
+                  })
+                }
+                className="accent-blue-500 w-3.5 h-3.5"
+              />
+            </label>
+            <label className="flex items-center justify-between text-xs cursor-pointer">
+              <span className="text-zinc-300">Show sizes count</span>
+              <input
+                type="checkbox"
+                checked={card.conditionalRules.showSizesCount}
+                onChange={(e) =>
+                  patchCard({
+                    conditionalRules: {
+                      ...card.conditionalRules,
+                      showSizesCount: e.target.checked,
+                    },
+                  })
+                }
+                className="accent-blue-500 w-3.5 h-3.5"
+              />
+            </label>
           </div>
         </div>
 
@@ -344,6 +458,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             `Button & Card (${activeState.charAt(0).toUpperCase() + activeState.slice(1)})`,
           )}
 
+          <label className="flex items-center justify-between text-xs cursor-pointer">
+            <span className="text-zinc-300">Use Global Design Tokens</span>
+            <input
+              type="checkbox"
+              checked={card.useGlobalTokens}
+              onChange={(e) => patchCard({ useGlobalTokens: e.target.checked })}
+              className="accent-blue-500 w-3.5 h-3.5"
+            />
+          </label>
+
           <div className="flex items-center justify-between text-xs gap-2">
             <span className="text-zinc-400">Label</span>
             <input
@@ -360,18 +484,23 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <div className="flex items-center gap-1.5 w-32 bg-[#0E1014] border border-white/[0.1] rounded px-1.5 py-1">
               <input
                 type="color"
-                value={stateStyle.buttonBg}
+                value={
+                  card.useGlobalTokens && activeState === 'normal'
+                    ? doc.themeTokens.primaryAction
+                    : stateStyle.buttonBg
+                }
                 onChange={(e) => patchStateStyle({ buttonBg: e.target.value })}
                 aria-label="Button background color picker"
                 className="w-5 h-4 rounded border-0 bg-transparent cursor-pointer p-0"
               />
               <span className="font-mono text-[11px] text-zinc-200 uppercase">
-                {stateStyle.buttonBg}
+                {card.useGlobalTokens && activeState === 'normal'
+                  ? doc.themeTokens.primaryAction
+                  : stateStyle.buttonBg}
               </span>
             </div>
           </div>
 
-          {/* Radius with Units (px, %, rem) */}
           <div className="flex items-center justify-between text-xs gap-2">
             <span className="text-zinc-400">Radius</span>
             <div className="flex items-center w-32 bg-[#0E1014] border border-white/[0.1] rounded overflow-hidden">
@@ -383,6 +512,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 value={card.buttonRadius.value}
                 onChange={(e) =>
                   patchCard({
+                    useGlobalTokens: false,
                     buttonRadius: {
                       ...card.buttonRadius,
                       value: Number(e.target.value) || 0,
@@ -396,6 +526,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 value={card.buttonRadius.unit}
                 onChange={(e) =>
                   patchCard({
+                    useGlobalTokens: false,
                     buttonRadius: convertUnitValue(
                       card.buttonRadius,
                       e.target.value as CssUnit,
@@ -412,7 +543,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
           </div>
 
-          {/* Hover / Active Specific Controls */}
           {activeState !== 'normal' && (
             <div className="space-y-2.5 pt-1">
               <div className="flex items-center justify-between text-xs gap-2">
@@ -511,6 +641,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   value={card.cardRadius.value}
                   onChange={(e) =>
                     patchCard({
+                      useGlobalTokens: false,
                       cardRadius: {
                         ...card.cardRadius,
                         value: Number(e.target.value) || 0,
@@ -524,6 +655,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   value={card.cardRadius.unit}
                   onChange={(e) =>
                     patchCard({
+                      useGlobalTokens: false,
                       cardRadius: convertUnitValue(
                         card.cardRadius,
                         e.target.value as CssUnit,
@@ -563,217 +695,448 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     );
   };
 
-  const renderGridInspector = () => (
-    <div className="space-y-4">
-      <div className="pb-3 border-b border-white/[0.07] space-y-3">
-        {renderSectionTitle('Layout & Auto-Grid')}
+  const renderGridInspector = () => {
+    const resolved = resolveGridForBreakpoint(doc.grid, breakpoint);
+    return (
+      <div className="space-y-4">
+        <div className="pb-3 border-b border-white/[0.07] space-y-3">
+          {renderSectionTitle('Layout & Auto-Grid', <BreakpointBadge />)}
 
-        {/* Single clean Columns control */}
-        <div className="flex items-center justify-between text-xs gap-2">
-          <span className="text-zinc-400">Columns</span>
-          <select
-            value={String(doc.grid.columns)}
-            onChange={(e) => {
-              const v = e.target.value;
-              onUpdateDoc((prev) => ({
-                ...prev,
-                grid: {
-                  ...prev.grid,
-                  columns: v === 'auto-fit' ? 'auto-fit' : Number(v),
-                },
-              }));
-            }}
-            aria-label="Grid columns"
-            className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs font-mono text-zinc-100"
-          >
-            <option value="2">2 columns</option>
-            <option value="3">3 columns</option>
-            <option value="4">4 columns</option>
-            <option value="5">5 columns</option>
-            <option value="auto-fit">Auto-fit</option>
-          </select>
+          {breakpoint !== 'desktop' && resolved.hasOverride && (
+            <div className="flex items-center justify-between text-[11px] bg-blue-500/10 border border-blue-500/25 rounded px-2 py-1 text-blue-200">
+              <span>Breakpoint override active</span>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateDoc((prev) => {
+                    const nextBp = { ...prev.grid.breakpoints };
+                    delete nextBp[breakpoint];
+                    return { ...prev, grid: { ...prev.grid, breakpoints: nextBp } };
+                  })
+                }
+                className="text-[10px] underline flex items-center gap-0.5 hover:text-white"
+              >
+                <RotateCcw className="w-2.5 h-2.5" />
+                Reset
+              </button>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between text-xs gap-2">
+            <span className="text-zinc-400">Columns</span>
+            <select
+              value={String(resolved.columns)}
+              onChange={(e) => {
+                const v = e.target.value;
+                const val = v === 'auto-fit' ? 'auto-fit' : Number(v);
+                onUpdateDoc((prev) => {
+                  if (breakpoint === 'desktop') {
+                    return { ...prev, grid: { ...prev.grid, columns: val } };
+                  }
+                  return {
+                    ...prev,
+                    grid: {
+                      ...prev.grid,
+                      breakpoints: {
+                        ...prev.grid.breakpoints,
+                        [breakpoint]: {
+                          ...prev.grid.breakpoints[breakpoint],
+                          columns: val,
+                        },
+                      },
+                    },
+                  };
+                });
+              }}
+              aria-label="Grid columns"
+              className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs font-mono text-zinc-100"
+            >
+              <option value="1">1 column</option>
+              <option value="2">2 columns</option>
+              <option value="3">3 columns</option>
+              <option value="4">4 columns</option>
+              <option value="5">5 columns</option>
+              <option value="auto-fit">Auto-fit</option>
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-zinc-400">Gap (Row / Col)</span>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateDoc((prev) => ({
+                    ...prev,
+                    grid: { ...prev.grid, gapLinked: !prev.grid.gapLinked },
+                  }))
+                }
+                title={doc.grid.gapLinked ? 'Unlink row and column gap' : 'Link row and column gap'}
+                aria-label="Toggle linked gap"
+                className={`p-1 rounded transition-colors ${
+                  doc.grid.gapLinked
+                    ? 'text-blue-400 bg-blue-500/15'
+                    : 'text-zinc-500 hover:text-zinc-200'
+                }`}
+              >
+                {doc.grid.gapLinked ? (
+                  <Link2 className="w-3.5 h-3.5" />
+                ) : (
+                  <Link2Off className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="flex items-center bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1">
+                <span className="text-[10px] text-zinc-500 mr-1.5">R</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={64}
+                  value={resolved.rowGap}
+                  onChange={(e) =>
+                    onUpdateDoc((prev) => ({
+                      ...prev,
+                      grid: updateGridGap(
+                        prev.grid,
+                        'row',
+                        Number(e.target.value) || 0,
+                        breakpoint,
+                      ),
+                    }))
+                  }
+                  aria-label="Row gap pixels"
+                  className="w-full bg-transparent text-xs font-mono tabular-nums text-zinc-100 focus:outline-none"
+                />
+                <span className="text-[10px] font-mono text-zinc-500">px</span>
+              </div>
+              <div className="flex items-center bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1">
+                <span className="text-[10px] text-zinc-500 mr-1.5">C</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={64}
+                  value={resolved.colGap}
+                  onChange={(e) =>
+                    onUpdateDoc((prev) => ({
+                      ...prev,
+                      grid: updateGridGap(
+                        prev.grid,
+                        'col',
+                        Number(e.target.value) || 0,
+                        breakpoint,
+                      ),
+                    }))
+                  }
+                  aria-label="Column gap pixels"
+                  className="w-full bg-transparent text-xs font-mono tabular-nums text-zinc-100 focus:outline-none"
+                />
+                <span className="text-[10px] font-mono text-zinc-500">px</span>
+              </div>
+            </div>
+          </div>
         </div>
 
-        {/* Linked Row Gap & Column Gap with chain link */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-zinc-400">Gap (Row / Col)</span>
-            <button
-              type="button"
-              onClick={() =>
+        <div className="space-y-2.5">
+          {renderSectionTitle(isPro ? 'Container Padding (Pro)' : 'Section Spacing')}
+          <div className="flex items-center justify-between text-xs gap-2">
+            <span className="text-zinc-400">Horizontal</span>
+            <input
+              type="number"
+              min={8}
+              max={64}
+              step={4}
+              value={resolved.paddingX}
+              onChange={(e) => {
+                const px = Number(e.target.value) || 0;
+                onUpdateDoc((prev) => {
+                  if (breakpoint === 'desktop') {
+                    return { ...prev, grid: { ...prev.grid, paddingX: px } };
+                  }
+                  return {
+                    ...prev,
+                    grid: {
+                      ...prev.grid,
+                      breakpoints: {
+                        ...prev.grid.breakpoints,
+                        [breakpoint]: {
+                          ...prev.grid.breakpoints[breakpoint],
+                          paddingX: px,
+                        },
+                      },
+                    },
+                  };
+                });
+              }}
+              aria-label="Grid horizontal padding"
+              className="w-24 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs font-mono tabular-nums text-zinc-100"
+            />
+          </div>
+          <div className="flex items-center justify-between text-xs gap-2">
+            <span className="text-zinc-400">Vertical</span>
+            <input
+              type="number"
+              min={8}
+              max={64}
+              step={4}
+              value={doc.grid.paddingY}
+              onChange={(e) =>
                 onUpdateDoc((prev) => ({
                   ...prev,
-                  grid: { ...prev.grid, gapLinked: !prev.grid.gapLinked },
+                  grid: { ...prev.grid, paddingY: Number(e.target.value) || 0 },
                 }))
               }
-              title={doc.grid.gapLinked ? 'Unlink row and column gap' : 'Link row and column gap'}
-              aria-label="Toggle linked gap"
-              className={`p-1 rounded transition-colors ${
-                doc.grid.gapLinked
-                  ? 'text-blue-400 bg-blue-500/15'
-                  : 'text-zinc-500 hover:text-zinc-200'
-              }`}
-            >
-              {doc.grid.gapLinked ? (
-                <Link2 className="w-3.5 h-3.5" />
-              ) : (
-                <Link2Off className="w-3.5 h-3.5" />
-              )}
-            </button>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <div className="flex items-center bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1">
-              <span className="text-[10px] text-zinc-500 mr-1.5">R</span>
-              <input
-                type="number"
-                min={0}
-                max={64}
-                value={doc.grid.rowGap}
-                onChange={(e) =>
-                  onUpdateDoc((prev) => ({
-                    ...prev,
-                    grid: updateGridGap(prev.grid, 'row', Number(e.target.value) || 0),
-                  }))
-                }
-                aria-label="Row gap pixels"
-                className="w-full bg-transparent text-xs font-mono tabular-nums text-zinc-100 focus:outline-none"
-              />
-              <span className="text-[10px] font-mono text-zinc-500">px</span>
-            </div>
-            <div className="flex items-center bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1">
-              <span className="text-[10px] text-zinc-500 mr-1.5">C</span>
-              <input
-                type="number"
-                min={0}
-                max={64}
-                value={doc.grid.colGap}
-                onChange={(e) =>
-                  onUpdateDoc((prev) => ({
-                    ...prev,
-                    grid: updateGridGap(prev.grid, 'col', Number(e.target.value) || 0),
-                  }))
-                }
-                aria-label="Column gap pixels"
-                className="w-full bg-transparent text-xs font-mono tabular-nums text-zinc-100 focus:outline-none"
-              />
-              <span className="text-[10px] font-mono text-zinc-500">px</span>
-            </div>
+              aria-label="Grid vertical padding"
+              className="w-24 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs font-mono tabular-nums text-zinc-100"
+            />
           </div>
         </div>
       </div>
+    );
+  };
 
-      {/* Container Padding */}
-      <div className="space-y-2.5">
-        {renderSectionTitle(isPro ? 'Container Padding (Pro)' : 'Section Spacing')}
-        <div className="flex items-center justify-between text-xs gap-2">
-          <span className="text-zinc-400">Horizontal</span>
+  const renderHeroInspector = () => {
+    const resolvedHero = resolveHeroForBreakpoint(doc.hero, breakpoint);
+    return (
+      <div className="space-y-3">
+        {renderSectionTitle('Hero Banner', <BreakpointBadge />)}
+        <div className="space-y-1">
+          <label className="text-[11px] text-zinc-400">Headline</label>
           <input
-            type="number"
-            min={8}
-            max={64}
-            step={4}
-            value={doc.grid.paddingX}
+            type="text"
+            value={doc.hero.headline}
             onChange={(e) =>
               onUpdateDoc((prev) => ({
                 ...prev,
-                grid: { ...prev.grid, paddingX: Number(e.target.value) || 0 },
+                hero: { ...prev.hero, headline: e.target.value },
               }))
             }
-            aria-label="Grid horizontal padding"
-            className="w-24 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs font-mono tabular-nums text-zinc-100"
+            className="w-full bg-[#0E1014] border border-white/[0.1] rounded px-2.5 py-1.5 text-xs text-zinc-100"
           />
         </div>
-        <div className="flex items-center justify-between text-xs gap-2">
-          <span className="text-zinc-400">Vertical</span>
-          <input
-            type="number"
-            min={8}
-            max={64}
-            step={4}
-            value={doc.grid.paddingY}
+        <div className="space-y-1">
+          <label className="text-[11px] text-zinc-400">Subtitle</label>
+          <textarea
+            rows={3}
+            value={doc.hero.subtitle}
             onChange={(e) =>
               onUpdateDoc((prev) => ({
                 ...prev,
-                grid: { ...prev.grid, paddingY: Number(e.target.value) || 0 },
+                hero: { ...prev.hero, subtitle: e.target.value },
               }))
             }
-            aria-label="Grid vertical padding"
-            className="w-24 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs font-mono tabular-nums text-zinc-100"
+            className="w-full bg-[#0E1014] border border-white/[0.1] rounded px-2.5 py-1.5 text-xs text-zinc-100 resize-none"
           />
         </div>
-      </div>
-    </div>
-  );
 
-  const renderHeroInspector = () => (
-    <div className="space-y-3">
-      {renderSectionTitle('Hero Banner')}
-      <div className="space-y-1">
-        <label className="text-[11px] text-zinc-400">Headline</label>
-        <input
-          type="text"
-          value={doc.hero.headline}
-          onChange={(e) =>
-            onUpdateDoc((prev) => ({
-              ...prev,
-              hero: { ...prev.hero, headline: e.target.value },
-            }))
-          }
-          className="w-full bg-[#0E1014] border border-white/[0.1] rounded px-2.5 py-1.5 text-xs text-zinc-100"
-        />
-      </div>
-      <div className="space-y-1">
-        <label className="text-[11px] text-zinc-400">Subtitle</label>
-        <textarea
-          rows={3}
-          value={doc.hero.subtitle}
-          onChange={(e) =>
-            onUpdateDoc((prev) => ({
-              ...prev,
-              hero: { ...prev.hero, subtitle: e.target.value },
-            }))
-          }
-          className="w-full bg-[#0E1014] border border-white/[0.1] rounded px-2.5 py-1.5 text-xs text-zinc-100 resize-none"
-        />
-      </div>
-      <div className="flex items-center justify-between text-xs gap-2">
-        <span className="text-zinc-400">CTA Label</span>
-        <input
-          type="text"
-          value={doc.hero.ctaLabel}
-          onChange={(e) =>
-            onUpdateDoc((prev) => ({
-              ...prev,
-              hero: { ...prev.hero, ctaLabel: e.target.value },
-            }))
-          }
-          className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
-        />
-      </div>
-      <div className="flex items-center justify-between text-xs gap-2">
-        <span className="text-zinc-400">CTA Color</span>
-        <div className="flex items-center gap-1.5 w-32 bg-[#0E1014] border border-white/[0.1] rounded px-1.5 py-1">
+        <div className="flex items-center justify-between text-xs gap-2">
+          <span className="text-zinc-400">Alignment</span>
+          <div className="flex items-center bg-[#0E1014] border border-white/[0.08] rounded p-0.5">
+            {(
+              [
+                { id: 'left', icon: AlignLeft },
+                { id: 'center', icon: AlignCenter },
+                { id: 'right', icon: AlignRight },
+              ] as const
+            ).map(({ id, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() =>
+                  onUpdateDoc((prev) => ({
+                    ...prev,
+                    hero: { ...prev.hero, alignment: id },
+                  }))
+                }
+                className={`p-1 rounded ${
+                  doc.hero.alignment === id
+                    ? 'bg-zinc-800 text-white'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between text-xs gap-2">
+          <span className="text-zinc-400">Title Size</span>
+          <div className="flex items-center gap-2 w-32">
+            <input
+              type="range"
+              min={18}
+              max={36}
+              value={resolvedHero.headlineSize}
+              onChange={(e) => {
+                const sz = Number(e.target.value);
+                onUpdateDoc((prev) => {
+                  if (breakpoint === 'desktop') {
+                    return { ...prev, hero: { ...prev.hero, headlineSize: sz } };
+                  }
+                  return {
+                    ...prev,
+                    hero: {
+                      ...prev.hero,
+                      breakpoints: {
+                        ...prev.hero.breakpoints,
+                        [breakpoint]: {
+                          ...prev.hero.breakpoints[breakpoint],
+                          headlineSize: sz,
+                        },
+                      },
+                    },
+                  };
+                });
+              }}
+              className="flex-1 accent-blue-500"
+            />
+            <span className="font-mono text-[11px] tabular-nums text-zinc-300 w-9 text-right">
+              {resolvedHero.headlineSize}px
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between text-xs gap-2">
+          <span className="text-zinc-400">Padding Y</span>
+          <div className="flex items-center gap-2 w-32">
+            <input
+              type="range"
+              min={16}
+              max={64}
+              step={2}
+              value={resolvedHero.paddingY}
+              onChange={(e) => {
+                const py = Number(e.target.value);
+                onUpdateDoc((prev) => {
+                  if (breakpoint === 'desktop') {
+                    return { ...prev, hero: { ...prev.hero, paddingY: py } };
+                  }
+                  return {
+                    ...prev,
+                    hero: {
+                      ...prev.hero,
+                      breakpoints: {
+                        ...prev.hero.breakpoints,
+                        [breakpoint]: {
+                          ...prev.hero.breakpoints[breakpoint],
+                          paddingY: py,
+                        },
+                      },
+                    },
+                  };
+                });
+              }}
+              className="flex-1 accent-blue-500"
+            />
+            <span className="font-mono text-[11px] tabular-nums text-zinc-300 w-9 text-right">
+              {resolvedHero.paddingY}px
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between text-xs gap-2">
+          <span className="text-zinc-400">CTA Label</span>
           <input
-            type="color"
-            value={doc.hero.ctaBg}
+            type="text"
+            value={doc.hero.ctaLabel}
             onChange={(e) =>
               onUpdateDoc((prev) => ({
                 ...prev,
-                hero: { ...prev.hero, ctaBg: e.target.value },
+                hero: { ...prev.hero, ctaLabel: e.target.value },
               }))
             }
-            className="w-5 h-4 bg-transparent border-0 cursor-pointer p-0"
+            className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
           />
-          <span className="font-mono text-[11px] text-zinc-200 uppercase">
-            {doc.hero.ctaBg}
-          </span>
+        </div>
+
+        <div className="flex items-center justify-between text-xs gap-2">
+          <span className="text-zinc-400">CTA Color</span>
+          <div className="flex items-center gap-1.5 w-32 bg-[#0E1014] border border-white/[0.1] rounded px-1.5 py-1">
+            <input
+              type="color"
+              value={doc.hero.ctaBg}
+              onChange={(e) =>
+                onUpdateDoc((prev) => ({
+                  ...prev,
+                  hero: { ...prev.hero, ctaBg: e.target.value },
+                }))
+              }
+              className="w-5 h-4 bg-transparent border-0 cursor-pointer p-0"
+            />
+            <span className="font-mono text-[11px] text-zinc-200 uppercase">
+              {doc.hero.ctaBg}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between text-xs gap-2">
+          <span className="text-zinc-400">Capsule BG</span>
+          <div className="flex items-center gap-1.5 w-32 bg-[#0E1014] border border-white/[0.1] rounded px-1.5 py-1">
+            <input
+              type="color"
+              value={doc.hero.accentCardBg}
+              onChange={(e) =>
+                onUpdateDoc((prev) => ({
+                  ...prev,
+                  hero: { ...prev.hero, accentCardBg: e.target.value },
+                }))
+              }
+              className="w-5 h-4 bg-transparent border-0 cursor-pointer p-0"
+            />
+            <span className="font-mono text-[11px] text-zinc-200 uppercase">
+              {doc.hero.accentCardBg}
+            </span>
+          </div>
         </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   const renderGenericComponentInspector = () => {
     if (!selectedNode) return null;
+
+    if (selectedNode.kind === 'promo-ticker') {
+      return (
+        <div className="space-y-3">
+          {renderSectionTitle('Promo Ticker', 'Global')}
+          <div className="space-y-1">
+            <label className="text-[11px] text-zinc-400">Announcement Text</label>
+            <textarea
+              rows={2}
+              value={doc.promoTicker.text}
+              onChange={(e) =>
+                onUpdateDoc((prev) => ({
+                  ...prev,
+                  promoTicker: { ...prev.promoTicker, text: e.target.value },
+                }))
+              }
+              className="w-full bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1.5 text-xs text-zinc-100 resize-none"
+            />
+          </div>
+          <div className="flex items-center justify-between text-xs gap-2">
+            <span className="text-zinc-400">Background</span>
+            <div className="flex items-center gap-1.5 w-32 bg-[#0E1014] border border-white/[0.1] rounded px-1.5 py-1">
+              <input
+                type="color"
+                value={doc.promoTicker.bgColor}
+                onChange={(e) =>
+                  onUpdateDoc((prev) => ({
+                    ...prev,
+                    promoTicker: { ...prev.promoTicker, bgColor: e.target.value },
+                  }))
+                }
+                className="w-5 h-4 bg-transparent border-0 cursor-pointer p-0"
+              />
+              <span className="font-mono text-[11px] text-zinc-200 uppercase">
+                {doc.promoTicker.bgColor}
+              </span>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     if (selectedNode.kind === 'header') {
       return (
         <div className="space-y-3">
@@ -792,6 +1155,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
             />
           </div>
+          <label className="flex items-center justify-between text-xs cursor-pointer">
+            <span className="text-zinc-300">Sticky Header</span>
+            <input
+              type="checkbox"
+              checked={doc.header.sticky}
+              onChange={(e) =>
+                onUpdateDoc((prev) => ({
+                  ...prev,
+                  header: { ...prev.header, sticky: e.target.checked },
+                }))
+              }
+              className="accent-blue-500"
+            />
+          </label>
           <label className="flex items-center justify-between text-xs cursor-pointer">
             <span className="text-zinc-300">Show Search Icon</span>
             <input
@@ -820,6 +1197,74 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               className="accent-blue-500"
             />
           </label>
+
+          <div className="pt-2 border-t border-white/[0.06] space-y-2">
+            <div className="text-[11px] font-medium text-zinc-400">Nav Links</div>
+            <div className="space-y-1">
+              {doc.header.navLinks.map((link, idx) => (
+                <div key={`${link}-${idx}`} className="flex items-center gap-1">
+                  <input
+                    type="text"
+                    value={link}
+                    onChange={(e) =>
+                      onUpdateDoc((prev) => {
+                        const updated = [...prev.header.navLinks];
+                        updated[idx] = e.target.value;
+                        return { ...prev, header: { ...prev.header, navLinks: updated } };
+                      })
+                    }
+                    className="flex-1 bg-[#0E1014] border border-white/[0.08] rounded px-2 py-1 text-xs text-zinc-100"
+                  />
+                  <button
+                    type="button"
+                    aria-label={`Remove ${link}`}
+                    onClick={() =>
+                      onUpdateDoc((prev) => ({
+                        ...prev,
+                        header: {
+                          ...prev.header,
+                          navLinks: prev.header.navLinks.filter((_, i) => i !== idx),
+                        },
+                      }))
+                    }
+                    className="p-1 text-zinc-500 hover:text-rose-400"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newNavLink.trim()) return;
+                onUpdateDoc((prev) => ({
+                  ...prev,
+                  header: {
+                    ...prev.header,
+                    navLinks: [...prev.header.navLinks, newNavLink.trim()],
+                  },
+                }));
+                setNewNavLink('');
+              }}
+              className="flex gap-1"
+            >
+              <input
+                type="text"
+                value={newNavLink}
+                onChange={(e) => setNewNavLink(e.target.value)}
+                placeholder="Add link..."
+                className="flex-1 bg-[#0E1014] border border-white/[0.08] rounded px-2 py-1 text-xs text-zinc-100"
+              />
+              <button
+                type="submit"
+                aria-label="Add navigation link"
+                className="px-2 py-1 rounded bg-blue-600 text-white text-xs"
+              >
+                <Plus className="w-3 h-3" />
+              </button>
+            </form>
+          </div>
         </div>
       );
     }
@@ -875,6 +1320,53 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
             />
           </div>
+          <div className="flex items-center justify-between text-xs gap-2">
+            <span className="text-zinc-400">CTA Color</span>
+            <div className="flex items-center gap-1.5 w-32 bg-[#0E1014] border border-white/[0.1] rounded px-1.5 py-1">
+              <input
+                type="color"
+                value={doc.cartDrawer.accentColor}
+                onChange={(e) =>
+                  onUpdateDoc((prev) => ({
+                    ...prev,
+                    cartDrawer: { ...prev.cartDrawer, accentColor: e.target.value },
+                  }))
+                }
+                className="w-5 h-4 bg-transparent border-0 cursor-pointer p-0"
+              />
+              <span className="font-mono text-[11px] text-zinc-200 uppercase">
+                {doc.cartDrawer.accentColor}
+              </span>
+            </div>
+          </div>
+          <label className="flex items-center justify-between text-xs cursor-pointer">
+            <span className="text-zinc-300">Cross-Sell Upsells</span>
+            <input
+              type="checkbox"
+              checked={doc.cartDrawer.showCrossSell}
+              onChange={(e) =>
+                onUpdateDoc((prev) => ({
+                  ...prev,
+                  cartDrawer: { ...prev.cartDrawer, showCrossSell: e.target.checked },
+                }))
+              }
+              className="accent-blue-500"
+            />
+          </label>
+          <label className="flex items-center justify-between text-xs cursor-pointer">
+            <span className="text-zinc-300">Promo Code Field</span>
+            <input
+              type="checkbox"
+              checked={doc.cartDrawer.enablePromoCode}
+              onChange={(e) =>
+                onUpdateDoc((prev) => ({
+                  ...prev,
+                  cartDrawer: { ...prev.cartDrawer, enablePromoCode: e.target.checked },
+                }))
+              }
+              className="accent-blue-500"
+            />
+          </label>
         </div>
       );
     }
@@ -883,6 +1375,25 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       return (
         <div className="space-y-3">
           {renderSectionTitle('Catalog Filters')}
+          <div className="flex items-center justify-between text-xs gap-2">
+            <span className="text-zinc-400">Tab Style</span>
+            <select
+              value={doc.filters.styleVariant}
+              onChange={(e) =>
+                onUpdateDoc((prev) => ({
+                  ...prev,
+                  filters: {
+                    ...prev.filters,
+                    styleVariant: e.target.value as 'segmented' | 'underline',
+                  },
+                }))
+              }
+              className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
+            >
+              <option value="segmented">Segmented</option>
+              <option value="underline">Underline</option>
+            </select>
+          </div>
           <label className="flex items-center justify-between text-xs cursor-pointer">
             <span className="text-zinc-300">Show Search Input</span>
             <input
@@ -911,6 +1422,98 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               className="accent-blue-500"
             />
           </label>
+        </div>
+      );
+    }
+
+    if (selectedNode.kind === 'trust-badges') {
+      return (
+        <div className="space-y-3">
+          {renderSectionTitle('Trust Badges')}
+          {doc.trustBadges.items.map((tb, idx) => (
+            <div key={tb.id} className="p-2 rounded bg-[#0E1014] border border-white/[0.08] space-y-1.5">
+              <input
+                type="text"
+                value={tb.title}
+                onChange={(e) =>
+                  onUpdateDoc((prev) => {
+                    const items = [...prev.trustBadges.items];
+                    items[idx] = { ...items[idx], title: e.target.value };
+                    return { ...prev, trustBadges: { items } };
+                  })
+                }
+                className="w-full bg-transparent text-xs font-medium text-white focus:outline-none"
+              />
+              <input
+                type="text"
+                value={tb.subtitle}
+                onChange={(e) =>
+                  onUpdateDoc((prev) => {
+                    const items = [...prev.trustBadges.items];
+                    items[idx] = { ...items[idx], subtitle: e.target.value };
+                    return { ...prev, trustBadges: { items } };
+                  })
+                }
+                className="w-full bg-transparent text-[11px] text-zinc-400 focus:outline-none"
+              />
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    if (selectedNode.kind === 'featured-collection') {
+      return (
+        <div className="space-y-3">
+          {renderSectionTitle('Featured Collection')}
+          <div className="space-y-1">
+            <label className="text-[11px] text-zinc-400">Title</label>
+            <input
+              type="text"
+              value={doc.featuredCollection.title}
+              onChange={(e) =>
+                onUpdateDoc((prev) => ({
+                  ...prev,
+                  featuredCollection: {
+                    ...prev.featuredCollection,
+                    title: e.target.value,
+                  },
+                }))
+              }
+              className="w-full bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <div className="text-[11px] text-zinc-400">Pinned SKUs</div>
+            {catalog.slice(0, 6).map((sku) => {
+              const isPinned = doc.featuredCollection.pinnedSkuIds.includes(sku.id);
+              return (
+                <label key={sku.id} className="flex items-center justify-between text-xs cursor-pointer">
+                  <span className="text-zinc-300 truncate">{sku.title}</span>
+                  <input
+                    type="checkbox"
+                    checked={isPinned}
+                    onChange={(e) =>
+                      onUpdateDoc((prev) => {
+                        const curr = prev.featuredCollection.pinnedSkuIds;
+                        const next = e.target.checked
+                          ? [...curr, sku.id].slice(0, 3)
+                          : curr.filter((id) => id !== sku.id);
+                        return {
+                          ...prev,
+                          featuredCollection: {
+                            ...prev.featuredCollection,
+                            pinnedSkuIds: next,
+                          },
+                        };
+                      })
+                    }
+                    className="accent-blue-500"
+                  />
+                </label>
+              );
+            })}
+          </div>
         </div>
       );
     }
@@ -955,7 +1558,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       <div className="space-y-3">
         {renderSectionTitle('Product Catalog Section')}
         <p className="text-xs text-zinc-400 leading-relaxed">
-          Contains Filters and Item Grid. Select <strong className="text-zinc-200">Item Grid</strong> to adjust columns and spacing, or click any <strong className="text-zinc-200">Product Card</strong> for Smart Presets and data bindings.
+          Contains Filters and Item Grid. Select <strong className="text-zinc-200">Item Grid</strong> to adjust breakpoint columns and spacing, or click any <strong className="text-zinc-200">Product Card</strong> for Smart Presets and data bindings.
         </p>
         <button
           type="button"
@@ -973,7 +1576,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       aria-label="Inspector panel"
       className="w-[288px] bg-[#161920] border-l border-white/[0.08] flex flex-col shrink-0 overflow-hidden"
     >
-      {/* Inspector Header */}
       <div className="px-3 py-2 border-b border-white/[0.07] flex items-center justify-between">
         <div className="flex items-center gap-1.5">
           <SlidersHorizontal className="w-3.5 h-3.5 text-zinc-400" />
@@ -986,7 +1588,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </span>
       </div>
 
-      {/* Interactive Selection Breadcrumbs */}
       <nav
         aria-label="Selection breadcrumbs"
         className="px-3 py-2 bg-[#11141A] border-b border-white/[0.07] flex items-center flex-wrap gap-1 text-[11px]"
@@ -1014,7 +1615,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         })}
       </nav>
 
-      {/* Scrollable Inspector Body */}
       <div className="flex-1 overflow-y-auto p-3">
         {selectedNode?.kind === 'card' && doc.cards[selectedId]
           ? renderCardInspector(doc.cards[selectedId])

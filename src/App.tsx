@@ -1,23 +1,35 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AiAuditRecommendation,
+  AiMerchandisingAuditResult,
   Breakpoint,
+  CampaignSnapshot,
   CanvasMode,
   CartItem,
   ColorSwatch,
+  CustomMediaAsset,
   EditorComplexity,
   InteractionState,
   ProductSku,
+  SmartCardPreset,
   StoreDocument,
+  ThemeTokens,
 } from './engine/types';
-import { createInitialStoreDocument, PRODUCT_CATALOG } from './engine/initialData';
+import {
+  createDefaultCampaignSnapshots,
+  createInitialStoreDocument,
+  PRODUCT_CATALOG,
+} from './engine/initialData';
 import {
   addCardFromSku,
+  applySmartCardPreset,
   createHistory,
   deleteCardNode,
   duplicateCardNode,
   moveCardNode,
   pushHistory,
   redoHistory,
+  reorderCardToIndex,
   toggleNodeLock,
   toggleNodeVisibility,
   undoHistory,
@@ -28,16 +40,26 @@ import { AssetsPanel } from './components/AssetsPanel';
 import { StorefrontViewport } from './components/StorefrontViewport';
 import { InspectorPanel } from './components/InspectorPanel';
 import { PublishModal } from './components/PublishModal';
+import { AiAuditModal } from './components/AiAuditModal';
+import { CsvImportModal } from './components/CsvImportModal';
 import { X } from 'lucide-react';
 
-const STORAGE_KEY = 'store-engine-doc-v2';
+const STORAGE_KEY = 'store-engine-doc-v3';
 
 function loadInitialDocument(): StoreDocument {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as StoreDocument;
-      if (parsed && parsed.nodes && parsed.cards && parsed.grid) {
+      if (
+        parsed &&
+        parsed.nodes &&
+        parsed.cards &&
+        parsed.grid &&
+        parsed.themeTokens &&
+        parsed.promoTicker &&
+        parsed.grid.breakpoints
+      ) {
         return parsed;
       }
     }
@@ -49,8 +71,16 @@ function loadInitialDocument(): StoreDocument {
 
 export default function App() {
   const [history, setHistory] = useState(() => createHistory(loadInitialDocument()));
+  const [catalog, setCatalog] = useState<ProductSku[]>(PRODUCT_CATALOG);
+  const [customMedia, setCustomMedia] = useState<CustomMediaAsset[]>([]);
+  const [snapshots, setSnapshots] = useState<CampaignSnapshot[]>(() =>
+    createDefaultCampaignSnapshots(),
+  );
+  const [activeSnapshotId, setActiveSnapshotId] = useState<string>('snap-default');
+
   const [selectedId, setSelectedId] = useState<string>('card-3');
   const [breakpoint, setBreakpoint] = useState<Breakpoint>('desktop');
+  const [splitView, setSplitView] = useState<boolean>(false);
   const [canvasMode, setCanvasMode] = useState<CanvasMode>('design');
   const [complexity, setComplexity] = useState<EditorComplexity>('pro');
   const [activeInspectorState, setActiveInspectorState] =
@@ -59,10 +89,12 @@ export default function App() {
   const [showGuides, setShowGuides] = useState<boolean>(true);
   const [syncStatus, setSyncStatus] = useState<'saved' | 'saving'>('saved');
   const [cart, setCart] = useState<CartItem[]>([
-    { skuId: 'sku-03', size: '42', quantity: 1 },
+    { skuId: 'sku-03', variantId: 'v-dk-blue', size: '42', quantity: 1 },
   ]);
   const [cartOpen, setCartOpen] = useState<boolean>(false);
   const [publishOpen, setPublishOpen] = useState<boolean>(false);
+  const [aiAuditOpen, setAiAuditOpen] = useState<boolean>(false);
+  const [csvImportOpen, setCsvImportOpen] = useState<boolean>(false);
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -74,7 +106,7 @@ export default function App() {
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2200);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
   }, []);
 
   const commitDoc = useCallback((updater: (prev: StoreDocument) => StoreDocument) => {
@@ -100,6 +132,38 @@ export default function App() {
     setHistory((prev) => redoHistory(prev));
   }, []);
 
+  const handleDuplicateCard = useCallback(
+    (cardId: string) => {
+      const res = duplicateCardNode(doc, cardId);
+      commitDoc(() => res.doc);
+      setSelectedId(res.newCardId);
+      showToast('Duplicated product card');
+    },
+    [commitDoc, doc, showToast],
+  );
+
+  const handleDeleteCard = useCallback(
+    (cardId: string) => {
+      const gridChildren = doc.nodes['page-grid']?.childrenIds ?? [];
+      if (gridChildren.length <= 1) {
+        showToast('Item Grid requires at least 1 card');
+        return;
+      }
+      const res = deleteCardNode(doc, cardId);
+      commitDoc(() => res.doc);
+      setSelectedId(res.nextSelectedId);
+      showToast('Removed card from grid');
+    },
+    [commitDoc, doc, showToast],
+  );
+
+  const handleMoveCard = useCallback(
+    (cardId: string, dir: 'prev' | 'next' | 'top') => {
+      commitDoc((prev) => moveCardNode(prev, cardId, dir));
+    },
+    [commitDoc],
+  );
+
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -108,10 +172,22 @@ export default function App() {
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT');
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (e.key === 'Escape') {
+        setPublishOpen(false);
+        setAiAuditOpen(false);
+        setCsvImportOpen(false);
+        setShortcutsOpen(false);
+        setCartOpen(false);
+        if (canvasMode === 'preview') setCanvasMode('design');
+        return;
+      }
+
+      if (isInput) return;
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-        if (isInput) return;
         e.preventDefault();
         if (e.shiftKey) {
           handleRedo();
@@ -121,45 +197,70 @@ export default function App() {
         return;
       }
 
-      if (e.key === 'Escape') {
-        setPublishOpen(false);
-        setShortcutsOpen(false);
-        setCartOpen(false);
-        if (canvasMode === 'preview') setCanvasMode('design');
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'd') {
+        if (doc.cards[selectedId]) {
+          e.preventDefault();
+          handleDuplicateCard(selectedId);
+        }
+        return;
+      }
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (doc.cards[selectedId]) {
+          e.preventDefault();
+          handleDeleteCard(selectedId);
+        }
+        return;
+      }
+
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        if (doc.cards[selectedId]) {
+          e.preventDefault();
+          handleMoveCard(selectedId, e.key === 'ArrowLeft' ? 'prev' : 'next');
+        }
+        return;
+      }
+
+      if (e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [canvasMode, handleRedo, handleUndo]);
+  }, [
+    canvasMode,
+    doc.cards,
+    handleDeleteCard,
+    handleDuplicateCard,
+    handleMoveCard,
+    handleRedo,
+    handleUndo,
+    selectedId,
+  ]);
 
-  const handleDuplicateCard = (cardId: string) => {
-    const res = duplicateCardNode(doc, cardId);
-    commitDoc(() => res.doc);
-    setSelectedId(res.newCardId);
-    showToast('Duplicated product card');
+  const handleReorderCards = (sourceCardId: string, targetCardId: string) => {
+    commitDoc((prev) => reorderCardToIndex(prev, sourceCardId, targetCardId));
+    showToast('Reordered grid card');
   };
 
-  const handleDeleteCard = (cardId: string) => {
-    const gridChildren = doc.nodes['page-grid']?.childrenIds ?? [];
-    if (gridChildren.length <= 1) {
-      showToast('Item Grid requires at least 1 card');
-      return;
-    }
-    const res = deleteCardNode(doc, cardId);
-    commitDoc(() => res.doc);
-    setSelectedId(res.nextSelectedId);
-    showToast('Removed card from grid');
-  };
-
-  const handleMoveCard = (cardId: string, dir: 'prev' | 'next') => {
-    commitDoc((prev) => moveCardNode(prev, cardId, dir));
-  };
-
-  const handleInsertSkuCard = (sku: ProductSku, preset: 'marketplace' | 'quick-order' = 'marketplace') => {
-    const res = addCardFromSku(doc, sku, preset);
+  const handleInsertSkuCard = (
+    sku: ProductSku,
+    preset: SmartCardPreset = 'marketplace',
+    insertIndex?: number,
+  ) => {
+    const res = addCardFromSku(doc, sku, preset, insertIndex);
     commitDoc(() => res.doc);
     setSelectedId(res.newCardId);
     showToast(`Added ${sku.title} to grid`);
+  };
+
+  const handleDropSkuAtCard = (skuId: string, targetCardId?: string) => {
+    const sku = catalog.find((item) => item.id === skuId);
+    if (!sku) return;
+    const gridChildren = doc.nodes['page-grid']?.childrenIds ?? [];
+    const insertIdx = targetCardId ? Math.max(0, gridChildren.indexOf(targetCardId)) : undefined;
+    handleInsertSkuCard(sku, 'marketplace', insertIdx);
   };
 
   const handleBindSkuToSelected = (sku: ProductSku) => {
@@ -184,101 +285,164 @@ export default function App() {
 
   const handleApplyBlockTemplate = (templateId: string) => {
     if (templateId === 'blk-card') {
-      handleInsertSkuCard(PRODUCT_CATALOG[0], 'marketplace');
+      handleInsertSkuCard(catalog[0], 'marketplace');
       return;
     }
     if (templateId === 'blk-quick-order') {
-      handleInsertSkuCard(PRODUCT_CATALOG[2], 'quick-order');
+      handleInsertSkuCard(catalog[2] ?? catalog[0], 'quick-order');
       return;
     }
-    if (templateId === 'blk-sale-badge') {
-      const targetId = doc.cards[selectedId] ? selectedId : 'card-1';
-      commitDoc((prev) => ({
-        ...prev,
-        cards: {
-          ...prev.cards,
-          [targetId]: { ...prev.cards[targetId], showSaleBadge: true },
-        },
-      }));
-      setSelectedId(targetId);
-      showToast('Enabled sale badge on card');
+    if (templateId === 'blk-editorial-card') {
+      handleInsertSkuCard(catalog[1] ?? catalog[0], 'editorial');
       return;
     }
-    if (templateId === 'blk-filters') {
+    if (templateId === 'blk-promo-ticker') {
       commitDoc((prev) => ({
         ...prev,
         nodes: {
           ...prev.nodes,
-          'page-filters': { ...prev.nodes['page-filters'], visible: true },
+          'global-promo-ticker': {
+            ...prev.nodes['global-promo-ticker'],
+            visible: true,
+          },
         },
       }));
-      setSelectedId('page-filters');
-      showToast('Filters bar active');
+      setSelectedId('global-promo-ticker');
+      showToast('Promo Ticker enabled');
+      return;
+    }
+    if (templateId === 'blk-trust-badges') {
+      commitDoc((prev) => ({
+        ...prev,
+        nodes: {
+          ...prev.nodes,
+          'page-trust-badges': {
+            ...prev.nodes['page-trust-badges'],
+            visible: true,
+          },
+        },
+      }));
+      setSelectedId('page-trust-badges');
+      showToast('Trust Badges section enabled');
+      return;
+    }
+    if (templateId === 'blk-featured-collection') {
+      commitDoc((prev) => ({
+        ...prev,
+        nodes: {
+          ...prev.nodes,
+          'page-featured-collection': {
+            ...prev.nodes['page-featured-collection'],
+            visible: true,
+          },
+        },
+      }));
+      setSelectedId('page-featured-collection');
+      showToast('Featured Collection enabled');
     }
   };
 
-  const handleApplySwatch = (swatch: ColorSwatch) => {
-    const card = doc.cards[selectedId];
-    if (card) {
+  const handleApplyGlobalTokenColor = (swatch: ColorSwatch) => {
+    const isLight = swatch.hex === '#F4F4F5' || swatch.hex === '#C6B9A6';
+    commitDoc((prev) => ({
+      ...prev,
+      themeTokens: {
+        ...prev.themeTokens,
+        primaryAction: swatch.hex,
+        primaryActionText: isLight ? '#18181B' : '#FFFFFF',
+      },
+    }));
+    showToast(`Updated primary design token to ${swatch.name}`);
+  };
+
+  const handleUpdateThemeTokens = (patch: Partial<ThemeTokens>) => {
+    commitDoc((prev) => ({
+      ...prev,
+      themeTokens: { ...prev.themeTokens, ...patch },
+    }));
+  };
+
+  const handleAddCustomMedia = (asset: CustomMediaAsset) => {
+    setCustomMedia((prev) => [asset, ...prev]);
+    showToast(`Added ${asset.name} to Media library`);
+  };
+
+  const handleApplyMediaToSelectedSku = (imageUrl: string) => {
+    const targetSkuId = doc.cards[selectedId]?.skuId ?? catalog[0]?.id;
+    if (!targetSkuId) return;
+    setCatalog((prev) =>
+      prev.map((sku) =>
+        sku.id === targetSkuId ? { ...sku, customImageUrl: imageUrl } : sku,
+      ),
+    );
+    showToast('Applied custom image to bound SKU');
+  };
+
+  const handleQuickOptimizeCard = (
+    cardId: string,
+    action: 'pin-top' | 'quick-buy' | 'enable-badge',
+  ) => {
+    if (action === 'pin-top') {
+      commitDoc((prev) => moveCardNode(prev, cardId, 'top'));
+      showToast('Pinned card to top of grid');
+      return;
+    }
+    if (action === 'quick-buy') {
       commitDoc((prev) => ({
         ...prev,
         cards: {
           ...prev.cards,
-          [selectedId]: {
-            ...prev.cards[selectedId],
-            states: {
-              ...prev.cards[selectedId].states,
-              [activeInspectorState]: {
-                ...prev.cards[selectedId].states[activeInspectorState],
-                buttonBg: swatch.hex,
-                buttonText:
-                  swatch.hex === '#F4F4F5' || swatch.hex === '#C6B9A6'
-                    ? '#18181B'
-                    : '#FFFFFF',
-              },
-            },
-          },
+          [cardId]: applySmartCardPreset(prev.cards[cardId], 'quick-order'),
         },
       }));
-      showToast(`Applied ${swatch.name} to ${activeInspectorState} button`);
-    } else if (selectedId === 'page-hero') {
-      commitDoc((prev) => ({
-        ...prev,
-        hero: { ...prev.hero, ctaBg: swatch.hex },
-      }));
-      showToast(`Applied ${swatch.name} to Hero CTA`);
-    } else {
-      commitDoc((prev) => ({
-        ...prev,
-        cartDrawer: { ...prev.cartDrawer, accentColor: swatch.hex },
-      }));
-      showToast(`Applied ${swatch.name} to Cart Accent`);
+      showToast('Switched card to Quick Buy preset');
+      return;
     }
+    commitDoc((prev) => ({
+      ...prev,
+      cards: {
+        ...prev.cards,
+        [cardId]: { ...prev.cards[cardId], showSaleBadge: true },
+      },
+    }));
+    showToast('Enabled sale badge on card');
   };
 
-  const handleAddToCart = (sku: ProductSku, size?: string) => {
+  const handleAddToCart = (sku: ProductSku, size?: string, variantId?: string) => {
     const resolvedSize = size ?? sku.sizes[0];
     setCart((prev) => {
       const existing = prev.find(
-        (i) => i.skuId === sku.id && i.size === resolvedSize,
+        (i) =>
+          i.skuId === sku.id &&
+          i.size === resolvedSize &&
+          (i.variantId ?? '') === (variantId ?? ''),
       );
       if (existing) {
         return prev.map((i) =>
-          i.skuId === sku.id && i.size === resolvedSize
+          i.skuId === sku.id &&
+          i.size === resolvedSize &&
+          (i.variantId ?? '') === (variantId ?? '')
             ? { ...i, quantity: i.quantity + 1 }
             : i,
         );
       }
-      return [...prev, { skuId: sku.id, size: resolvedSize, quantity: 1 }];
+      return [...prev, { skuId: sku.id, variantId, size: resolvedSize, quantity: 1 }];
     });
     showToast(`Added ${sku.title} (${resolvedSize}) to bag`);
   };
 
-  const handleUpdateCartQty = (skuId: string, size: string, delta: number) => {
+  const handleUpdateCartQty = (
+    skuId: string,
+    size: string,
+    delta: number,
+    variantId?: string,
+  ) => {
     setCart((prev) =>
       prev
         .map((i) =>
-          i.skuId === skuId && i.size === size
+          i.skuId === skuId &&
+          i.size === size &&
+          (i.variantId ?? '') === (variantId ?? '')
             ? { ...i, quantity: i.quantity + delta }
             : i,
         )
@@ -286,19 +450,134 @@ export default function App() {
     );
   };
 
-  const handleRemoveCartItem = (skuId: string, size: string) => {
+  const handleRemoveCartItem = (skuId: string, size: string, variantId?: string) => {
     setCart((prev) =>
-      prev.filter((i) => !(i.skuId === skuId && i.size === size)),
+      prev.filter(
+        (i) =>
+          !(
+            i.skuId === skuId &&
+            i.size === size &&
+            (i.variantId ?? '') === (variantId ?? '')
+          ),
+      ),
     );
+  };
+
+  const handleLoadSnapshot = (id: string) => {
+    const snap = snapshots.find((s) => s.id === id);
+    if (!snap) return;
+    commitDoc(() => structuredClone(snap.doc));
+    setActiveSnapshotId(id);
+    const firstCard = snap.doc.nodes['page-grid']?.childrenIds[0];
+    if (firstCard) setSelectedId(firstCard);
+    showToast(`Loaded campaign: ${snap.name}`);
+  };
+
+  const handleSaveNewSnapshot = (name: string) => {
+    const newSnap: CampaignSnapshot = {
+      id: `snap-${Date.now().toString(36)}`,
+      name,
+      updatedAt: new Date().toISOString().slice(0, 10),
+      doc: structuredClone(doc),
+    };
+    setSnapshots((prev) => [newSnap, ...prev]);
+    setActiveSnapshotId(newSnap.id);
+    showToast(`Saved snapshot "${name}"`);
+  };
+
+  const handleImportCsvSkus = (imported: ProductSku[]) => {
+    setCatalog((prev) => {
+      const existingCodes = new Set(prev.map((s) => s.sku.toLowerCase()));
+      const fresh = imported.filter((s) => !existingCodes.has(s.sku.toLowerCase()));
+      return [...fresh, ...prev];
+    });
+    showToast(`Imported ${imported.length} SKUs to catalog`);
+  };
+
+  const handleApplyHeroSuggestion = (
+    heroSuggestion: AiMerchandisingAuditResult['heroSuggestion'],
+  ) => {
+    commitDoc((prev) => ({
+      ...prev,
+      hero: {
+        ...prev.hero,
+        headline: heroSuggestion.headline,
+        subtitle: heroSuggestion.subtitle,
+        ctaLabel: heroSuggestion.ctaLabel,
+      },
+    }));
+    showToast('Applied AI Hero copy upgrade');
+  };
+
+  const handleApplyCardRecommendation = (rec: AiAuditRecommendation) => {
+    commitDoc((prev) => {
+      let next = prev;
+      const existingCard = next.cards[rec.cardId];
+      if (existingCard) {
+        const updatedCard = applySmartCardPreset(existingCard, rec.recommendedPreset);
+        next = {
+          ...next,
+          cards: {
+            ...next.cards,
+            [rec.cardId]: {
+              ...updatedCard,
+              showSaleBadge: rec.enableBadge ? true : updatedCard.showSaleBadge,
+            },
+          },
+        };
+        if (rec.moveToTop) {
+          next = moveCardNode(next, rec.cardId, 'top');
+        }
+      }
+      return next;
+    });
+    showToast(`Applied optimization to ${rec.skuTitle}`);
+  };
+
+  const handleApplyAllAudit = (auditResult: AiMerchandisingAuditResult) => {
+    commitDoc((prev) => {
+      let next: StoreDocument = {
+        ...prev,
+        hero: {
+          ...prev.hero,
+          headline: auditResult.heroSuggestion.headline,
+          subtitle: auditResult.heroSuggestion.subtitle,
+          ctaLabel: auditResult.heroSuggestion.ctaLabel,
+        },
+      };
+      for (const rec of auditResult.cardRecommendations) {
+        const existingCard = next.cards[rec.cardId];
+        if (!existingCard) continue;
+        const updatedCard = applySmartCardPreset(existingCard, rec.recommendedPreset);
+        next = {
+          ...next,
+          cards: {
+            ...next.cards,
+            [rec.cardId]: {
+              ...updatedCard,
+              showSaleBadge: rec.enableBadge ? true : updatedCard.showSaleBadge,
+            },
+          },
+        };
+        if (rec.moveToTop) {
+          next = moveCardNode(next, rec.cardId, 'top');
+        }
+      }
+      return next;
+    });
+    showToast('Applied all AI merchandising optimizations');
   };
 
   const handleResetWorkspace = () => {
     const fresh = createInitialStoreDocument();
+    setCatalog(PRODUCT_CATALOG);
     setHistory(createHistory(fresh));
     setSelectedId('card-3');
     setBreakpoint('desktop');
+    setSplitView(false);
     setCanvasMode('design');
     setZoom(1);
+    setActiveSnapshotId('snap-default');
     showToast('Workspace reset to default template');
   };
 
@@ -316,17 +595,14 @@ export default function App() {
   };
 
   const selectedCard = doc.cards[selectedId];
-  const activeSwatchHex = selectedCard
-    ? selectedCard.states[activeInspectorState].buttonBg
-    : selectedId === 'page-hero'
-      ? doc.hero.ctaBg
-      : doc.cartDrawer.accentColor;
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#0E1014] text-zinc-100 overflow-hidden">
       <TopBar
         breakpoint={breakpoint}
         onBreakpointChange={setBreakpoint}
+        splitView={splitView}
+        onToggleSplitView={() => setSplitView((v) => !v)}
         canvasMode={canvasMode}
         onCanvasModeChange={(m) => {
           setCanvasMode(m);
@@ -345,6 +621,12 @@ export default function App() {
         onExportJson={handleExportJson}
         onOpenPublish={() => setPublishOpen(true)}
         onShowShortcuts={() => setShortcutsOpen(true)}
+        onOpenAiAudit={() => setAiAuditOpen(true)}
+        onOpenCsvImport={() => setCsvImportOpen(true)}
+        snapshots={snapshots}
+        activeSnapshotId={activeSnapshotId}
+        onLoadSnapshot={handleLoadSnapshot}
+        onSaveNewSnapshot={handleSaveNewSnapshot}
       />
 
       <div className="flex-1 flex min-h-0 overflow-hidden">
@@ -363,23 +645,31 @@ export default function App() {
             onToggleLock={(id) => {
               commitDoc((prev) => toggleNodeLock(prev, id));
             }}
-            onAddQuickCard={() => handleInsertSkuCard(PRODUCT_CATALOG[0])}
+            onAddQuickCard={() => handleInsertSkuCard(catalog[0])}
           />
           <AssetsPanel
+            catalog={catalog}
             selectedCardSkuId={selectedCard?.skuId}
+            themeTokens={doc.themeTokens}
+            customMedia={customMedia}
             onInsertSkuCard={(sku) => handleInsertSkuCard(sku)}
             onBindSkuToSelected={handleBindSkuToSelected}
             onApplyBlockTemplate={handleApplyBlockTemplate}
-            onApplySwatch={handleApplySwatch}
-            activeSwatchHex={activeSwatchHex}
+            onApplyGlobalTokenColor={handleApplyGlobalTokenColor}
+            onUpdateThemeTokens={handleUpdateThemeTokens}
+            onAddCustomMedia={handleAddCustomMedia}
+            onApplyMediaToSelectedSku={handleApplyMediaToSelectedSku}
+            onOpenCsvImport={() => setCsvImportOpen(true)}
           />
         </aside>
 
         {/* Central Storefront Viewport */}
         <StorefrontViewport
           doc={doc}
+          catalog={catalog}
           selectedId={selectedId}
           breakpoint={breakpoint}
+          splitView={splitView}
           canvasMode={canvasMode}
           activeInspectorState={activeInspectorState}
           zoom={zoom}
@@ -395,6 +685,9 @@ export default function App() {
             setSelectedId('page-grid');
           }}
           onMoveCard={handleMoveCard}
+          onReorderCards={handleReorderCards}
+          onDropSkuAtCard={handleDropSkuAtCard}
+          onQuickOptimizeCard={handleQuickOptimizeCard}
           onDeleteCard={handleDeleteCard}
           onUndo={handleUndo}
           onRedo={handleRedo}
@@ -410,7 +703,9 @@ export default function App() {
         {/* Right Panel: Inspector */}
         <InspectorPanel
           doc={doc}
+          catalog={catalog}
           selectedId={selectedId}
+          breakpoint={breakpoint}
           complexity={complexity}
           activeState={activeInspectorState}
           onActiveStateChange={setActiveInspectorState}
@@ -430,9 +725,33 @@ export default function App() {
         </div>
       )}
 
-      {/* Publish Modal */}
+      {/* Publish & Code Export Modal */}
       {publishOpen && (
-        <PublishModal doc={doc} onClose={() => setPublishOpen(false)} />
+        <PublishModal
+          doc={doc}
+          catalog={catalog}
+          onClose={() => setPublishOpen(false)}
+        />
+      )}
+
+      {/* AI Merchandising Audit Modal */}
+      {aiAuditOpen && (
+        <AiAuditModal
+          doc={doc}
+          catalog={catalog}
+          onClose={() => setAiAuditOpen(false)}
+          onApplyHeroSuggestion={handleApplyHeroSuggestion}
+          onApplyCardRecommendation={handleApplyCardRecommendation}
+          onApplyAll={handleApplyAllAudit}
+        />
+      )}
+
+      {/* CSV Catalog Import Modal */}
+      {csvImportOpen && (
+        <CsvImportModal
+          onImport={handleImportCsvSkus}
+          onClose={() => setCsvImportOpen(false)}
+        />
       )}
 
       {/* Keyboard Shortcuts Modal */}
@@ -465,7 +784,11 @@ export default function App() {
               {[
                 ['Undo last edit', '⌘Z / Ctrl+Z'],
                 ['Redo edit', '⇧⌘Z / Ctrl+Shift+Z'],
-                ['Exit Preview / Drawer', 'Esc'],
+                ['Duplicate selected card', '⌘D / Ctrl+D'],
+                ['Delete selected card', 'Del / Backspace'],
+                ['Move card in grid', '← / →'],
+                ['Show shortcuts', '?'],
+                ['Exit Preview / Modals', 'Esc'],
               ].map(([label, key]) => (
                 <div key={label} className="flex items-center justify-between">
                   <span className="text-zinc-300">{label}</span>

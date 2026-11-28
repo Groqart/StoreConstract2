@@ -3,14 +3,17 @@ export type EditorComplexity = 'lite' | 'pro';
 export type CanvasMode = 'design' | 'heatmap' | 'preview';
 export type InteractionState = 'normal' | 'hover' | 'active';
 export type CssUnit = 'px' | '%' | 'rem';
-export type SmartCardPreset = 'minimal' | 'marketplace' | 'quick-order';
+export type SmartCardPreset = 'minimal' | 'marketplace' | 'quick-order' | 'editorial';
 export type TextAlign = 'left' | 'center' | 'right';
 export type ImageFit = 'cover' | 'contain';
 export type AssetTab = 'blocks' | 'catalog' | 'media' | 'styles';
 
 export type NodeKind =
+  | 'promo-ticker'
   | 'header'
   | 'hero'
+  | 'trust-badges'
+  | 'featured-collection'
   | 'catalog'
   | 'filters'
   | 'grid'
@@ -19,6 +22,24 @@ export type NodeKind =
   | 'footer';
 
 export type NodeScope = 'global' | 'page';
+
+export type ArtworkId =
+  | 'sneaker-air-grey'
+  | 'sneaker-dunk-blue'
+  | 'hoodie-sage'
+  | 'hoodie-obsidian'
+  | 'hoodie-slate'
+  | 'hoodie-heather'
+  | 'sneaker-carbon'
+  | 'hoodie-sand';
+
+export interface ProductVariant {
+  id: string;
+  name: string;
+  colorHex: string;
+  artworkId: ArtworkId;
+  priceDelta?: number;
+}
 
 export interface ProductSku {
   id: string;
@@ -29,21 +50,21 @@ export interface ProductSku {
   compareAtPrice?: number;
   badge?: string;
   sizes: string[];
-  artworkId:
-    | 'sneaker-air-grey'
-    | 'sneaker-dunk-blue'
-    | 'hoodie-sage'
-    | 'hoodie-obsidian'
-    | 'hoodie-slate'
-    | 'hoodie-heather'
-    | 'sneaker-carbon'
-    | 'hoodie-sand';
+  artworkId: ArtworkId;
+  customImageUrl?: string;
+  variants?: ProductVariant[];
   stock: number;
   analytics: {
     views: number;
-    addToCartRate: number; // percentage e.g. 14.8
+    addToCartRate: number;
     revenue: number;
   };
+}
+
+export interface CustomMediaAsset {
+  id: string;
+  name: string;
+  url: string;
 }
 
 export interface UnitValue {
@@ -61,11 +82,29 @@ export interface CardStateStyle {
   borderColor: string;
 }
 
+export type CardBindingField =
+  | 'product.title'
+  | 'product.sku'
+  | 'product.price'
+  | 'product.compareAtPrice'
+  | 'product.badge'
+  | 'product.category'
+  | 'product.stock'
+  | 'product.discountPercent'
+  | 'product.sizesCount';
+
 export interface CardBindings {
   titleField: 'product.title' | 'product.sku';
   priceField: 'product.price';
   compareField: 'product.compareAtPrice';
-  badgeField: 'product.badge' | 'product.category';
+  badgeField: 'product.badge' | 'product.discountPercent' | 'product.stock' | 'product.category';
+}
+
+export interface CardConditionalRules {
+  hideBadgeWhenNoDiscount: boolean;
+  disableWhenOutOfStock: boolean;
+  showLowStockIndicator: boolean;
+  showSizesCount: boolean;
 }
 
 export interface StoreNode {
@@ -79,12 +118,34 @@ export interface StoreNode {
   childrenIds: string[];
 }
 
+export interface ThemeTokens {
+  primaryAction: string;
+  primaryActionText: string;
+  surface: string;
+  border: string;
+  radiusScale: number; // base px radius
+  fontHeading: 'Outfit' | 'Plus Jakarta Sans';
+  fontBody: 'Plus Jakarta Sans' | 'JetBrains Mono';
+}
+
+export interface PromoTickerConfig {
+  text: string;
+  bgColor: string;
+  textColor: string;
+  speedSeconds: number;
+}
+
 export interface HeaderConfig {
   brandName: string;
   sticky: boolean;
   showSearch: boolean;
   showWishlist: boolean;
   navLinks: string[];
+}
+
+export interface HeroBreakpointOverride {
+  paddingY?: number;
+  headlineSize?: number;
 }
 
 export interface HeroConfig {
@@ -95,12 +156,37 @@ export interface HeroConfig {
   accentCardBg: string;
   alignment: TextAlign;
   paddingY: number;
+  headlineSize: number;
+  breakpoints: Partial<Record<Breakpoint, HeroBreakpointOverride>>;
+}
+
+export interface TrustBadgeItem {
+  id: string;
+  title: string;
+  subtitle: string;
+}
+
+export interface TrustBadgesConfig {
+  items: TrustBadgeItem[];
+}
+
+export interface FeaturedCollectionConfig {
+  title: string;
+  subtitle: string;
+  pinnedSkuIds: string[];
 }
 
 export interface FiltersConfig {
   showSearchInput: boolean;
   showSortSelect: boolean;
   styleVariant: 'underline' | 'segmented';
+}
+
+export interface GridBreakpointOverride {
+  columns?: number | 'auto-fit';
+  paddingX?: number;
+  rowGap?: number;
+  colGap?: number;
 }
 
 export interface GridConfig {
@@ -110,12 +196,14 @@ export interface GridConfig {
   gapLinked: boolean;
   paddingX: number;
   paddingY: number;
+  breakpoints: Partial<Record<Breakpoint, GridBreakpointOverride>>;
 }
 
 export interface CardConfig {
   id: string;
   skuId: string;
   preset: SmartCardPreset;
+  useGlobalTokens: boolean;
   imageFit: ImageFit;
   textAlign: TextAlign;
   showOriginalPrice: boolean;
@@ -126,6 +214,7 @@ export interface CardConfig {
   cardRadius: UnitValue;
   cardPadding: number;
   bindings: CardBindings;
+  conditionalRules: CardConditionalRules;
   states: {
     normal: CardStateStyle;
     hover: CardStateStyle;
@@ -138,6 +227,8 @@ export interface CartDrawerConfig {
   freeShippingThreshold: number;
   accentColor: string;
   checkoutLabel: string;
+  showCrossSell: boolean;
+  enablePromoCode: boolean;
 }
 
 export interface FooterConfig {
@@ -148,11 +239,15 @@ export interface FooterConfig {
 
 export interface StoreDocument {
   storeName: string;
+  themeTokens: ThemeTokens;
   nodes: Record<string, StoreNode>;
   globalOrder: string[];
   pageOrder: string[];
+  promoTicker: PromoTickerConfig;
   header: HeaderConfig;
   hero: HeroConfig;
+  trustBadges: TrustBadgesConfig;
+  featuredCollection: FeaturedCollectionConfig;
   filters: FiltersConfig;
   grid: GridConfig;
   cards: Record<string, CardConfig>;
@@ -162,6 +257,7 @@ export interface StoreDocument {
 
 export interface CartItem {
   skuId: string;
+  variantId?: string;
   size: string;
   quantity: number;
 }
@@ -171,6 +267,32 @@ export interface ColorSwatch {
   name: string;
   hex: string;
   role: string;
+}
+
+export interface CampaignSnapshot {
+  id: string;
+  name: string;
+  updatedAt: string;
+  doc: StoreDocument;
+}
+
+export interface AiAuditRecommendation {
+  cardId: string;
+  skuTitle: string;
+  recommendedPreset: SmartCardPreset;
+  enableBadge: boolean;
+  moveToTop: boolean;
+  reason: string;
+}
+
+export interface AiMerchandisingAuditResult {
+  summary: string;
+  heroSuggestion: {
+    headline: string;
+    subtitle: string;
+    ctaLabel: string;
+  };
+  cardRecommendations: AiAuditRecommendation[];
 }
 
 export interface HistoryState {

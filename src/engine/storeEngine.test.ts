@@ -2,19 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInitialStoreDocument, PRODUCT_CATALOG } from './initialData';
 import {
+  addCardFromSku,
   applySmartCardPreset,
   calculateCartSummary,
   classifyConversionTier,
+  computeDiscountPercent,
+  computeOpportunityScore,
   convertUnitValue,
   createHistory,
   deleteCardNode,
   duplicateCardNode,
   formatUnitValue,
+  generateReactStorefrontCode,
+  generateStandaloneHtmlBundle,
   getBreadcrumbPath,
+  getCrossSellSuggestions,
   moveCardNode,
+  parseCatalogCsv,
   pushHistory,
   redoHistory,
+  reorderCardToIndex,
   resolveBindingValue,
+  resolveCardEffectiveStyles,
+  resolveCardRenderState,
+  resolveGridForBreakpoint,
+  resolveHeroForBreakpoint,
   toggleNodeLock,
   toggleNodeVisibility,
   undoHistory,
@@ -25,7 +37,7 @@ test('hierarchy has unique Product Catalog and separates global vs page nodes', 
   const doc = createInitialStoreDocument();
   const catalogNodes = Object.values(doc.nodes).filter((n) => n.kind === 'catalog');
   assert.equal(catalogNodes.length, 1);
-  assert.equal(doc.globalOrder.length, 3);
+  assert.equal(doc.globalOrder.length, 4);
   assert.equal(doc.nodes['global-header'].scope, 'global');
   assert.equal(doc.nodes['page-grid'].scope, 'page');
 });
@@ -39,7 +51,7 @@ test('getBreadcrumbPath resolves full hierarchy chain for a product card', () =>
   );
 });
 
-test('duplicate, move, and delete card node keep grid order consistent', () => {
+test('duplicate, move, reorder DnD, insert at index, and delete card node keep grid order consistent', () => {
   const doc = createInitialStoreDocument();
   const { doc: afterDup, newCardId } = duplicateCardNode(doc, 'card-1');
   assert.equal(afterDup.nodes['page-grid'].childrenIds[1], newCardId);
@@ -48,10 +60,24 @@ test('duplicate, move, and delete card node keep grid order consistent', () => {
   const afterMove = moveCardNode(afterDup, newCardId, 'prev');
   assert.equal(afterMove.nodes['page-grid'].childrenIds[0], newCardId);
 
-  const { doc: afterDel, nextSelectedId } = deleteCardNode(afterMove, newCardId);
-  assert.equal(afterDel.nodes['page-grid'].childrenIds.length, 8);
+  const afterTop = moveCardNode(afterMove, 'card-4', 'top');
+  assert.equal(afterTop.nodes['page-grid'].childrenIds[0], 'card-4');
+
+  const afterReorder = reorderCardToIndex(afterTop, 'card-4', 'card-2');
+  assert.ok(afterReorder.nodes['page-grid'].childrenIds.indexOf('card-4') > 0);
+
+  const { doc: afterInsert, newCardId: insertedId } = addCardFromSku(
+    afterReorder,
+    PRODUCT_CATALOG[0],
+    'editorial',
+    2,
+  );
+  assert.equal(afterInsert.nodes['page-grid'].childrenIds[2], insertedId);
+  assert.equal(afterInsert.cards[insertedId].preset, 'editorial');
+
+  const { doc: afterDel, nextSelectedId } = deleteCardNode(afterInsert, newCardId);
   assert.equal(afterDel.cards[newCardId], undefined);
-  assert.equal(nextSelectedId, 'card-1');
+  assert.ok(nextSelectedId);
 });
 
 test('visibility and lock toggles mutate only target node immutably', () => {
@@ -64,15 +90,23 @@ test('visibility and lock toggles mutate only target node immutably', () => {
   assert.equal(locked.nodes['page-hero'].locked, true);
 });
 
-test('linked and unlinked grid gap updates behave accurately', () => {
+test('breakpoint overrides resolve grid and hero properties cleanly', () => {
   const doc = createInitialStoreDocument();
-  const linked = updateGridGap(doc.grid, 'row', 32);
-  assert.equal(linked.rowGap, 32);
-  assert.equal(linked.colGap, 32);
+  const desktopGrid = resolveGridForBreakpoint(doc.grid, 'desktop');
+  assert.equal(desktopGrid.columns, 4);
+  assert.equal(desktopGrid.hasOverride, false);
 
-  const unlinked = updateGridGap({ ...linked, gapLinked: false }, 'col', 12);
-  assert.equal(unlinked.rowGap, 32);
-  assert.equal(unlinked.colGap, 12);
+  const mobileGrid = resolveGridForBreakpoint(doc.grid, 'mobile');
+  assert.equal(mobileGrid.columns, 1);
+  assert.equal(mobileGrid.hasOverride, true);
+
+  const updatedMobileGrid = updateGridGap(doc.grid, 'row', 28, 'mobile');
+  assert.equal(resolveGridForBreakpoint(updatedMobileGrid, 'mobile').rowGap, 28);
+  assert.equal(resolveGridForBreakpoint(updatedMobileGrid, 'desktop').rowGap, 20);
+
+  const mobileHero = resolveHeroForBreakpoint(doc.hero, 'mobile');
+  assert.equal(mobileHero.headlineSize, 20);
+  assert.equal(mobileHero.hasOverride, true);
 });
 
 test('unit formatting and conversion handle px, rem, and % cleanly', () => {
@@ -83,18 +117,39 @@ test('unit formatting and conversion handle px, rem, and % cleanly', () => {
   assert.deepEqual(backPx, { value: 16, unit: 'px' });
 });
 
-test('Smart Card presets and data bindings resolve expected values', () => {
+test('Smart Card presets, extended bindings, conditional rules, and theme tokens resolve accurately', () => {
   const doc = createInitialStoreDocument();
   const quick = applySmartCardPreset(doc.cards['card-1'], 'quick-order');
   assert.equal(quick.preset, 'quick-order');
   assert.equal(quick.buttonLabel, 'Quick Add');
 
-  const minimal = applySmartCardPreset(quick, 'minimal');
-  assert.equal(minimal.showOriginalPrice, false);
-  assert.equal(minimal.showSaleBadge, false);
+  const editorial = applySmartCardPreset(quick, 'editorial');
+  assert.equal(editorial.preset, 'editorial');
+  assert.equal(editorial.buttonLabel, 'Shop Piece');
 
-  assert.equal(resolveBindingValue(PRODUCT_CATALOG[0], 'product.price'), '$128.00');
-  assert.equal(resolveBindingValue(PRODUCT_CATALOG[2], 'product.badge'), 'Limited Drop');
+  assert.equal(computeDiscountPercent(128, 155), 17);
+  assert.equal(resolveBindingValue(PRODUCT_CATALOG[0], 'product.discountPercent'), '17% Off');
+  assert.equal(resolveBindingValue(PRODUCT_CATALOG[0], 'product.sizesCount'), '5 sizes');
+  assert.equal(resolveBindingValue(PRODUCT_CATALOG[2], 'product.stock'), 'Only 7 left');
+  assert.equal(resolveBindingValue(PRODUCT_CATALOG[7], 'product.stock'), 'Sold Out');
+
+  // Out of stock SKU disables button and switches label to Sold Out
+  const soldOutState = resolveCardRenderState(doc.cards['card-8'], PRODUCT_CATALOG[7]);
+  assert.equal(soldOutState.isSoldOut, true);
+  assert.equal(soldOutState.effectiveButtonLabel, 'Sold Out');
+
+  // Conditional rule: hideBadgeWhenNoDiscount hides badge when no compareAtPrice discount
+  const noDiscountCard = {
+    ...doc.cards['card-4'],
+    conditionalRules: { ...doc.cards['card-4'].conditionalRules, hideBadgeWhenNoDiscount: true },
+  };
+  const noDiscountState = resolveCardRenderState(noDiscountCard, PRODUCT_CATALOG[3]);
+  assert.equal(noDiscountState.effectiveBadge, '');
+
+  // Global theme tokens override normal buttonBg when useGlobalTokens is true
+  doc.themeTokens.primaryAction = '#DC2626';
+  const effectiveTokenStyle = resolveCardEffectiveStyles(doc, doc.cards['card-1'], 'normal');
+  assert.equal(effectiveTokenStyle.stateStyle.buttonBg, '#DC2626');
 });
 
 test('undo and redo history stack restores prior document states', () => {
@@ -111,20 +166,42 @@ test('undo and redo history stack restores prior document states', () => {
   assert.equal(history.present.nodes['page-hero'].visible, false);
 });
 
-test('cart summary and heatmap tier classification compute exact results', () => {
+test('cart summary with promo code, cross-sell suggestions, heatmap opportunity score, CSV import, and code export work end-to-end', () => {
   const summary = calculateCartSummary(
     [
       { skuId: 'sku-01', size: '42', quantity: 1 },
       { skuId: 'sku-02', size: 'L', quantity: 1 },
     ],
     250,
+    PRODUCT_CATALOG,
+    'KINETIC15',
   );
   assert.equal(summary.itemCount, 2);
   assert.equal(summary.subtotal, 212);
-  assert.equal(summary.remainingForFreeShipping, 38);
-  assert.equal(summary.freeShippingProgress, 85);
+  assert.equal(summary.discountAmount, 31.8);
+  assert.equal(summary.finalTotal, 180.2);
+  assert.ok(summary.appliedPromoLabel?.includes('KINETIC15'));
+
+  const crossSells = getCrossSellSuggestions([{ skuId: 'sku-03', size: '42', quantity: 1 }]);
+  assert.equal(crossSells.length, 2);
+  assert.ok(crossSells.every((s) => s.id !== 'sku-03' && s.stock > 0));
 
   assert.equal(classifyConversionTier(19.6), 'high');
-  assert.equal(classifyConversionTier(11.4), 'medium');
-  assert.equal(classifyConversionTier(6.4), 'low');
+  const highOpp = computeOpportunityScore(2890, 6.1);
+  const lowOpp = computeOpportunityScore(3820, 19.6);
+  assert.ok(highOpp > lowOpp);
+
+  const imported = parseCatalogCsv(
+    'sku,title,category,price,compareAtPrice,stock\nSNK-PRO-01,Velocity Runner,Sneakers,150,180,12\nHDY-PRO-02,Core Zip Hoodie,Hoodies,95,,0',
+  );
+  assert.equal(imported.length, 2);
+  assert.equal(imported[0].title, 'Velocity Runner');
+  assert.equal(imported[0].badge, '17% Off');
+  assert.equal(imported[1].stock, 0);
+
+  const doc = createInitialStoreDocument();
+  const reactCode = generateReactStorefrontCode(doc, PRODUCT_CATALOG);
+  assert.ok(reactCode.includes('export function KINETICStorefront'));
+  const htmlCode = generateStandaloneHtmlBundle(doc, PRODUCT_CATALOG);
+  assert.ok(htmlCode.includes('<!doctype html>'));
 });

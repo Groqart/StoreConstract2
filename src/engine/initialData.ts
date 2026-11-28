@@ -1,4 +1,4 @@
-import { ColorSwatch, ProductSku, StoreDocument } from './types';
+import { CampaignSnapshot, ColorSwatch, ProductSku, StoreDocument } from './types';
 
 export const PRODUCT_CATALOG: ProductSku[] = [
   {
@@ -11,6 +11,11 @@ export const PRODUCT_CATALOG: ProductSku[] = [
     badge: '17% Off',
     sizes: ['40', '41', '42', '43', '44'],
     artworkId: 'sneaker-air-grey',
+    variants: [
+      { id: 'v-ar-grey', name: 'Pure Platinum', colorHex: '#D4D4D8', artworkId: 'sneaker-air-grey' },
+      { id: 'v-ar-blue', name: 'Cobalt Trim', colorHex: '#2563EB', artworkId: 'sneaker-dunk-blue', priceDelta: 10 },
+      { id: 'v-ar-carb', name: 'Triple Carbon', colorHex: '#18181B', artworkId: 'sneaker-carbon', priceDelta: 6 },
+    ],
     stock: 24,
     analytics: {
       views: 2140,
@@ -28,7 +33,12 @@ export const PRODUCT_CATALOG: ProductSku[] = [
     badge: 'Best Seller',
     sizes: ['S', 'M', 'L', 'XL'],
     artworkId: 'hoodie-sage',
-    stock: 41,
+    variants: [
+      { id: 'v-hd-sage', name: 'Washed Sage', colorHex: '#647973', artworkId: 'hoodie-sage' },
+      { id: 'v-hd-obs', name: 'Obsidian', colorHex: '#18181B', artworkId: 'hoodie-obsidian' },
+      { id: 'v-hd-sand', name: 'Warm Sand', colorHex: '#C6B9A6', artworkId: 'hoodie-sand' },
+    ],
+    stock: 9,
     analytics: {
       views: 2980,
       addToCartRate: 15.2,
@@ -45,7 +55,12 @@ export const PRODUCT_CATALOG: ProductSku[] = [
     badge: 'Limited Drop',
     sizes: ['40', '41', '42', '43', '44'],
     artworkId: 'sneaker-dunk-blue',
-    stock: 11,
+    variants: [
+      { id: 'v-dk-blue', name: 'Cobalt Slate', colorHex: '#334E7B', artworkId: 'sneaker-dunk-blue' },
+      { id: 'v-dk-grey', name: 'Studio Chalk', colorHex: '#E4E4E7', artworkId: 'sneaker-air-grey', priceDelta: -8 },
+      { id: 'v-dk-carb', name: 'Carbon Matte', colorHex: '#27272A', artworkId: 'sneaker-carbon' },
+    ],
+    stock: 7,
     analytics: {
       views: 3820,
       addToCartRate: 19.6,
@@ -60,10 +75,15 @@ export const PRODUCT_CATALOG: ProductSku[] = [
     price: 78.0,
     sizes: ['S', 'M', 'L', 'XL'],
     artworkId: 'hoodie-obsidian',
+    variants: [
+      { id: 'v-ob-blk', name: 'Obsidian', colorHex: '#18181B', artworkId: 'hoodie-obsidian' },
+      { id: 'v-ob-slt', name: 'Slate', colorHex: '#556578', artworkId: 'hoodie-slate' },
+      { id: 'v-ob-hth', name: 'Ash Heather', colorHex: '#B4B8BF', artworkId: 'hoodie-heather' },
+    ],
     stock: 56,
     analytics: {
-      views: 1790,
-      addToCartRate: 9.1,
+      views: 2890,
+      addToCartRate: 6.1,
       revenue: 1950,
     },
   },
@@ -77,6 +97,10 @@ export const PRODUCT_CATALOG: ProductSku[] = [
     badge: '20% Off',
     sizes: ['S', 'M', 'L', 'XL'],
     artworkId: 'hoodie-slate',
+    variants: [
+      { id: 'v-sl-slt', name: 'Tech Slate', colorHex: '#556578', artworkId: 'hoodie-slate' },
+      { id: 'v-sl-sag', name: 'Washed Sage', colorHex: '#647973', artworkId: 'hoodie-sage' },
+    ],
     stock: 18,
     analytics: {
       views: 2310,
@@ -95,8 +119,8 @@ export const PRODUCT_CATALOG: ProductSku[] = [
     artworkId: 'hoodie-heather',
     stock: 33,
     analytics: {
-      views: 1420,
-      addToCartRate: 6.4,
+      views: 2640,
+      addToCartRate: 5.4,
       revenue: 1110,
     },
   },
@@ -108,6 +132,10 @@ export const PRODUCT_CATALOG: ProductSku[] = [
     price: 134.0,
     sizes: ['40', '41', '42', '43', '44'],
     artworkId: 'sneaker-carbon',
+    variants: [
+      { id: 'v-cb-blk', name: 'Carbon', colorHex: '#18181B', artworkId: 'sneaker-carbon' },
+      { id: 'v-cb-blu', name: 'Cobalt', colorHex: '#2563EB', artworkId: 'sneaker-dunk-blue', priceDelta: 8 },
+    ],
     stock: 19,
     analytics: {
       views: 2560,
@@ -122,10 +150,10 @@ export const PRODUCT_CATALOG: ProductSku[] = [
     category: 'Hoodies',
     price: 86.0,
     compareAtPrice: 105.0,
-    badge: 'New Season',
+    badge: 'Sold Out Drop',
     sizes: ['S', 'M', 'L', 'XL'],
     artworkId: 'hoodie-sand',
-    stock: 27,
+    stock: 0,
     analytics: {
       views: 1890,
       addToCartRate: 8.7,
@@ -133,6 +161,11 @@ export const PRODUCT_CATALOG: ProductSku[] = [
     },
   },
 ];
+
+export const PROMO_CODES: Record<string, { type: 'percent' | 'fixed'; value: number; label: string }> = {
+  KINETIC15: { type: 'percent', value: 15, label: '15% off studio order' },
+  DROP10: { type: 'fixed', value: 10, label: '$10 off drop' },
+};
 
 export const COLOR_SWATCHES: ColorSwatch[] = [
   { id: 'sw-obsidian', name: 'Obsidian', hex: '#18181B', role: 'Primary Action' },
@@ -159,34 +192,47 @@ export const UI_BLOCK_TEMPLATES = [
     category: 'Catalog',
   },
   {
-    id: 'blk-sale-badge',
-    name: 'Discount Badge',
-    subtitle: 'Enable {product.badge}',
-    category: 'Merchandising',
+    id: 'blk-editorial-card',
+    name: 'Editorial Card',
+    subtitle: '3:4 portrait & hover CTA',
+    category: 'Catalog',
   },
   {
-    id: 'blk-filters',
-    name: 'Filter Bar',
-    subtitle: 'Category & sort controls',
-    category: 'Navigation',
+    id: 'blk-promo-ticker',
+    name: 'Promo Ticker',
+    subtitle: 'Announcement marquee strip',
+    category: 'Marketing',
+  },
+  {
+    id: 'blk-trust-badges',
+    name: 'Trust Badges',
+    subtitle: 'Shipping & warranty strip',
+    category: 'Marketing',
+  },
+  {
+    id: 'blk-featured-collection',
+    name: 'Featured Collection',
+    subtitle: 'Pinned top-selling capsule',
+    category: 'Merchandising',
   },
 ];
 
-function makeDefaultCard(
+export function makeDefaultCard(
   id: string,
   skuId: string,
-  preset: 'minimal' | 'marketplace' | 'quick-order' = 'marketplace',
+  preset: StoreDocument['cards'][string]['preset'] = 'marketplace',
 ): StoreDocument['cards'][string] {
   return {
     id,
     skuId,
     preset,
+    useGlobalTokens: true,
     imageFit: 'contain',
     textAlign: 'left',
     showOriginalPrice: true,
     showSaleBadge: true,
     priceTypography: 'bold',
-    buttonLabel: 'Add to Cart',
+    buttonLabel: preset === 'quick-order' ? 'Quick Add' : preset === 'minimal' ? 'View' : 'Add to Cart',
     buttonRadius: { value: 6, unit: 'px' },
     cardRadius: { value: 10, unit: 'px' },
     cardPadding: 12,
@@ -195,6 +241,12 @@ function makeDefaultCard(
       priceField: 'product.price',
       compareField: 'product.compareAtPrice',
       badgeField: 'product.badge',
+    },
+    conditionalRules: {
+      hideBadgeWhenNoDiscount: false,
+      disableWhenOutOfStock: true,
+      showLowStockIndicator: true,
+      showSizesCount: false,
     },
     states: {
       normal: {
@@ -245,6 +297,16 @@ export function createInitialStoreDocument(): StoreDocument {
   });
 
   const nodes: StoreDocument['nodes'] = {
+    'global-promo-ticker': {
+      id: 'global-promo-ticker',
+      name: 'Promo Ticker',
+      kind: 'promo-ticker',
+      scope: 'global',
+      visible: false,
+      locked: false,
+      parentId: null,
+      childrenIds: [],
+    },
     'global-header': {
       id: 'global-header',
       name: 'Header',
@@ -281,6 +343,26 @@ export function createInitialStoreDocument(): StoreDocument {
       kind: 'hero',
       scope: 'page',
       visible: true,
+      locked: false,
+      parentId: null,
+      childrenIds: [],
+    },
+    'page-trust-badges': {
+      id: 'page-trust-badges',
+      name: 'Trust Badges',
+      kind: 'trust-badges',
+      scope: 'page',
+      visible: false,
+      locked: false,
+      parentId: null,
+      childrenIds: [],
+    },
+    'page-featured-collection': {
+      id: 'page-featured-collection',
+      name: 'Featured Collection',
+      kind: 'featured-collection',
+      scope: 'page',
+      visible: false,
       locked: false,
       parentId: null,
       childrenIds: [],
@@ -333,9 +415,24 @@ export function createInitialStoreDocument(): StoreDocument {
 
   return {
     storeName: 'KINETIC STUDIO',
+    themeTokens: {
+      primaryAction: '#18181B',
+      primaryActionText: '#FFFFFF',
+      surface: '#FFFFFF',
+      border: '#E4E4E7',
+      radiusScale: 10,
+      fontHeading: 'Outfit',
+      fontBody: 'Plus Jakarta Sans',
+    },
     nodes,
-    globalOrder: ['global-header', 'global-cart-drawer', 'global-footer'],
-    pageOrder: ['page-hero', 'page-catalog'],
+    globalOrder: ['global-promo-ticker', 'global-header', 'global-cart-drawer', 'global-footer'],
+    pageOrder: ['page-hero', 'page-trust-badges', 'page-featured-collection', 'page-catalog'],
+    promoTicker: {
+      text: 'FREE EXPRESS SHIPPING OVER $150 · CODE KINETIC15 FOR 15% OFF STUDIO FLEECE',
+      bgColor: '#18181B',
+      textColor: '#FAFAFA',
+      speedSeconds: 22,
+    },
     header: {
       brandName: 'KINETIC',
       sticky: true,
@@ -351,7 +448,24 @@ export function createInitialStoreDocument(): StoreDocument {
       ctaBg: '#18181B',
       accentCardBg: '#F4F4F5',
       alignment: 'left',
-      paddingY: 36,
+      paddingY: 32,
+      headlineSize: 26,
+      breakpoints: {
+        tablet: { paddingY: 26, headlineSize: 22 },
+        mobile: { paddingY: 20, headlineSize: 20 },
+      },
+    },
+    trustBadges: {
+      items: [
+        { id: 'tb-1', title: 'Express Dispatch', subtitle: 'Ships within 24 hours worldwide' },
+        { id: 'tb-2', title: '30-Day Fit Guarantee', subtitle: 'Free size exchanges & returns' },
+        { id: 'tb-3', title: 'Verified Craftsmanship', subtitle: '480gsm organic ring-spun cotton' },
+      ],
+    },
+    featuredCollection: {
+      title: 'Top Converting Drops',
+      subtitle: 'Curated bestsellers pinned from live catalog telemetry.',
+      pinnedSkuIds: ['sku-03', 'sku-02', 'sku-07'],
     },
     filters: {
       showSearchInput: true,
@@ -365,6 +479,10 @@ export function createInitialStoreDocument(): StoreDocument {
       gapLinked: true,
       paddingX: 24,
       paddingY: 24,
+      breakpoints: {
+        tablet: { columns: 2, paddingX: 20, rowGap: 16, colGap: 16 },
+        mobile: { columns: 1, paddingX: 16, rowGap: 14, colGap: 14 },
+      },
     },
     cards,
     cartDrawer: {
@@ -372,6 +490,8 @@ export function createInitialStoreDocument(): StoreDocument {
       freeShippingThreshold: 150,
       accentColor: '#18181B',
       checkoutLabel: 'Proceed to Checkout',
+      showCrossSell: true,
+      enablePromoCode: true,
     },
     footer: {
       copyright: '© 2026 Kinetic Studio. All rights reserved.',
@@ -379,4 +499,35 @@ export function createInitialStoreDocument(): StoreDocument {
       columns: 3,
     },
   };
+}
+
+export function createDefaultCampaignSnapshots(): CampaignSnapshot[] {
+  const base = createInitialStoreDocument();
+  const blackFriday = structuredClone(base);
+  blackFriday.nodes['global-promo-ticker'].visible = true;
+  blackFriday.promoTicker.text = 'BLACK FRIDAY STUDIO ARCHIVE · UP TO 25% OFF + CODE KINETIC15';
+  blackFriday.promoTicker.bgColor = '#DC2626';
+  blackFriday.themeTokens.primaryAction = '#DC2626';
+  blackFriday.hero.headline = 'Archive Sale: Up to 25% Off Core Drops';
+  blackFriday.hero.ctaBg = '#DC2626';
+  Object.values(blackFriday.cards).forEach((card) => {
+    card.preset = 'quick-order';
+    card.buttonLabel = 'Quick Add';
+  });
+
+  const editorialDrop = structuredClone(base);
+  editorialDrop.nodes['page-featured-collection'].visible = true;
+  editorialDrop.nodes['page-trust-badges'].visible = true;
+  editorialDrop.hero.headline = 'Capsule 04: Monolith Footwear & Fleece';
+  editorialDrop.themeTokens.primaryAction = '#2563EB';
+  Object.values(editorialDrop.cards).forEach((card) => {
+    card.preset = 'editorial';
+    card.buttonLabel = 'Shop Piece';
+  });
+
+  return [
+    { id: 'snap-default', name: 'Core Storefront', updatedAt: '2026-11-28', doc: base },
+    { id: 'snap-bf', name: 'Black Friday Promo', updatedAt: '2026-11-28', doc: blackFriday },
+    { id: 'snap-drop', name: 'Capsule 04 Editorial', updatedAt: '2026-11-28', doc: editorialDrop },
+  ];
 }

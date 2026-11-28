@@ -1,27 +1,34 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
+  Bookmark,
   CloudCheck,
   CloudUpload,
+  Columns2,
+  Download,
   Eye,
   Flame,
+  Keyboard,
   Laptop,
   Layers,
   Play,
+  Plus,
+  Redo2,
   Rocket,
+  RotateCcw,
+  Ruler,
   Smartphone,
+  Sparkles,
   Tablet,
   Undo2,
-  Redo2,
-  RotateCcw,
-  Download,
-  Ruler,
-  Keyboard,
+  Upload,
 } from 'lucide-react';
-import { Breakpoint, CanvasMode, EditorComplexity } from '../engine/types';
+import { Breakpoint, CampaignSnapshot, CanvasMode, EditorComplexity } from '../engine/types';
 
 interface TopBarProps {
   breakpoint: Breakpoint;
   onBreakpointChange: (bp: Breakpoint) => void;
+  splitView: boolean;
+  onToggleSplitView: () => void;
   canvasMode: CanvasMode;
   onCanvasModeChange: (mode: CanvasMode) => void;
   complexity: EditorComplexity;
@@ -37,11 +44,19 @@ interface TopBarProps {
   onExportJson: () => void;
   onOpenPublish: () => void;
   onShowShortcuts: () => void;
+  onOpenAiAudit: () => void;
+  onOpenCsvImport: () => void;
+  snapshots: CampaignSnapshot[];
+  activeSnapshotId: string;
+  onLoadSnapshot: (id: string) => void;
+  onSaveNewSnapshot: (name: string) => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
   breakpoint,
   onBreakpointChange,
+  splitView,
+  onToggleSplitView,
   canvasMode,
   onCanvasModeChange,
   complexity,
@@ -57,8 +72,15 @@ export const TopBar: React.FC<TopBarProps> = ({
   onExportJson,
   onOpenPublish,
   onShowShortcuts,
+  onOpenAiAudit,
+  onOpenCsvImport,
+  snapshots,
+  activeSnapshotId,
+  onLoadSnapshot,
+  onSaveNewSnapshot,
 }) => {
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [snapshotDraft, setSnapshotDraft] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -71,10 +93,20 @@ export const TopBar: React.FC<TopBarProps> = ({
     return () => window.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const menuItems: Record<string, { label: string; shortcut?: string; icon?: React.ReactNode; action: () => void; disabled?: boolean }[]> = {
+  const menuItems: Record<
+    string,
+    {
+      label: string;
+      shortcut?: string;
+      icon?: React.ReactNode;
+      action: () => void;
+      disabled?: boolean;
+    }[]
+  > = {
     File: [
+      { label: 'Import Catalog CSV', icon: <Upload className="w-3.5 h-3.5" />, action: onOpenCsvImport },
       { label: 'Export Store JSON', icon: <Download className="w-3.5 h-3.5" />, action: onExportJson },
-      { label: 'Publish Storefront', icon: <Rocket className="w-3.5 h-3.5" />, action: onOpenPublish },
+      { label: 'Publish & Export Code', icon: <Rocket className="w-3.5 h-3.5" />, action: onOpenPublish },
       { label: 'Reset Demo Workspace', icon: <RotateCcw className="w-3.5 h-3.5" />, action: onResetWorkspace },
     ],
     Edit: [
@@ -86,6 +118,11 @@ export const TopBar: React.FC<TopBarProps> = ({
         label: showGuides ? 'Hide Spacing Guides' : 'Show Spacing Guides',
         icon: <Ruler className="w-3.5 h-3.5" />,
         action: onToggleGuides,
+      },
+      {
+        label: splitView ? 'Exit Split View' : 'Split Desktop + Mobile',
+        icon: <Columns2 className="w-3.5 h-3.5" />,
+        action: onToggleSplitView,
       },
       {
         label: canvasMode === 'heatmap' ? 'Exit Heatmap Layer' : 'Conversion Heatmap',
@@ -100,6 +137,11 @@ export const TopBar: React.FC<TopBarProps> = ({
     ],
     Tools: [
       {
+        label: 'AI Merchandising Audit',
+        icon: <Sparkles className="w-3.5 h-3.5 text-violet-400" />,
+        action: onOpenAiAudit,
+      },
+      {
         label: complexity === 'pro' ? 'Switch to Lite Mode' : 'Switch to Pro Mode',
         icon: <Layers className="w-3.5 h-3.5" />,
         action: () => onComplexityChange(complexity === 'pro' ? 'lite' : 'pro'),
@@ -110,10 +152,12 @@ export const TopBar: React.FC<TopBarProps> = ({
     ],
   };
 
+  const activeSnap = snapshots.find((s) => s.id === activeSnapshotId) ?? snapshots[0];
+
   return (
-    <header className="h-12 bg-[#14171D] border-b border-white/[0.08] px-3 flex items-center justify-between gap-4 select-none shrink-0 z-30">
-      {/* Zone 1: Brand + Clean Menu Bar */}
-      <div className="flex items-center gap-4 min-w-0">
+    <header className="h-12 bg-[#14171D] border-b border-white/[0.08] px-3 flex items-center justify-between gap-2 select-none shrink-0 z-30">
+      {/* Zone 1: Brand + Clean Menu Bar + Campaign Snapshot Switcher */}
+      <div ref={menuRef} className="flex items-center gap-3 min-w-0">
         <div className="flex items-center gap-2 shrink-0">
           <div className="w-7 h-7 rounded-md bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-inner border border-white/15">
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -126,7 +170,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           </span>
         </div>
 
-        <nav ref={menuRef} aria-label="Editor menus" className="hidden lg:flex items-center gap-0.5 relative">
+        <nav aria-label="Editor menus" className="hidden xl:flex items-center gap-0.5 relative">
           {Object.keys(menuItems).map((menuName) => (
             <div key={menuName} className="relative">
               <button
@@ -141,7 +185,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 {menuName}
               </button>
               {openMenu === menuName && (
-                <div className="absolute left-0 top-full mt-1 w-52 bg-[#1A1E26] border border-white/12 rounded-lg shadow-xl py-1 z-50">
+                <div className="absolute left-0 top-full mt-1 w-56 bg-[#1A1E26] border border-white/12 rounded-lg shadow-xl py-1 z-50">
                   {menuItems[menuName].map((item) => (
                     <button
                       key={item.label}
@@ -167,10 +211,76 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
           ))}
         </nav>
+
+        {/* Campaign Snapshots Menu */}
+        <div className="relative hidden lg:block">
+          <button
+            type="button"
+            onClick={() => setOpenMenu(openMenu === 'snapshots' ? null : 'snapshots')}
+            aria-label="Campaign snapshots"
+            className="px-2 py-1 rounded bg-[#0D0F13] border border-white/[0.08] hover:border-white/20 text-[11px] text-zinc-300 flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Bookmark className="w-3 h-3 text-blue-400" />
+            <span className="max-w-[110px] truncate">{activeSnap?.name ?? 'Core Storefront'}</span>
+          </button>
+
+          {openMenu === 'snapshots' && (
+            <div className="absolute left-0 top-full mt-1 w-64 bg-[#1A1E26] border border-white/12 rounded-lg shadow-xl p-2 z-50 space-y-2">
+              <div className="text-[11px] font-semibold text-zinc-300 px-1">
+                Campaign Snapshots
+              </div>
+              <div className="space-y-1 max-h-44 overflow-y-auto">
+                {snapshots.map((snap) => (
+                  <button
+                    key={snap.id}
+                    type="button"
+                    onClick={() => {
+                      onLoadSnapshot(snap.id);
+                      setOpenMenu(null);
+                    }}
+                    className={`w-full px-2 py-1.5 rounded text-left text-xs flex items-center justify-between ${
+                      snap.id === activeSnapshotId
+                        ? 'bg-blue-600/25 text-white border border-blue-500/40'
+                        : 'text-zinc-300 hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    <span className="truncate">{snap.name}</span>
+                    <span className="text-[10px] font-mono text-zinc-500">{snap.updatedAt}</span>
+                  </button>
+                ))}
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!snapshotDraft.trim()) return;
+                  onSaveNewSnapshot(snapshotDraft.trim());
+                  setSnapshotDraft('');
+                  setOpenMenu(null);
+                }}
+                className="pt-2 border-t border-white/[0.08] flex gap-1"
+              >
+                <input
+                  type="text"
+                  value={snapshotDraft}
+                  onChange={(e) => setSnapshotDraft(e.target.value)}
+                  placeholder="New snapshot name..."
+                  className="flex-1 bg-[#0D0F13] border border-white/10 rounded px-2 py-1 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500"
+                />
+                <button
+                  type="submit"
+                  aria-label="Save snapshot"
+                  className="px-2 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium flex items-center"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Zone 2: Breakpoints + Canvas Mode (Design / Heatmap) */}
-      <div className="flex items-center gap-3 shrink-0">
+      {/* Zone 2: Breakpoints + Split View + Canvas Mode + AI Audit */}
+      <div className="flex items-center gap-2 shrink-0">
         <div
           role="group"
           aria-label="Responsive breakpoint"
@@ -187,10 +297,13 @@ export const TopBar: React.FC<TopBarProps> = ({
               key={id}
               type="button"
               aria-label={label}
-              aria-pressed={breakpoint === id}
-              onClick={() => onBreakpointChange(id)}
+              aria-pressed={!splitView && breakpoint === id}
+              onClick={() => {
+                if (splitView) onToggleSplitView();
+                onBreakpointChange(id);
+              }}
               className={`px-2 py-1 rounded transition-colors ${
-                breakpoint === id
+                !splitView && breakpoint === id
                   ? 'bg-zinc-800 text-white shadow-sm'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
@@ -198,6 +311,22 @@ export const TopBar: React.FC<TopBarProps> = ({
               <Icon className="w-3.5 h-3.5" />
             </button>
           ))}
+          <span className="w-px h-3.5 bg-white/10 mx-0.5" />
+          <button
+            type="button"
+            aria-label="Split responsive view"
+            aria-pressed={splitView}
+            title="Compare Desktop + Mobile side-by-side"
+            onClick={onToggleSplitView}
+            className={`px-2 py-1 rounded transition-colors flex items-center gap-1 text-[11px] font-medium ${
+              splitView
+                ? 'bg-blue-600/25 text-blue-300 border border-blue-500/35'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <Columns2 className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Split</span>
+          </button>
         </div>
 
         <div
@@ -208,7 +337,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={() => onCanvasModeChange('design')}
-            className={`px-2.5 py-1 rounded font-medium transition-colors whitespace-nowrap ${
+            className={`px-2 py-1 rounded font-medium transition-colors whitespace-nowrap ${
               canvasMode === 'design'
                 ? 'bg-zinc-800 text-white'
                 : 'text-zinc-400 hover:text-zinc-200'
@@ -219,7 +348,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={() => onCanvasModeChange('heatmap')}
-            className={`px-2.5 py-1 rounded font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            className={`px-2 py-1 rounded font-medium flex items-center gap-1 transition-colors whitespace-nowrap ${
               canvasMode === 'heatmap'
                 ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                 : 'text-zinc-400 hover:text-zinc-200'
@@ -229,13 +358,21 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span>Heatmap</span>
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={onOpenAiAudit}
+          className="px-2.5 py-1.5 rounded-md bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/35 text-violet-200 text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-violet-300" />
+          <span>AI Audit</span>
+        </button>
       </div>
 
       {/* Zone 3: Cloud Sync + Preview + Lite/Pro + Publish + Single Profile */}
-      <div className="flex items-center gap-2.5 shrink-0">
-        {/* Saved cloud sync indicator */}
+      <div className="flex items-center gap-2 shrink-0">
         <div
-          className="hidden xl:flex items-center gap-1.5 text-xs text-zinc-400 px-2 py-1"
+          className="hidden 2xl:flex items-center gap-1.5 text-xs text-zinc-400 px-1.5 py-1"
           aria-live="polite"
         >
           {syncStatus === 'saving' ? (
@@ -251,7 +388,6 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
         </div>
 
-        {/* Preview toggle button */}
         <button
           type="button"
           onClick={() => onCanvasModeChange(canvasMode === 'preview' ? 'design' : 'preview')}
@@ -275,7 +411,6 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
         </button>
 
-        {/* Lite / Pro Switch */}
         <div
           role="group"
           aria-label="Editor complexity mode"
@@ -305,21 +440,19 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         </div>
 
-        {/* Publish CTA */}
         <button
           type="button"
           onClick={onOpenPublish}
-          className="px-3.5 py-1.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0"
+          className="px-3 py-1.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0"
         >
           Publish
         </button>
 
-        {/* Single Compact Profile */}
-        <div className="flex items-center gap-2 pl-2 border-l border-white/[0.08] shrink-0">
+        <div className="flex items-center gap-1.5 pl-2 border-l border-white/[0.08] shrink-0">
           <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-sky-500 to-indigo-500 flex items-center justify-center text-[11px] font-bold text-white border border-white/15">
             AK
           </div>
-          <span className="hidden md:inline text-xs font-medium text-zinc-200 whitespace-nowrap">
+          <span className="hidden lg:inline text-xs font-medium text-zinc-200 whitespace-nowrap">
             AlexK
           </span>
         </div>

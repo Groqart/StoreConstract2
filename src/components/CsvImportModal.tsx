@@ -1,0 +1,126 @@
+import React, { useState } from 'react';
+import { FileSpreadsheet, Upload, X } from 'lucide-react';
+import { ProductSku } from '../engine/types';
+import { parseCatalogCsv } from '../engine/storeEngine';
+
+interface CsvImportModalProps {
+  onImport: (skus: ProductSku[]) => void;
+  onClose: () => void;
+}
+
+const SAMPLE_CSV = `sku,title,category,price,compareAtPrice,stock
+SNK-VEL-101,Velocity Runner Pro,Sneakers,158,185,14
+HDY-MNO-204,Monolith Zip Hoodie,Hoodies,96,120,22
+SNK-STR-309,Strata Low Chalk,Sneakers,138,,8`;
+
+export const CsvImportModal: React.FC<CsvImportModalProps> = ({ onImport, onClose }) => {
+  const [csvText, setCsvText] = useState(SAMPLE_CSV);
+  const parsed = parseCatalogCsv(csvText);
+
+  const handleFile = (files: FileList | null) => {
+    if (!files || !files[0]) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') setCsvText(reader.result);
+    };
+    reader.readAsText(files[0]);
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Import Catalog CSV"
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-lg bg-[#161920] border border-white/12 rounded-xl shadow-2xl overflow-hidden flex flex-col"
+      >
+        <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <FileSpreadsheet className="w-4 h-4 text-blue-400" />
+            <h2 className="text-sm font-semibold text-white">
+              Import Catalog from CSV
+            </h2>
+          </div>
+          <button
+            type="button"
+            aria-label="Close CSV import"
+            onClick={onClose}
+            className="p-1 rounded text-zinc-400 hover:text-white"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-3 text-xs">
+          <div className="flex items-center justify-between text-zinc-400">
+            <span>Columns: sku, title, category, price, compareAtPrice, stock</span>
+            <label className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/15 text-zinc-200 cursor-pointer flex items-center gap-1">
+              <Upload className="w-3 h-3" />
+              <span>Upload .csv</span>
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={(e) => handleFile(e.target.files)}
+                className="hidden"
+              />
+            </label>
+          </div>
+
+          <textarea
+            rows={5}
+            value={csvText}
+            onChange={(e) => setCsvText(e.target.value)}
+            aria-label="CSV catalog content"
+            className="w-full bg-[#0D0F13] border border-white/10 rounded-lg p-3 font-mono text-[11px] text-zinc-200 focus:outline-none focus:border-blue-500"
+          />
+
+          <div className="rounded-lg bg-[#0D0F13] border border-white/[0.06] p-2.5">
+            <div className="text-[11px] text-zinc-400 mb-1.5">
+              Preview ({parsed.length} valid SKUs detected)
+            </div>
+            <div className="space-y-1 max-h-28 overflow-y-auto">
+              {parsed.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between text-[11px] py-0.5 border-b border-white/[0.04] last:border-0"
+                >
+                  <span className="text-zinc-200 font-medium truncate">
+                    {item.title} <span className="font-mono text-zinc-500">({item.sku})</span>
+                  </span>
+                  <span className="font-mono tabular-nums text-emerald-400">
+                    ${item.price.toFixed(2)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="px-5 py-3 bg-[#12151B] border-t border-white/[0.08] flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-1.5 rounded border border-white/10 text-zinc-300 text-xs"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={parsed.length === 0}
+            onClick={() => {
+              onImport(parsed);
+              onClose();
+            }}
+            className="px-4 py-1.5 rounded bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-semibold text-xs"
+          >
+            Import {parsed.length} SKUs to Store
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

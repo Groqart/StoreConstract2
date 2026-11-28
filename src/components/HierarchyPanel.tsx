@@ -8,13 +8,16 @@ import {
   Globe,
   LayoutGrid,
   Lock,
+  Megaphone,
   PanelBottom,
   PanelTop,
   Plus,
   Search,
+  ShieldCheck,
   ShoppingBag,
   Sparkles,
   Square,
+  Star,
   Unlock,
 } from 'lucide-react';
 import { StoreDocument, StoreNode } from '../engine/types';
@@ -52,6 +55,8 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
     const colorClass = isGlobal ? 'text-violet-400' : 'text-sky-400';
 
     switch (node.kind) {
+      case 'promo-ticker':
+        return <Megaphone className={`w-3.5 h-3.5 ${colorClass}`} />;
       case 'header':
         return <PanelTop className={`w-3.5 h-3.5 ${colorClass}`} />;
       case 'cart-drawer':
@@ -60,6 +65,10 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
         return <PanelBottom className={`w-3.5 h-3.5 ${colorClass}`} />;
       case 'hero':
         return <Sparkles className={`w-3.5 h-3.5 ${colorClass}`} />;
+      case 'trust-badges':
+        return <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />;
+      case 'featured-collection':
+        return <Star className="w-3.5 h-3.5 text-amber-400" />;
       case 'catalog':
         return <LayoutGrid className="w-3.5 h-3.5 text-emerald-400" />;
       case 'filters':
@@ -124,7 +133,6 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
             <span className="truncate font-medium">{node.name}</span>
           </button>
 
-          {/* Hover quick actions: Eye (visibility) & Lock */}
           <div
             className={`flex items-center gap-0.5 shrink-0 transition-opacity ${
               !node.visible || node.locked
@@ -195,7 +203,6 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
         </button>
       </div>
 
-      {/* Filter input */}
       <div className="p-2 border-b border-white/[0.06]">
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -210,9 +217,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
         </div>
       </div>
 
-      {/* Layer Tree */}
       <div className="flex-1 overflow-y-auto p-2 space-y-3">
-        {/* Global Components */}
         <div>
           <div className="px-2 pb-1 flex items-center gap-1.5 text-[11px] font-medium text-violet-300/90">
             <Globe className="w-3 h-3" />
@@ -226,7 +231,6 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
           </div>
         </div>
 
-        {/* Page Sections */}
         <div className="pt-2 border-t border-white/[0.06]">
           <div className="px-2 pb-1 flex items-center justify-between text-[11px] font-medium text-zinc-400">
             <span>Home Page Sections</span>
