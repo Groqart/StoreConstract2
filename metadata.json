@@ -1,0 +1,6 @@
+{
+  "name": "Store Engine 2.0",
+  "description": "IDE-grade visual e-commerce storefront builder with live data bindings, Smart Card presets, responsive breakpoints, and conversion heatmap analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

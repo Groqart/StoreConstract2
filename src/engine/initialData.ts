@@ -1,0 +1,382 @@
+import { ColorSwatch, ProductSku, StoreDocument } from './types';
+
+export const PRODUCT_CATALOG: ProductSku[] = [
+  {
+    id: 'sku-01',
+    sku: 'SNK-AR90-GRY',
+    title: 'Aero Runner 90',
+    category: 'Sneakers',
+    price: 128.0,
+    compareAtPrice: 155.0,
+    badge: '17% Off',
+    sizes: ['40', '41', '42', '43', '44'],
+    artworkId: 'sneaker-air-grey',
+    stock: 24,
+    analytics: {
+      views: 2140,
+      addToCartRate: 11.4,
+      revenue: 3456,
+    },
+  },
+  {
+    id: 'sku-02',
+    sku: 'HDY-SAG-420',
+    title: 'Heavyweight Fleece Hoodie',
+    category: 'Hoodies',
+    price: 84.0,
+    compareAtPrice: 98.0,
+    badge: 'Best Seller',
+    sizes: ['S', 'M', 'L', 'XL'],
+    artworkId: 'hoodie-sage',
+    stock: 41,
+    analytics: {
+      views: 2980,
+      addToCartRate: 15.2,
+      revenue: 4704,
+    },
+  },
+  {
+    id: 'sku-03',
+    sku: 'SNK-DNK-BLU',
+    title: 'Court High Cobalt',
+    category: 'Sneakers',
+    price: 142.0,
+    compareAtPrice: 170.0,
+    badge: 'Limited Drop',
+    sizes: ['40', '41', '42', '43', '44'],
+    artworkId: 'sneaker-dunk-blue',
+    stock: 11,
+    analytics: {
+      views: 3820,
+      addToCartRate: 19.6,
+      revenue: 7952,
+    },
+  },
+  {
+    id: 'sku-04',
+    sku: 'HDY-OBS-500',
+    title: 'Boxy Obsidian Hoodie',
+    category: 'Hoodies',
+    price: 78.0,
+    sizes: ['S', 'M', 'L', 'XL'],
+    artworkId: 'hoodie-obsidian',
+    stock: 56,
+    analytics: {
+      views: 1790,
+      addToCartRate: 9.1,
+      revenue: 1950,
+    },
+  },
+  {
+    id: 'sku-05',
+    sku: 'HDY-SLT-460',
+    title: 'Slate Tech Pullover',
+    category: 'Hoodies',
+    price: 92.0,
+    compareAtPrice: 115.0,
+    badge: '20% Off',
+    sizes: ['S', 'M', 'L', 'XL'],
+    artworkId: 'hoodie-slate',
+    stock: 18,
+    analytics: {
+      views: 2310,
+      addToCartRate: 13.5,
+      revenue: 3128,
+    },
+  },
+  {
+    id: 'sku-06',
+    sku: 'HDY-HTH-400',
+    title: 'Ash Heather Studio Hoodie',
+    category: 'Hoodies',
+    price: 74.0,
+    compareAtPrice: 89.0,
+    sizes: ['S', 'M', 'L', 'XL'],
+    artworkId: 'hoodie-heather',
+    stock: 33,
+    analytics: {
+      views: 1420,
+      addToCartRate: 6.4,
+      revenue: 1110,
+    },
+  },
+  {
+    id: 'sku-07',
+    sku: 'SNK-CRB-BLK',
+    title: 'Carbon Low Trainer',
+    category: 'Sneakers',
+    price: 134.0,
+    sizes: ['40', '41', '42', '43', '44'],
+    artworkId: 'sneaker-carbon',
+    stock: 19,
+    analytics: {
+      views: 2560,
+      addToCartRate: 14.1,
+      revenue: 4288,
+    },
+  },
+  {
+    id: 'sku-08',
+    sku: 'HDY-SND-440',
+    title: 'Sandstone Loopback Hoodie',
+    category: 'Hoodies',
+    price: 86.0,
+    compareAtPrice: 105.0,
+    badge: 'New Season',
+    sizes: ['S', 'M', 'L', 'XL'],
+    artworkId: 'hoodie-sand',
+    stock: 27,
+    analytics: {
+      views: 1890,
+      addToCartRate: 8.7,
+      revenue: 1806,
+    },
+  },
+];
+
+export const COLOR_SWATCHES: ColorSwatch[] = [
+  { id: 'sw-obsidian', name: 'Obsidian', hex: '#18181B', role: 'Primary Action' },
+  { id: 'sw-cobalt', name: 'Cobalt Blue', hex: '#2563EB', role: 'Interactive Accent' },
+  { id: 'sw-slate', name: 'Slate Steel', hex: '#475569', role: 'Muted UI' },
+  { id: 'sw-sage', name: 'Washed Sage', hex: '#647973', role: 'Apparel Tone' },
+  { id: 'sw-crimson', name: 'Signal Crimson', hex: '#DC2626', role: 'Sale Accent' },
+  { id: 'sw-emerald', name: 'Studio Emerald', hex: '#059669', role: 'Conversion' },
+  { id: 'sw-sand', name: 'Warm Sand', hex: '#C6B9A6', role: 'Neutral Surface' },
+  { id: 'sw-chalk', name: 'Chalk White', hex: '#F4F4F5', role: 'Card Backdrop' },
+];
+
+export const UI_BLOCK_TEMPLATES = [
+  {
+    id: 'blk-card',
+    name: 'Product Card',
+    subtitle: 'Bound SKU card with ATC',
+    category: 'Catalog',
+  },
+  {
+    id: 'blk-quick-order',
+    name: 'Quick-Order Card',
+    subtitle: 'Inline size selector preset',
+    category: 'Catalog',
+  },
+  {
+    id: 'blk-sale-badge',
+    name: 'Discount Badge',
+    subtitle: 'Enable {product.badge}',
+    category: 'Merchandising',
+  },
+  {
+    id: 'blk-filters',
+    name: 'Filter Bar',
+    subtitle: 'Category & sort controls',
+    category: 'Navigation',
+  },
+];
+
+function makeDefaultCard(
+  id: string,
+  skuId: string,
+  preset: 'minimal' | 'marketplace' | 'quick-order' = 'marketplace',
+): StoreDocument['cards'][string] {
+  return {
+    id,
+    skuId,
+    preset,
+    imageFit: 'contain',
+    textAlign: 'left',
+    showOriginalPrice: true,
+    showSaleBadge: true,
+    priceTypography: 'bold',
+    buttonLabel: 'Add to Cart',
+    buttonRadius: { value: 6, unit: 'px' },
+    cardRadius: { value: 10, unit: 'px' },
+    cardPadding: 12,
+    bindings: {
+      titleField: 'product.title',
+      priceField: 'product.price',
+      compareField: 'product.compareAtPrice',
+      badgeField: 'product.badge',
+    },
+    states: {
+      normal: {
+        buttonBg: '#18181B',
+        buttonText: '#FFFFFF',
+        cardBg: '#FFFFFF',
+        imageScale: 1,
+        cardLiftY: 0,
+        shadowLevel: 'none',
+        borderColor: '#E4E4E7',
+      },
+      hover: {
+        buttonBg: '#2563EB',
+        buttonText: '#FFFFFF',
+        cardBg: '#FAFAFA',
+        imageScale: 1.05,
+        cardLiftY: -2,
+        shadowLevel: 'md',
+        borderColor: '#D4D4D8',
+      },
+      active: {
+        buttonBg: '#1D4ED8',
+        buttonText: '#FFFFFF',
+        cardBg: '#F4F4F5',
+        imageScale: 0.98,
+        cardLiftY: 0,
+        shadowLevel: 'sm',
+        borderColor: '#2563EB',
+      },
+    },
+  };
+}
+
+export function createInitialStoreDocument(): StoreDocument {
+  const cardIds = [
+    'card-1',
+    'card-2',
+    'card-3',
+    'card-4',
+    'card-5',
+    'card-6',
+    'card-7',
+    'card-8',
+  ];
+  const cards: StoreDocument['cards'] = {};
+  cardIds.forEach((cid, idx) => {
+    cards[cid] = makeDefaultCard(cid, PRODUCT_CATALOG[idx].id, 'marketplace');
+  });
+
+  const nodes: StoreDocument['nodes'] = {
+    'global-header': {
+      id: 'global-header',
+      name: 'Header',
+      kind: 'header',
+      scope: 'global',
+      visible: true,
+      locked: false,
+      parentId: null,
+      childrenIds: [],
+    },
+    'global-cart-drawer': {
+      id: 'global-cart-drawer',
+      name: 'Cart Drawer',
+      kind: 'cart-drawer',
+      scope: 'global',
+      visible: true,
+      locked: false,
+      parentId: null,
+      childrenIds: [],
+    },
+    'global-footer': {
+      id: 'global-footer',
+      name: 'Footer',
+      kind: 'footer',
+      scope: 'global',
+      visible: true,
+      locked: false,
+      parentId: null,
+      childrenIds: [],
+    },
+    'page-hero': {
+      id: 'page-hero',
+      name: 'Hero Banner',
+      kind: 'hero',
+      scope: 'page',
+      visible: true,
+      locked: false,
+      parentId: null,
+      childrenIds: [],
+    },
+    'page-catalog': {
+      id: 'page-catalog',
+      name: 'Product Catalog',
+      kind: 'catalog',
+      scope: 'page',
+      visible: true,
+      locked: false,
+      parentId: null,
+      childrenIds: ['page-filters', 'page-grid'],
+    },
+    'page-filters': {
+      id: 'page-filters',
+      name: 'Filters',
+      kind: 'filters',
+      scope: 'page',
+      visible: true,
+      locked: false,
+      parentId: 'page-catalog',
+      childrenIds: [],
+    },
+    'page-grid': {
+      id: 'page-grid',
+      name: 'Item Grid',
+      kind: 'grid',
+      scope: 'page',
+      visible: true,
+      locked: false,
+      parentId: 'page-catalog',
+      childrenIds: cardIds,
+    },
+  };
+
+  cardIds.forEach((cid, idx) => {
+    const sku = PRODUCT_CATALOG[idx];
+    nodes[cid] = {
+      id: cid,
+      name: sku.title,
+      kind: 'card',
+      scope: 'page',
+      visible: true,
+      locked: false,
+      parentId: 'page-grid',
+      childrenIds: [],
+    };
+  });
+
+  return {
+    storeName: 'KINETIC STUDIO',
+    nodes,
+    globalOrder: ['global-header', 'global-cart-drawer', 'global-footer'],
+    pageOrder: ['page-hero', 'page-catalog'],
+    header: {
+      brandName: 'KINETIC',
+      sticky: true,
+      showSearch: true,
+      showWishlist: true,
+      navLinks: ['Home', 'Sneakers', 'Hoodies', 'Collections'],
+    },
+    hero: {
+      headline: 'Engineered Footwear & Heavyweight Fleece',
+      subtitle:
+        'Architectural silhouettes crafted in small seasonal batches with structured 480gsm cotton and sculpted foam soles.',
+      ctaLabel: 'Shop Collection',
+      ctaBg: '#18181B',
+      accentCardBg: '#F4F4F5',
+      alignment: 'left',
+      paddingY: 36,
+    },
+    filters: {
+      showSearchInput: true,
+      showSortSelect: true,
+      styleVariant: 'segmented',
+    },
+    grid: {
+      columns: 4,
+      rowGap: 20,
+      colGap: 20,
+      gapLinked: true,
+      paddingX: 24,
+      paddingY: 24,
+    },
+    cards,
+    cartDrawer: {
+      title: 'Shopping Bag',
+      freeShippingThreshold: 150,
+      accentColor: '#18181B',
+      checkoutLabel: 'Proceed to Checkout',
+    },
+    footer: {
+      copyright: '© 2026 Kinetic Studio. All rights reserved.',
+      showNewsletter: true,
+      columns: 3,
+    },
+  };
+}

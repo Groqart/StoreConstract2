@@ -1,0 +1,245 @@
+import React, { useState } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  Filter,
+  Globe,
+  LayoutGrid,
+  Lock,
+  PanelBottom,
+  PanelTop,
+  Plus,
+  Search,
+  ShoppingBag,
+  Sparkles,
+  Square,
+  Unlock,
+} from 'lucide-react';
+import { StoreDocument, StoreNode } from '../engine/types';
+
+interface HierarchyPanelProps {
+  doc: StoreDocument;
+  selectedId: string;
+  onSelect: (nodeId: string) => void;
+  onToggleVisibility: (nodeId: string) => void;
+  onToggleLock: (nodeId: string) => void;
+  onAddQuickCard: () => void;
+}
+
+export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
+  doc,
+  selectedId,
+  onSelect,
+  onToggleVisibility,
+  onToggleLock,
+  onAddQuickCard,
+}) => {
+  const [query, setQuery] = useState('');
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({
+    'page-catalog': true,
+    'page-grid': true,
+  });
+
+  const toggleExpand = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const getNodeIcon = (node: StoreNode) => {
+    const isGlobal = node.scope === 'global';
+    const colorClass = isGlobal ? 'text-violet-400' : 'text-sky-400';
+
+    switch (node.kind) {
+      case 'header':
+        return <PanelTop className={`w-3.5 h-3.5 ${colorClass}`} />;
+      case 'cart-drawer':
+        return <ShoppingBag className={`w-3.5 h-3.5 ${colorClass}`} />;
+      case 'footer':
+        return <PanelBottom className={`w-3.5 h-3.5 ${colorClass}`} />;
+      case 'hero':
+        return <Sparkles className={`w-3.5 h-3.5 ${colorClass}`} />;
+      case 'catalog':
+        return <LayoutGrid className="w-3.5 h-3.5 text-emerald-400" />;
+      case 'filters':
+        return <Filter className="w-3.5 h-3.5 text-zinc-400" />;
+      case 'grid':
+        return <LayoutGrid className="w-3.5 h-3.5 text-sky-400" />;
+      case 'card':
+        return <Square className="w-3 h-3 text-zinc-400" />;
+    }
+  };
+
+  const matchesQuery = (node: StoreNode): boolean => {
+    if (!query.trim()) return true;
+    const q = query.toLowerCase();
+    if (node.name.toLowerCase().includes(q)) return true;
+    return node.childrenIds.some((cid) => {
+      const child = doc.nodes[cid];
+      return child ? matchesQuery(child) : false;
+    });
+  };
+
+  const renderNodeRow = (node: StoreNode, depth: number) => {
+    if (!matchesQuery(node)) return null;
+    const hasChildren = node.childrenIds.length > 0;
+    const isExpanded = query.trim().length > 0 || !!expanded[node.id];
+    const isSelected = selectedId === node.id;
+
+    return (
+      <div key={node.id}>
+        <div
+          className={`group flex items-center justify-between pr-2 py-1 rounded text-xs cursor-pointer transition-colors ${
+            isSelected
+              ? 'bg-blue-600/20 text-white border border-blue-500/40'
+              : 'text-zinc-300 hover:bg-white/[0.05] border border-transparent'
+          } ${!node.visible ? 'opacity-45' : ''}`}
+          style={{ paddingLeft: `${8 + depth * 14}px` }}
+        >
+          <button
+            type="button"
+            onClick={() => onSelect(node.id)}
+            className="flex items-center gap-1.5 min-w-0 flex-1 text-left focus:outline-none"
+          >
+            {hasChildren ? (
+              <span
+                role="button"
+                tabIndex={-1}
+                aria-label={isExpanded ? `Collapse ${node.name}` : `Expand ${node.name}`}
+                onClick={(e) => toggleExpand(node.id, e)}
+                className="p-0.5 -ml-1 text-zinc-500 hover:text-zinc-200"
+              >
+                {isExpanded ? (
+                  <ChevronDown className="w-3 h-3" />
+                ) : (
+                  <ChevronRight className="w-3 h-3" />
+                )}
+              </span>
+            ) : (
+              <span className="w-3 shrink-0" />
+            )}
+
+            <span className="shrink-0">{getNodeIcon(node)}</span>
+            <span className="truncate font-medium">{node.name}</span>
+          </button>
+
+          {/* Hover quick actions: Eye (visibility) & Lock */}
+          <div
+            className={`flex items-center gap-0.5 shrink-0 transition-opacity ${
+              !node.visible || node.locked
+                ? 'opacity-100'
+                : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
+            }`}
+          >
+            <button
+              type="button"
+              aria-label={node.visible ? `Hide ${node.name}` : `Show ${node.name}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleVisibility(node.id);
+              }}
+              className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-zinc-100"
+            >
+              {node.visible ? (
+                <Eye className="w-3 h-3" />
+              ) : (
+                <EyeOff className="w-3 h-3 text-amber-400" />
+              )}
+            </button>
+            <button
+              type="button"
+              aria-label={node.locked ? `Unlock ${node.name}` : `Lock ${node.name}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleLock(node.id);
+              }}
+              className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-zinc-100"
+            >
+              {node.locked ? (
+                <Lock className="w-3 h-3 text-amber-400" />
+              ) : (
+                <Unlock className="w-3 h-3" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {hasChildren && isExpanded && (
+          <div className="mt-0.5 space-y-0.5">
+            {node.childrenIds.map((cid) => {
+              const child = doc.nodes[cid];
+              return child ? renderNodeRow(child, depth + 1) : null;
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <section
+      aria-label="Structure hierarchy"
+      className="flex flex-col bg-[#161920] border-b border-white/[0.08] min-h-0 flex-1"
+    >
+      <div className="px-3 py-2 border-b border-white/[0.07] flex items-center justify-between">
+        <h2 className="text-xs font-semibold text-zinc-200 tracking-wide">Structure</h2>
+        <button
+          type="button"
+          onClick={onAddQuickCard}
+          title="Add new product card to grid"
+          aria-label="Add product card"
+          className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white transition-colors"
+        >
+          <Plus className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {/* Filter input */}
+      <div className="p-2 border-b border-white/[0.06]">
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Filter layers..."
+            aria-label="Filter layers"
+            className="w-full bg-[#0E1014] border border-white/[0.08] rounded-md pl-8 pr-2.5 py-1 text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500/60"
+          />
+        </div>
+      </div>
+
+      {/* Layer Tree */}
+      <div className="flex-1 overflow-y-auto p-2 space-y-3">
+        {/* Global Components */}
+        <div>
+          <div className="px-2 pb-1 flex items-center gap-1.5 text-[11px] font-medium text-violet-300/90">
+            <Globe className="w-3 h-3" />
+            <span>Global Components</span>
+          </div>
+          <div className="space-y-0.5">
+            {doc.globalOrder.map((gid) => {
+              const node = doc.nodes[gid];
+              return node ? renderNodeRow(node, 0) : null;
+            })}
+          </div>
+        </div>
+
+        {/* Page Sections */}
+        <div className="pt-2 border-t border-white/[0.06]">
+          <div className="px-2 pb-1 flex items-center justify-between text-[11px] font-medium text-zinc-400">
+            <span>Home Page Sections</span>
+            <span className="font-mono text-[10px] text-zinc-500">/</span>
+          </div>
+          <div className="space-y-0.5">
+            {doc.pageOrder.map((pid) => {
+              const node = doc.nodes[pid];
+              return node ? renderNodeRow(node, 0) : null;
+            })}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};
