@@ -2,7 +2,10 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { randomUUID } from 'crypto';
 import { GoogleGenAI, Type } from '@google/genai';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import {
   optionalAuth,
   requireAuth,
@@ -23,7 +26,10 @@ import {
   compilePluginsWithEsbuild,
   generateIsolatedPublishedHtml,
 } from './src/server/pluginBundler.ts';
-import type { ProductSku, StoreDocument, StorePlugin } from './src/engine/types.ts';
+import { routeUnifiedAiCompletion } from './src/server/aiRouter.ts';
+import { WorkspaceBridge, type ServerLogEntry } from './src/server/workspaceBridge.ts';
+import { createStoreMcpServer } from './src/server/mcpServer.ts';
+import type { AiProviderId, ProductSku, StoreDocument, StorePlugin } from './src/engine/types.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -67,6 +73,55 @@ interface AuditCatalogInput {
 }
 
 const publishedMemoryCache = new Map<string, { html: string; bundleJs: string; updatedAt: string }>();
+
+const workspaceBridge = new WorkspaceBridge({
+  onPublishPersist: async ({ slug, doc, catalog, pluginsToBundle, bundleJs, html }) => {
+    publishedMemoryCache.set(slug, {
+      html,
+      bundleJs,
+      updatedAt: new Date().toISOString(),
+    });
+    try {
+      await saveProjectRecord({
+        id: `pub-${slug}`,
+        ownerUid: 'anonymous-preview',
+        name: doc.storeName || doc.header.brandName || slug,
+        slug,
+        doc,
+        catalog,
+        installedPluginIds: pluginsToBundle.map((p) => p.id),
+        publishedBundleJs: bundleJs,
+        publishedHtml: html,
+      });
+    } catch {
+      // non-fatal DB fallback
+    }
+  },
+});
+
+const mcpSessions = new Map<
+  string,
+  { transport: StreamableHTTPServerTransport; projectId: string }
+>();
+const mcpSseSessions = new Map<
+  string,
+  { transport: SSEServerTransport; projectId: string }
+>();
+
+function extractBearerOrQueryToken(req: express.Request): string | undefined {
+  const auth = req.headers.authorization;
+  if (typeof auth === 'string' && auth.startsWith('Bearer ')) {
+    return auth.slice(7).trim();
+  }
+  const headerToken = req.headers['x-mcp-token'];
+  if (typeof headerToken === 'string' && headerToken.trim()) {
+    return headerToken.trim();
+  }
+  if (typeof req.query.token === 'string' && req.query.token.trim()) {
+    return req.query.token.trim();
+  }
+  return undefined;
+}
 
 async function createServer() {
   const app = express();
@@ -351,13 +406,252 @@ async function createServer() {
       // fall back to memory cache if needed
     }
 
-    const mem = publishedMemoryCache.get(slug);
+    const mem = publishedMemoryCache.get(slug) || workspaceBridge.getPublishedHtml(slug);
     if (mem) {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       return res.send(mem.html);
     }
 
     return res.status(404).send(`<!doctype html><html><body style="font-family:system-ui;padding:48px;text-align:center;"><h1>Store "${slug}" not published yet</h1><p>Click <strong>Publish</strong> inside Store Engine 2.0 to compile and deploy this storefront.</p></body></html>`);
+  });
+
+  // Milestone 1: Unified BYOK AI Router (Gemini, OpenAI, Anthropic, OpenRouter)
+  app.post('/api/ai/complete', async (req, res) => {
+    try {
+      const { provider, model, apiKey, baseUrl, allowServerFallback, request } = req.body as {
+        provider?: AiProviderId;
+        model?: string;
+        apiKey?: string;
+        baseUrl?: string;
+        allowServerFallback?: boolean;
+        request?: any;
+      };
+      if (!provider || !request || !Array.isArray(request.messages)) {
+        return res.status(400).json({ error: 'provider and request.messages are required.' });
+      }
+      const result = await routeUnifiedAiCompletion({
+        provider,
+        model: model || 'gemini-4-hydrogen',
+        apiKey,
+        baseUrl,
+        allowServerFallback,
+        request,
+      });
+      return res.json(result);
+    } catch (err) {
+      return res.status(502).json({
+        error: err instanceof Error ? err.message : 'AI provider completion failed.',
+      });
+    }
+  });
+
+  // Milestone 3 & 4: Workspace Sync + MCP Config + SSE Stream
+  app.get('/api/mcp/config', (req, res) => {
+    const projectId = typeof req.query.projectId === 'string' && req.query.projectId.trim()
+      ? req.query.projectId.trim()
+      : 'default-studio';
+    const ws = workspaceBridge.getOrCreateWorkspace(projectId);
+    return res.json({
+      projectId: ws.projectId,
+      mcpToken: ws.mcpToken,
+      endpointPath: `/api/mcp?projectId=${encodeURIComponent(ws.projectId)}`,
+      sseEndpointPath: `/api/mcp/sse?projectId=${encodeURIComponent(ws.projectId)}`,
+    });
+  });
+
+  app.post('/api/mcp/regenerate-token', (req, res) => {
+    const projectId =
+      typeof req.body?.projectId === 'string' && req.body.projectId.trim()
+        ? req.body.projectId.trim()
+        : 'default-studio';
+    const nextToken = workspaceBridge.regenerateMcpToken(projectId);
+    return res.json({ projectId, mcpToken: nextToken });
+  });
+
+  app.post('/api/workspace/sync', (req, res) => {
+    try {
+      const { projectId, doc, catalog, userPlugins, runtimeLogs } = req.body as {
+        projectId?: string;
+        doc?: StoreDocument;
+        catalog?: ProductSku[];
+        userPlugins?: StorePlugin[];
+        runtimeLogs?: ServerLogEntry[];
+      };
+      if (!doc || !Array.isArray(catalog)) {
+        return res.status(400).json({ error: 'doc and catalog are required.' });
+      }
+      const ws = workspaceBridge.syncFromBrowser({
+        projectId: projectId?.trim() || 'default-studio',
+        doc,
+        catalog,
+        userPlugins,
+        runtimeLogs,
+      });
+      return res.json({
+        ok: true,
+        projectId: ws.projectId,
+        mcpToken: ws.mcpToken,
+        updatedAt: ws.updatedAt,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Workspace sync failed.',
+      });
+    }
+  });
+
+  app.get('/api/workspace/stream', (req, res) => {
+    const projectId =
+      typeof req.query.projectId === 'string' && req.query.projectId.trim()
+        ? req.query.projectId.trim()
+        : 'default-studio';
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const sendEvent = (event: unknown) => {
+      res.write(`data: ${JSON.stringify(event)}\n\n`);
+    };
+
+    sendEvent({
+      type: 'connected',
+      projectId,
+      timestamp: new Date().toISOString(),
+    });
+
+    const unsubscribe = workspaceBridge.subscribe(projectId, (event) => {
+      sendEvent(event);
+    });
+
+    const heartbeat = setInterval(() => {
+      res.write(': keepalive\n\n');
+    }, 20000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      unsubscribe();
+    });
+  });
+
+  // Milestone 3: Official MCP Server Endpoint (Streamable HTTP: POST / GET / DELETE /api/mcp)
+  app.all('/api/mcp', async (req, res) => {
+    const projectId =
+      typeof req.query.projectId === 'string' && req.query.projectId.trim()
+        ? req.query.projectId.trim()
+        : 'default-studio';
+    const token = extractBearerOrQueryToken(req);
+
+    if (!workspaceBridge.verifyMcpToken(projectId, token)) {
+      return res.status(401).json({
+        jsonrpc: '2.0',
+        error: {
+          code: -32001,
+          message: 'Unauthorized: valid project MCP token required in Authorization: Bearer <token>.',
+        },
+        id: null,
+      });
+    }
+
+    const sessionIdHeader = req.headers['mcp-session-id'];
+    const sessionId = typeof sessionIdHeader === 'string' ? sessionIdHeader : undefined;
+
+    try {
+      if (sessionId && mcpSessions.has(sessionId)) {
+        const entry = mcpSessions.get(sessionId)!;
+        await entry.transport.handleRequest(req, res, req.body);
+        return;
+      }
+
+      const isInitRequest =
+        req.method === 'POST' &&
+        (req.body?.method === 'initialize' ||
+          (Array.isArray(req.body) && req.body.some((m: any) => m?.method === 'initialize')));
+
+      if (isInitRequest && req.headers['x-mcp-stateless'] !== '1') {
+        // Stateful session transport for Cursor / Claude Desktop / MCP Inspector
+        const transport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: () => randomUUID(),
+          onsessioninitialized: (sid) => {
+            mcpSessions.set(sid, { transport, projectId });
+          },
+        });
+        transport.onclose = () => {
+          if (transport.sessionId) {
+            mcpSessions.delete(transport.sessionId);
+          }
+        };
+        const mcpServer = createStoreMcpServer(workspaceBridge, projectId);
+        await mcpServer.connect(transport);
+        await transport.handleRequest(req, res, req.body);
+        return;
+      }
+
+      // Stateless Streamable HTTP handling (supports direct POST JSON-RPC calls)
+      if (req.method === 'POST') {
+        const statelessTransport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
+        });
+        const mcpServer = createStoreMcpServer(workspaceBridge, projectId);
+        await mcpServer.connect(statelessTransport);
+        await statelessTransport.handleRequest(req, res, req.body);
+        return;
+      }
+
+      return res.status(400).json({
+        jsonrpc: '2.0',
+        error: { code: -32000, message: 'Bad Request: Missing valid MCP session ID or POST payload.' },
+        id: null,
+      });
+    } catch (err) {
+      if (!res.headersSent) {
+        return res.status(500).json({
+          jsonrpc: '2.0',
+          error: {
+            code: -32603,
+            message: err instanceof Error ? err.message : 'Internal MCP server error',
+          },
+          id: null,
+        });
+      }
+    }
+  });
+
+  // Legacy MCP SSE transport compatibility (/api/mcp/sse + /api/mcp/messages)
+  app.get('/api/mcp/sse', async (req, res) => {
+    const projectId =
+      typeof req.query.projectId === 'string' && req.query.projectId.trim()
+        ? req.query.projectId.trim()
+        : 'default-studio';
+    const token = extractBearerOrQueryToken(req);
+    if (!workspaceBridge.verifyMcpToken(projectId, token)) {
+      return res.status(401).json({ error: 'Unauthorized: valid project MCP token required.' });
+    }
+
+    const transport = new SSEServerTransport(
+      `/api/mcp/messages?projectId=${encodeURIComponent(projectId)}&token=${encodeURIComponent(token!)}`,
+      res,
+    );
+    mcpSseSessions.set(transport.sessionId, { transport, projectId });
+    res.on('close', () => {
+      mcpSseSessions.delete(transport.sessionId);
+    });
+    const mcpServer = createStoreMcpServer(workspaceBridge, projectId);
+    await mcpServer.connect(transport);
+  });
+
+  app.post('/api/mcp/messages', async (req, res) => {
+    const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : '';
+    const entry = mcpSseSessions.get(sessionId);
+    if (!entry) {
+      return res.status(404).json({ error: 'MCP SSE session not found.' });
+    }
+    const token = extractBearerOrQueryToken(req);
+    if (!workspaceBridge.verifyMcpToken(entry.projectId, token)) {
+      return res.status(401).json({ error: 'Unauthorized MCP token.' });
+    }
+    await entry.transport.handlePostMessage(req, res, req.body);
   });
 
   app.post('/api/ai/merchandising-audit', async (req, res) => {

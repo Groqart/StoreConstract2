@@ -13,7 +13,32 @@ export type SplitViewMode = 'responsive' | 'ab';
 export type TokenHighlightType = 'color' | 'radius' | null;
 export type WebhookTarget = 'telegram' | 'moysklad' | 'retailcrm' | 'stripe';
 export type WorkspaceLayoutPreset = 'default' | 'plugin-dev' | 'clean-canvas';
-export type BottomDockTab = 'ide' | 'output-log' | 'data-table' | 'event-logic';
+export type BottomDockTab = 'ide' | 'ai-architect' | 'output-log' | 'data-table' | 'event-logic';
+
+export type AiProviderId = 'gemini' | 'openai' | 'anthropic' | 'openrouter';
+
+export interface AiProviderConfig {
+  provider: AiProviderId;
+  model: string;
+  apiKey: string;
+  baseUrl?: string;
+}
+
+export interface RsiMemoryRule {
+  id: string;
+  kind: 'pattern' | 'anti-pattern';
+  content: string;
+  sourcePluginName?: string;
+  createdAt: string;
+  hits: number;
+}
+
+export interface RsiMemory {
+  rules: RsiMemoryRule[];
+  successCount: number;
+  healedCount: number;
+  lastUpdatedAt?: string;
+}
 
 export type AutomationTrigger =
   | 'onCartTotalChanged'
@@ -451,4 +476,6 @@ export interface WorkspaceState {
   bottomDockOpen?: boolean;
   bottomDockTab?: BottomDockTab;
   bottomDockHeight?: number;
+  rsiMemory?: RsiMemory;
+  projectId?: string;
 }

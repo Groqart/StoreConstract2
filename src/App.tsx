@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AiAuditRecommendation,
   AiMerchandisingAuditResult,
+  AiProviderConfig,
   BottomDockTab,
   Breakpoint,
   CampaignSnapshot,
@@ -14,6 +15,7 @@ import {
   Locale,
   PageTemplateId,
   ProductSku,
+  RsiMemory,
   SmartCardPreset,
   SplitViewMode,
   StoreAutomationRule,
@@ -65,6 +67,11 @@ import {
   undoHistory,
 } from './engine/storeEngine';
 import { eventLogger } from './engine/eventLogger';
+import { loadByokConfig } from './engine/aiProviderClient';
+import {
+  createDefaultRsiMemory,
+  RsiAutoOptimizeProposal,
+} from './engine/rsiPluginLoop';
 import { useAuth } from './contexts/AuthContext';
 import { TopBar } from './components/TopBar';
 import { HierarchyPanel } from './components/HierarchyPanel';
@@ -76,6 +83,8 @@ import { AiAuditModal } from './components/AiAuditModal';
 import { CsvImportModal } from './components/CsvImportModal';
 import { BottomDockPanel } from './components/BottomDockPanel';
 import { ContentDrawerModal } from './components/ContentDrawerModal';
+import { AiProviderSettingsModal } from './components/AiProviderSettingsModal';
+import { McpConnectModal } from './components/McpConnectModal';
 import { X } from 'lucide-react';
 import { tr } from './i18n/translations';
 
@@ -123,6 +132,7 @@ function loadInitialWorkspace(): WorkspaceState {
           bottomDockOpen: Boolean(parsed.bottomDockOpen),
           bottomDockTab:
             parsed.bottomDockTab === 'ide' ||
+            parsed.bottomDockTab === 'ai-architect' ||
             parsed.bottomDockTab === 'output-log' ||
             parsed.bottomDockTab === 'data-table' ||
             parsed.bottomDockTab === 'event-logic'
@@ -134,6 +144,14 @@ function loadInitialWorkspace(): WorkspaceState {
             parsed.bottomDockHeight <= 680
               ? parsed.bottomDockHeight
               : 300,
+          rsiMemory:
+            parsed.rsiMemory && Array.isArray(parsed.rsiMemory.rules)
+              ? parsed.rsiMemory
+              : createDefaultRsiMemory(),
+          projectId:
+            typeof parsed.projectId === 'string' && parsed.projectId.trim()
+              ? parsed.projectId.trim()
+              : 'default-studio',
         };
       }
     }
@@ -152,6 +170,8 @@ function loadInitialWorkspace(): WorkspaceState {
           activePage: 'home',
           locale: 'en',
           userPlugins: [],
+          rsiMemory: createDefaultRsiMemory(),
+          projectId: 'default-studio',
         };
       }
     }
@@ -169,6 +189,8 @@ function loadInitialWorkspace(): WorkspaceState {
     activePage: 'home',
     locale: 'en',
     userPlugins: [],
+    rsiMemory: createDefaultRsiMemory(),
+    projectId: 'default-studio',
   };
 }
 
@@ -255,8 +277,18 @@ export default function App() {
   const [bottomDockHeight, setBottomDockHeight] = useState<number>(
     initialWorkspace.bottomDockHeight ?? 300,
   );
+  const [rsiMemory, setRsiMemory] = useState<RsiMemory>(
+    initialWorkspace.rsiMemory ?? createDefaultRsiMemory(),
+  );
+  const [projectId] = useState<string>(initialWorkspace.projectId ?? 'default-studio');
+  const [byokConfig, setByokConfig] = useState<AiProviderConfig>(() => loadByokConfig());
+  const [aiSettingsOpen, setAiSettingsOpen] = useState<boolean>(false);
+  const [mcpModalOpen, setMcpModalOpen] = useState<boolean>(false);
+  const [sseConnected, setSseConnected] = useState<boolean>(false);
 
   const syncTimerRef = useRef<number | null>(null);
+  const bridgeSyncTimerRef = useRef<number | null>(null);
+  const skipNextBridgeSyncRef = useRef<boolean>(false);
   const toastTimerRef = useRef<number | null>(null);
   const prevTriggeredRulesRef = useRef<string[]>([]);
 
@@ -414,6 +446,8 @@ export default function App() {
         bottomDockOpen,
         bottomDockTab,
         bottomDockHeight,
+        rsiMemory,
+        projectId,
       };
       localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
     } catch {
@@ -434,7 +468,121 @@ export default function App() {
     bottomDockOpen,
     bottomDockTab,
     bottomDockHeight,
+    rsiMemory,
+    projectId,
   ]);
+
+  // Bidirectional Workspace <-> Server MCP Bridge Sync (POST /api/workspace/sync)
+  useEffect(() => {
+    if (skipNextBridgeSyncRef.current) {
+      skipNextBridgeSyncRef.current = false;
+      return;
+    }
+    if (bridgeSyncTimerRef.current) {
+      window.clearTimeout(bridgeSyncTimerRef.current);
+    }
+    bridgeSyncTimerRef.current = window.setTimeout(() => {
+      const logsSnapshot = eventLogger.getEntries().slice(-40);
+      void fetch('/api/workspace/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId,
+          doc,
+          catalog,
+          userPlugins,
+          runtimeLogs: logsSnapshot,
+        }),
+      }).catch(() => {});
+    }, 350);
+
+    return () => {
+      if (bridgeSyncTimerRef.current) {
+        window.clearTimeout(bridgeSyncTimerRef.current);
+      }
+    };
+  }, [projectId, doc, catalog, userPlugins]);
+
+  // Bidirectional Live SSE Subscription (/api/workspace/stream)
+  useEffect(() => {
+    if (typeof EventSource === 'undefined') return;
+    const url = `/api/workspace/stream?projectId=${encodeURIComponent(projectId)}`;
+    const es = new EventSource(url);
+
+    es.onopen = () => {
+      setSseConnected(true);
+    };
+
+    es.onerror = () => {
+      setSseConnected(false);
+    };
+
+    es.onmessage = (msg) => {
+      try {
+        const evt = JSON.parse(msg.data) as {
+          type?: string;
+          toolName?: string;
+          summary?: string;
+          doc?: StoreDocument;
+          catalog?: ProductSku[];
+          userPlugins?: StorePlugin[];
+          slug?: string;
+          url?: string;
+          argsPreview?: Record<string, unknown>;
+        };
+        if (evt.type === 'connected') {
+          setSseConnected(true);
+          return;
+        }
+        if (evt.type === 'workspace:patch') {
+          skipNextBridgeSyncRef.current = true;
+          if (evt.doc) {
+            const migrated = migrateStoreDocument(evt.doc);
+            setHistory((prev) => pushHistory(prev, migrated));
+          }
+          if (Array.isArray(evt.catalog)) {
+            setCatalog(evt.catalog);
+          }
+          if (Array.isArray(evt.userPlugins)) {
+            setUserPlugins(evt.userPlugins);
+          }
+          showToast(
+            locale === 'ru'
+              ? `MCP обновил холст: ${evt.summary || evt.toolName || 'patch'}`
+              : `MCP updated canvas: ${evt.summary || evt.toolName || 'patch'}`,
+          );
+          return;
+        }
+        if (evt.type === 'mcp:tool_executed') {
+          eventLogger.info(
+            'MCP',
+            `[MCP] Tool executed: ${evt.toolName ?? 'tool'} — ${evt.summary ?? ''}`,
+            evt.argsPreview,
+          );
+          return;
+        }
+        if (evt.type === 'store:published') {
+          eventLogger.info(
+            'MCP',
+            `[MCP] Published storefront -> ${evt.url || `/store/${evt.slug}`}`,
+            evt,
+          );
+          showToast(
+            locale === 'ru'
+              ? `MCP опубликовал витрину: ${evt.url}`
+              : `MCP published storefront: ${evt.url}`,
+          );
+        }
+      } catch {
+        // ignore malformed SSE event
+      }
+    };
+
+    return () => {
+      es.close();
+      setSseConnected(false);
+    };
+  }, [locale, projectId, showToast]);
 
   const handleUndo = useCallback(() => {
     setHistory((prev) => undoHistory(prev));
@@ -530,6 +678,8 @@ export default function App() {
       if (e.key === 'Escape') {
         setPublishOpen(false);
         setAiAuditOpen(false);
+        setAiSettingsOpen(false);
+        setMcpModalOpen(false);
         setCsvImportOpen(false);
         setShortcutsOpen(false);
         setContentDrawerOpen(false);
@@ -1523,6 +1673,56 @@ export default function App() {
     );
   };
 
+  const handleInstallGeneratedPlugin = (plugin: StorePlugin, openIde = false) => {
+    setUserPlugins((prev) => {
+      const exists = prev.some((p) => p.id === plugin.id);
+      return exists ? prev.map((p) => (p.id === plugin.id ? plugin : p)) : [plugin, ...prev];
+    });
+
+    const alreadyMountedNode = Object.values(doc.nodes).find((n) => n.pluginId === plugin.id);
+    if (alreadyMountedNode) {
+      handleSavePlugin(plugin);
+      setSelectedId(alreadyMountedNode.id);
+    } else if (plugin.targetKind === 'card') {
+      const targetCard = doc.cards[selectedId] ? selectedId : doc.nodes['page-grid']?.childrenIds[0];
+      if (targetCard) {
+        commitDoc((prev) => bindPluginToCardNode(prev, targetCard, plugin));
+        setActivePage('home');
+        setSelectedId(targetCard);
+      } else {
+        const added = addCardFromSku(doc, catalog[0], 'marketplace');
+        const bound = bindPluginToCardNode(added.doc, added.newCardId, plugin);
+        commitDoc(() => bound);
+        setActivePage('home');
+        setSelectedId(added.newCardId);
+      }
+    } else {
+      const inserted = insertCustomPluginSection(doc, plugin);
+      commitDoc(() => inserted.doc);
+      setActivePage('home');
+      setSelectedId(inserted.nodeId);
+    }
+
+    if (openIde) {
+      setIdeState({ pluginId: plugin.id });
+      setBottomDockTab('ide');
+      setBottomDockOpen(true);
+    }
+    showToast(
+      locale === 'ru'
+        ? `AI плагин "${plugin.name}" установлен на холст`
+        : `Installed AI plugin "${plugin.name}" onto canvas`,
+    );
+  };
+
+  const handleApplyCroOptimization = (proposal: RsiAutoOptimizeProposal) => {
+    handleApplyAllAudit(proposal.auditResult);
+  };
+
+  const handleSnapshotCroOptimization = (proposal: RsiAutoOptimizeProposal) => {
+    handleCreateSnapshotFromAi(proposal.auditResult);
+  };
+
   const handleResetWorkspace = () => {
     const fresh = createInitialStoreDocument();
     const freshSnaps = createDefaultCampaignSnapshots().map((s) => ({
@@ -1614,6 +1814,10 @@ export default function App() {
         onToggleRightSidebar={() => setRightSidebarCollapsed((v) => !v)}
         onToggleBottomDock={() => setBottomDockOpen((v) => !v)}
         onOpenContentDrawer={() => setContentDrawerOpen(true)}
+        onOpenByokSettings={() => setAiSettingsOpen(true)}
+        onOpenMcpModal={() => setMcpModalOpen(true)}
+        hasByokKey={Boolean(byokConfig.apiKey.trim())}
+        sseConnected={sseConnected}
       />
 
       <div className="flex-1 flex min-h-0 overflow-hidden">
@@ -1797,6 +2001,16 @@ export default function App() {
         onAddRule={handleAddRule}
         onUpdateRule={handleUpdateRule}
         onDeleteRule={handleDeleteRule}
+        doc={doc}
+        byokConfig={byokConfig}
+        rsiMemory={rsiMemory}
+        userPlugins={userPlugins}
+        onUpdateRsiMemory={setRsiMemory}
+        onInstallGeneratedPlugin={handleInstallGeneratedPlugin}
+        onApplyCroOptimization={handleApplyCroOptimization}
+        onSnapshotCroOptimization={handleSnapshotCroOptimization}
+        onOpenByokSettings={() => setAiSettingsOpen(true)}
+        onOpenMcpModal={() => setMcpModalOpen(true)}
       />
 
       {/* Subtle Action Toast */}
@@ -1848,11 +2062,36 @@ export default function App() {
           doc={doc}
           catalog={catalog}
           locale={locale}
+          byokConfig={byokConfig}
+          onOpenAiSettings={() => {
+            setAiAuditOpen(false);
+            setAiSettingsOpen(true);
+          }}
           onClose={() => setAiAuditOpen(false)}
           onApplyHeroSuggestion={handleApplyHeroSuggestion}
           onApplyCardRecommendation={handleApplyCardRecommendation}
           onApplyAll={handleApplyAllAudit}
           onCreateSnapshotFromAi={handleCreateSnapshotFromAi}
+        />
+      )}
+
+      {/* AI Provider Settings (BYOK) Modal */}
+      {aiSettingsOpen && (
+        <AiProviderSettingsModal
+          config={byokConfig}
+          locale={locale}
+          onChangeConfig={setByokConfig}
+          onClose={() => setAiSettingsOpen(false)}
+        />
+      )}
+
+      {/* MCP Server Connect Modal */}
+      {mcpModalOpen && (
+        <McpConnectModal
+          projectId={projectId}
+          sseConnected={sseConnected}
+          locale={locale}
+          onClose={() => setMcpModalOpen(false)}
         />
       )}
 

@@ -9,6 +9,7 @@ import {
   Eye,
   Flame,
   Keyboard,
+  KeyRound,
   Laptop,
   Layers,
   LayoutGrid,
@@ -18,6 +19,7 @@ import {
   PanelLeft,
   PanelRight,
   Play,
+  PlugZap,
   Plus,
   Redo2,
   Rocket,
@@ -80,6 +82,10 @@ interface TopBarProps {
   onToggleRightSidebar: () => void;
   onToggleBottomDock: () => void;
   onOpenContentDrawer: () => void;
+  onOpenByokSettings: () => void;
+  onOpenMcpModal: () => void;
+  hasByokKey: boolean;
+  sseConnected: boolean;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -121,6 +127,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleRightSidebar,
   onToggleBottomDock,
   onOpenContentDrawer,
+  onOpenByokSettings,
+  onOpenMcpModal,
+  hasByokKey,
+  sseConnected,
 }) => {
   const { user, loading: authLoading, signInWithGoogle, signOut } = useAuth();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
@@ -211,6 +221,16 @@ export const TopBar: React.FC<TopBarProps> = ({
           label: tr(locale, 'aiAudit'),
           icon: <Sparkles className="w-3.5 h-3.5 text-violet-400" />,
           action: onOpenAiAudit,
+        },
+        {
+          label: tr(locale, 'aiProviderSettingsBtn'),
+          icon: <KeyRound className="w-3.5 h-3.5 text-emerald-400" />,
+          action: onOpenByokSettings,
+        },
+        {
+          label: tr(locale, 'mcpConnectBtn'),
+          icon: <PlugZap className="w-3.5 h-3.5 text-sky-400" />,
+          action: onOpenMcpModal,
         },
         {
           label: complexity === 'pro' ? tr(locale, 'switchToLite') : tr(locale, 'switchToPro'),
@@ -493,6 +513,42 @@ export const TopBar: React.FC<TopBarProps> = ({
           <Sparkles className="w-3.5 h-3.5 text-violet-300" />
           <span>{tr(locale, 'aiAudit')}</span>
         </button>
+
+        <div className="flex items-center bg-[#0D0F13] border border-white/[0.08] rounded-md p-0.5">
+          <button
+            type="button"
+            data-testid="open-byok-settings-btn"
+            aria-label={tr(locale, 'aiProviderSettingsBtn')}
+            title={tr(locale, 'aiSettingsTitle')}
+            onClick={onOpenByokSettings}
+            className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 whitespace-nowrap transition-colors ${
+              hasByokKey
+                ? 'bg-emerald-500/20 text-emerald-300'
+                : 'text-zinc-300 hover:bg-white/[0.06]'
+            }`}
+          >
+            <KeyRound className="w-3 h-3 text-emerald-400" />
+            <span className="hidden 2xl:inline">{tr(locale, 'aiProviderSettingsBtn')}</span>
+            <span className="2xl:hidden">AI</span>
+          </button>
+          <span className="w-px h-3.5 bg-white/10 mx-0.5" />
+          <button
+            type="button"
+            data-testid="open-mcp-modal-btn"
+            aria-label={tr(locale, 'mcpConnectBtn')}
+            title={tr(locale, 'mcpConfigTitle')}
+            onClick={onOpenMcpModal}
+            className="px-2 py-1 rounded text-[11px] font-medium text-sky-300 hover:bg-white/[0.06] flex items-center gap-1 whitespace-nowrap transition-colors"
+          >
+            <PlugZap className="w-3 h-3" />
+            <span>MCP</span>
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                sseConnected ? 'bg-emerald-400' : 'bg-amber-400'
+              }`}
+            />
+          </button>
+        </div>
 
         {/* UE5 Workspace Layouts & Panel Toggles */}
         <div className="relative flex items-center bg-[#0D0F13] border border-white/[0.08] rounded-md p-0.5">

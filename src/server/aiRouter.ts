@@ -1,0 +1,209 @@
+import { GoogleGenAI, Type } from '@google/genai';
+import {
+  buildAnthropicPayload,
+  buildOpenAiCompatiblePayload,
+  extractJsonFromText,
+  parseAnthropicResponse,
+  parseOpenAiCompatibleResponse,
+  type UnifiedAiRequest,
+  type UnifiedAiResponse,
+  type UnifiedToolCall,
+} from '../engine/aiProviderClient.ts';
+import type { AiProviderId } from '../engine/types.ts';
+
+function convertJsonSchemaToGeminiType(typeVal: unknown): Type {
+  if (Array.isArray(typeVal)) {
+    const firstNonNull = typeVal.find((t) => t !== 'null');
+    return convertJsonSchemaToGeminiType(firstNonNull ?? 'string');
+  }
+  switch (String(typeVal || '').toLowerCase()) {
+    case 'object':
+      return Type.OBJECT;
+    case 'array':
+      return Type.ARRAY;
+    case 'number':
+      return Type.NUMBER;
+    case 'integer':
+      return Type.INTEGER;
+    case 'boolean':
+      return Type.BOOLEAN;
+    default:
+      return Type.STRING;
+  }
+}
+
+function toGeminiSchema(schema: Record<string, any>): Record<string, any> {
+  const type = convertJsonSchemaToGeminiType(schema.type);
+  const out: Record<string, any> = { type };
+  if (schema.description) out.description = schema.description;
+  if (Array.isArray(schema.enum)) out.enum = schema.enum;
+  if (type === Type.OBJECT && schema.properties && typeof schema.properties === 'object') {
+    const props: Record<string, any> = {};
+    for (const [k, v] of Object.entries(schema.properties)) {
+      if (v && typeof v === 'object') {
+        props[k] = toGeminiSchema(v as Record<string, any>);
+      }
+    }
+    out.properties = props;
+    if (Array.isArray(schema.required)) {
+      out.required = schema.required;
+    }
+  }
+  if (type === Type.ARRAY && schema.items && typeof schema.items === 'object') {
+    out.items = toGeminiSchema(schema.items as Record<string, any>);
+  }
+  return out;
+}
+
+export async function routeUnifiedAiCompletion(params: {
+  provider: AiProviderId;
+  model: string;
+  apiKey?: string;
+  baseUrl?: string;
+  allowServerFallback?: boolean;
+  request: UnifiedAiRequest;
+}): Promise<UnifiedAiResponse> {
+  const { provider, model, request } = params;
+  const userKey = typeof params.apiKey === 'string' ? params.apiKey.trim() : '';
+  const allowServerFallback = params.allowServerFallback !== false;
+
+  if (provider === 'gemini') {
+    const resolvedKey = userKey || (allowServerFallback ? process.env.GEMINI_API_KEY?.trim() || '' : '');
+    if (!resolvedKey) {
+      throw new Error(
+        userKey
+          ? 'Gemini API key is empty.'
+          : 'No Gemini BYOK key provided and server GEMINI_API_KEY is not configured.',
+      );
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey: resolvedKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+
+    const contents = request.messages.map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: m.content }],
+    }));
+
+    const config: Record<string, any> = {};
+    if (request.systemPrompt) {
+      config.systemInstruction = request.systemPrompt;
+    }
+    if (request.jsonSchema) {
+      config.responseMimeType = 'application/json';
+      config.responseSchema = toGeminiSchema(request.jsonSchema.schema);
+    }
+    if (request.tools && request.tools.length > 0) {
+      config.tools = [
+        {
+          functionDeclarations: request.tools.map((t) => ({
+            name: t.name,
+            description: t.description,
+            parameters: toGeminiSchema(t.parameters),
+          })),
+        },
+      ];
+    }
+
+    const response = await ai.models.generateContent({
+      model: model || 'gemini-4-hydrogen',
+      contents,
+      config,
+    });
+
+    const text = (response.text ?? '').trim();
+    const rawFnCalls = (response as any).functionCalls;
+    const toolCalls: UnifiedToolCall[] = Array.isArray(rawFnCalls)
+      ? rawFnCalls.map((fc: any, idx: number) => ({
+          id: `gem_call_${idx + 1}`,
+          name: String(fc.name || ''),
+          arguments: (fc.args && typeof fc.args === 'object' ? fc.args : {}) as Record<
+            string,
+            unknown
+          >,
+        }))
+      : [];
+
+    return {
+      text,
+      json: request.jsonSchema ? extractJsonFromText(text) : undefined,
+      toolCalls,
+      provider: 'gemini',
+      model: model || 'gemini-4-hydrogen',
+      usedServerFallback: !userKey,
+    };
+  }
+
+  if (!userKey) {
+    throw new Error(`API key is required for ${provider}. Add your key in AI / BYOK settings.`);
+  }
+
+  if (provider === 'openai' || provider === 'openrouter') {
+    const defaultEndpoint =
+      provider === 'openrouter'
+        ? 'https://openrouter.ai/api/v1/chat/completions'
+        : 'https://api.openai.com/v1/chat/completions';
+    const endpoint = params.baseUrl?.trim()
+      ? `${params.baseUrl.replace(/\/$/, '')}/chat/completions`
+      : defaultEndpoint;
+
+    const payload = buildOpenAiCompatiblePayload(model, request);
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${userKey}`,
+    };
+    if (provider === 'openrouter') {
+      headers['HTTP-Referer'] = process.env.APP_URL || 'http://localhost:3000';
+      headers['X-Title'] = 'Store Engine 2.0';
+    }
+
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+    const raw = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      const msg =
+        (raw as any)?.error?.message ||
+        (raw as any)?.message ||
+        `${provider} returned HTTP ${resp.status}`;
+      throw new Error(msg);
+    }
+    return parseOpenAiCompatibleResponse(raw, provider, model, Boolean(request.jsonSchema));
+  }
+
+  if (provider === 'anthropic') {
+    const endpoint = params.baseUrl?.trim()
+      ? `${params.baseUrl.replace(/\/$/, '')}/messages`
+      : 'https://api.anthropic.com/v1/messages';
+    const payload = buildAnthropicPayload(model, request);
+
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': userKey,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify(payload),
+    });
+    const raw = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      const msg =
+        (raw as any)?.error?.message ||
+        (raw as any)?.message ||
+        `Anthropic returned HTTP ${resp.status}`;
+      throw new Error(msg);
+    }
+    return parseAnthropicResponse(raw, model, Boolean(request.jsonSchema));
+  }
+
+  throw new Error(`Unsupported AI provider: ${String(provider)}`);
+}

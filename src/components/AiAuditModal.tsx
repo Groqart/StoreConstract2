@@ -5,6 +5,7 @@ import {
   ArrowUp,
   Check,
   Columns2,
+  KeyRound,
   Loader2,
   Sparkles,
   TrendingUp,
@@ -13,6 +14,7 @@ import {
 import {
   AiAuditRecommendation,
   AiMerchandisingAuditResult,
+  AiProviderConfig,
   Locale,
   ProductSku,
   StoreDocument,
@@ -22,12 +24,18 @@ import {
   estimateMonthlyRevenueLift,
   getSkuById,
 } from '../engine/storeEngine';
+import {
+  loadByokConfig,
+  runMerchandisingAuditWithAi,
+} from '../engine/aiProviderClient';
 import { tr } from '../i18n/translations';
 
 interface AiAuditModalProps {
   doc: StoreDocument;
   catalog: ProductSku[];
   locale: Locale;
+  byokConfig?: AiProviderConfig;
+  onOpenAiSettings?: () => void;
   onClose: () => void;
   onApplyHeroSuggestion: (hero: AiMerchandisingAuditResult['heroSuggestion']) => void;
   onApplyCardRecommendation: (rec: AiAuditRecommendation) => void;
@@ -39,6 +47,8 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
   doc,
   catalog,
   locale,
+  byokConfig,
+  onOpenAiSettings,
   onClose,
   onApplyHeroSuggestion,
   onApplyCardRecommendation,
@@ -49,6 +59,7 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AiMerchandisingAuditResult | null>(null);
   const [appliedIds, setAppliedIds] = useState<Record<string, boolean>>({});
+  const activeConfig = byokConfig ?? loadByokConfig();
 
   const runAudit = async () => {
     setLoading(true);
@@ -86,10 +97,8 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
         revenue: s.analytics.revenue,
       }));
 
-      const res = await fetch('/api/ai/merchandising-audit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const audit = await runMerchandisingAuditWithAi(
+        {
           storeName: doc.header.brandName,
           hero: {
             headline: doc.hero.headline,
@@ -102,13 +111,10 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
           },
           cards: cardsPayload,
           fullCatalog: fullCatalogPayload,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error || `Request failed with status ${res.status}`);
-      }
-      setResult(data as AiMerchandisingAuditResult);
+        },
+        activeConfig,
+      );
+      setResult(audit.result);
       setAppliedIds({});
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to complete AI audit.');
@@ -129,21 +135,41 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-xl bg-[#161920] border border-white/12 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
       >
-        <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-violet-400" />
-            <h2 className="text-sm font-semibold text-white">
+        <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Sparkles className="w-4 h-4 text-violet-400 shrink-0" />
+            <h2 className="text-sm font-semibold text-white truncate">
               {tr(locale, 'aiModalTitle')}
             </h2>
+            <span
+              data-testid="audit-provider-badge"
+              className="px-1.5 py-0.5 rounded bg-[#0D0F13] border border-white/10 font-mono text-[10px] text-zinc-300 shrink-0"
+            >
+              {activeConfig.provider}:{activeConfig.model}
+              {activeConfig.apiKey.trim() ? ' (BYOK)' : ' (Fallback)'}
+            </span>
           </div>
-          <button
-            type="button"
-            aria-label="Close AI audit"
-            onClick={onClose}
-            className="p-1 rounded text-zinc-400 hover:text-white hover:bg-white/10"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenAiSettings && (
+              <button
+                type="button"
+                data-testid="audit-open-byok-btn"
+                onClick={onOpenAiSettings}
+                className="px-2 py-1 rounded bg-[#0D0F13] border border-white/10 hover:border-emerald-500/40 text-[11px] text-emerald-300 flex items-center gap-1"
+              >
+                <KeyRound className="w-3 h-3" />
+                <span>BYOK</span>
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Close AI audit"
+              onClick={onClose}
+              className="p-1 rounded text-zinc-400 hover:text-white hover:bg-white/10"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">

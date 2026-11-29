@@ -5,21 +5,27 @@ import {
   Code2,
   GitBranch,
   Plus,
+  Sparkles,
   Table2,
   Terminal,
 } from 'lucide-react';
 import {
+  AiProviderConfig,
   BottomDockTab,
   Locale,
   ProductSku,
+  RsiMemory,
   StoreAutomationRule,
+  StoreDocument,
   StorePlugin,
 } from '../engine/types';
+import type { RsiAutoOptimizeProposal } from '../engine/rsiPluginLoop';
 import { eventLogger } from '../engine/eventLogger';
 import { PluginIdeDrawer } from './PluginIdeDrawer';
 import { OutputLogPanel } from './OutputLogPanel';
 import { DataTablePanel } from './DataTablePanel';
 import { EventLogicPanel } from './EventLogicPanel';
+import { AiArchitectPanel } from './AiArchitectPanel';
 import { tr } from '../i18n/translations';
 
 interface BottomDockPanelProps {
@@ -58,6 +64,17 @@ interface BottomDockPanelProps {
   onAddRule: (preset?: Omit<StoreAutomationRule, 'id'>) => void;
   onUpdateRule: (ruleId: string, patch: Partial<StoreAutomationRule>) => void;
   onDeleteRule: (ruleId: string) => void;
+  // AI Architect props
+  doc: StoreDocument;
+  byokConfig: AiProviderConfig;
+  rsiMemory: RsiMemory;
+  userPlugins: StorePlugin[];
+  onUpdateRsiMemory: (next: RsiMemory) => void;
+  onInstallGeneratedPlugin: (plugin: StorePlugin, openIde?: boolean) => void;
+  onApplyCroOptimization: (proposal: RsiAutoOptimizeProposal) => void;
+  onSnapshotCroOptimization: (proposal: RsiAutoOptimizeProposal) => void;
+  onOpenByokSettings: () => void;
+  onOpenMcpModal: () => void;
 }
 
 export const BottomDockPanel: React.FC<BottomDockPanelProps> = ({
@@ -91,6 +108,16 @@ export const BottomDockPanel: React.FC<BottomDockPanelProps> = ({
   onAddRule,
   onUpdateRule,
   onDeleteRule,
+  doc,
+  byokConfig,
+  rsiMemory,
+  userPlugins,
+  onUpdateRsiMemory,
+  onInstallGeneratedPlugin,
+  onApplyCroOptimization,
+  onSnapshotCroOptimization,
+  onOpenByokSettings,
+  onOpenMcpModal,
 }) => {
   const entries = useSyncExternalStore(
     eventLogger.subscribe,
@@ -135,6 +162,13 @@ export const BottomDockPanel: React.FC<BottomDockPanelProps> = ({
       icon: <Code2 className="w-3.5 h-3.5 text-blue-400" />,
       badge: activePlugin ? activePlugin.name : undefined,
       badgeTone: 'info',
+    },
+    {
+      id: 'ai-architect',
+      label: tr(locale, 'dockTabAiArchitect'),
+      icon: <Sparkles className="w-3.5 h-3.5 text-violet-400" />,
+      badge: rsiMemory.rules.length,
+      badgeTone: 'active',
     },
     {
       id: 'output-log',
@@ -317,6 +351,25 @@ export const BottomDockPanel: React.FC<BottomDockPanelProps> = ({
                 onAddRule={onAddRule}
                 onUpdateRule={onUpdateRule}
                 onDeleteRule={onDeleteRule}
+              />
+            )}
+
+            {activeTab === 'ai-architect' && (
+              <AiArchitectPanel
+                doc={doc}
+                catalog={catalog}
+                locale={locale}
+                byokConfig={byokConfig}
+                rsiMemory={rsiMemory}
+                userPlugins={userPlugins}
+                activePlugin={activePlugin}
+                runtimeLogs={entries}
+                onUpdateRsiMemory={onUpdateRsiMemory}
+                onInstallGeneratedPlugin={onInstallGeneratedPlugin}
+                onApplyCroOptimization={onApplyCroOptimization}
+                onSnapshotCroOptimization={onSnapshotCroOptimization}
+                onOpenByokSettings={onOpenByokSettings}
+                onOpenMcpModal={onOpenMcpModal}
               />
             )}
           </div>
