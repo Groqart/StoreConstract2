@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
@@ -9,6 +10,7 @@ import {
   EyeOff,
   FileText,
   Flame,
+  GripVertical,
   Heart,
   Home,
   Minus,
@@ -39,11 +41,13 @@ import {
   Locale,
   PageTemplateId,
   ProductSku,
+  SmartCardPreset,
   SplitViewMode,
   StoreDocument,
   TokenHighlightType,
 } from '../engine/types';
 import {
+  applySmartCardPreset,
   calculateCartSummary,
   classifyConversionTier,
   computeEstimatedStorefrontAtc,
@@ -82,6 +86,7 @@ interface StorefrontViewportProps {
   canRedo: boolean;
   cart: CartItem[];
   cartOpen: boolean;
+  wishlist: string[];
   onSelect: (id: string) => void;
   onPageChange: (page: PageTemplateId) => void;
   onSelectPdpSku: (skuId: string) => void;
@@ -92,6 +97,10 @@ interface StorefrontViewportProps {
   onHideNode: (nodeId: string) => void;
   onMoveCard: (cardId: string, dir: 'prev' | 'next' | 'top') => void;
   onReorderCards: (sourceCardId: string, targetCardId: string) => void;
+  onReorderSection: (sourceSectionId: string, targetSectionId: string) => void;
+  onMoveSection: (sectionId: string, direction: 'up' | 'down') => void;
+  onDropBlockAtSectionIndex: (blockId: string, insertIndex: number) => void;
+  onSwapCardSku: (cardId: string, nextSkuId: string) => void;
   onDropSkuAtCard: (skuId: string, targetCardId?: string) => void;
   onQuickOptimizeCard: (cardId: string, action: 'pin-top' | 'quick-buy' | 'enable-badge') => void;
   onDeleteCard: (cardId: string) => void;
@@ -104,6 +113,7 @@ interface StorefrontViewportProps {
   onRemoveCartItem: (skuId: string, size: string, variantId?: string) => void;
   onSetCartOpen: (open: boolean) => void;
   onClearCart: () => void;
+  onToggleWishlist: (skuId: string) => void;
 }
 
 export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
@@ -128,6 +138,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
   canRedo,
   cart,
   cartOpen,
+  wishlist,
   onSelect,
   onPageChange,
   onSelectPdpSku,
@@ -138,6 +149,10 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
   onHideNode,
   onMoveCard,
   onReorderCards,
+  onReorderSection,
+  onMoveSection,
+  onDropBlockAtSectionIndex,
+  onSwapCardSku,
   onDropSkuAtCard,
   onQuickOptimizeCard,
   onDeleteCard,
@@ -150,15 +165,19 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
   onRemoveCartItem,
   onSetCartOpen,
   onClearCart,
+  onToggleWishlist,
 }) => {
   const [categoryFilter, setCategoryFilter] = useState<'All' | 'Sneakers' | 'Hoodies' | 'Sale'>('All');
   const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc' | 'atc'>('featured');
   const [searchQuery, setSearchQuery] = useState('');
+  const [showWishlistOnly, setShowWishlistOnly] = useState(false);
   const [selectedSizes, setSelectedSizes] = useState<Record<string, string>>({});
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
   const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
   const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
   const [dragOverCardId, setDragOverCardId] = useState<string | null>(null);
+  const [draggedSectionId, setDraggedSectionId] = useState<string | null>(null);
+  const [dragOverSectionSlot, setDragOverSectionSlot] = useState<number | null>(null);
   const [promoCodeInput, setPromoCodeInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState<string | undefined>(undefined);
   const [checkoutDone, setCheckoutDone] = useState(false);
@@ -182,6 +201,8 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
   });
 
   const dragStartRef = useRef<{ startX: number; startY: number; startVal: number } | null>(null);
+  const catalogSearchRef = useRef<HTMLInputElement>(null);
+  const catalogSectionRef = useRef<HTMLElement>(null);
 
   const isPreview = canvasMode === 'preview';
   const isHeatmap = canvasMode === 'heatmap';
@@ -303,6 +324,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
     const baseResolvedItems = resolveGridCards(targetDoc, catalog);
 
     const filteredItems = baseResolvedItems.filter(({ sku }) => {
+      if (isPreview && showWishlistOnly && !wishlist.includes(sku.id)) return false;
       if (categoryFilter === 'Sneakers' && sku.category !== 'Sneakers') return false;
       if (categoryFilter === 'Hoodies' && sku.category !== 'Hoodies') return false;
       if (categoryFilter === 'Sale' && !sku.compareAtPrice) return false;
@@ -483,7 +505,17 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                   type="button"
                   aria-label="Search store"
                   onClick={(e) => {
-                    if (isPreview) e.stopPropagation();
+                    if (isPreview) {
+                      e.stopPropagation();
+                      onPageChange('home');
+                      setTimeout(() => {
+                        catalogSectionRef.current?.scrollIntoView({
+                          behavior: 'smooth',
+                          block: 'start',
+                        });
+                        catalogSearchRef.current?.focus();
+                      }, 60);
+                    }
                   }}
                   className="p-1.5 rounded-md text-zinc-700 hover:bg-zinc-100"
                 >
@@ -494,12 +526,33 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                 <button
                   type="button"
                   aria-label="Wishlist"
+                  data-testid="header-wishlist-btn"
                   onClick={(e) => {
-                    if (isPreview) e.stopPropagation();
+                    if (isPreview) {
+                      e.stopPropagation();
+                      onPageChange('home');
+                      setShowWishlistOnly((prev) => !prev);
+                    }
                   }}
-                  className="p-1.5 rounded-md text-zinc-700 hover:bg-zinc-100"
+                  className={`relative p-1.5 rounded-md flex items-center gap-1 transition-colors ${
+                    isPreview && showWishlistOnly
+                      ? 'bg-rose-50 text-rose-600 ring-1 ring-rose-300'
+                      : 'text-zinc-700 hover:bg-zinc-100'
+                  }`}
                 >
-                  <Heart className="w-4 h-4" />
+                  <Heart
+                    className={`w-4 h-4 ${
+                      isPreview && showWishlistOnly ? 'fill-rose-500 text-rose-500' : ''
+                    }`}
+                  />
+                  {wishlist.length > 0 && (
+                    <span
+                      data-testid="wishlist-count-badge"
+                      className="min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-mono tabular-nums flex items-center justify-center"
+                    >
+                      {wishlist.length}
+                    </span>
+                  )}
                 </button>
               )}
               <button
@@ -568,7 +621,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
               }`}
             >
               <div
-                className={`${
+                className={`relative ${
                   bp === 'mobile'
                     ? ''
                     : targetDoc.pdp.layoutVariant === 'split'
@@ -576,6 +629,23 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                       : 'col-span-7'
                 } rounded-xl bg-zinc-100 border border-zinc-200 p-8 flex items-center justify-center min-h-[260px]`}
               >
+                <button
+                  type="button"
+                  aria-label={`Toggle wishlist for ${pdpSku.title}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleWishlist(pdpSku.id);
+                  }}
+                  className="absolute top-3 right-3 p-2 rounded-full bg-white/90 border border-zinc-200 shadow-sm hover:scale-105 transition-transform"
+                >
+                  <Heart
+                    className={`w-4 h-4 ${
+                      wishlist.includes(pdpSku.id)
+                        ? 'fill-rose-500 text-rose-500'
+                        : 'text-zinc-600'
+                    }`}
+                  />
+                </button>
                 {pdpSku.customImageUrl ? (
                   <img
                     src={pdpSku.customImageUrl}
@@ -614,8 +684,12 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                         }`}
                       >
                         {pdpSku.stock === 0
-                          ? 'Out of Stock'
-                          : `${pdpSku.stock} in stock`}
+                          ? locale === 'ru'
+                            ? 'Нет в наличии'
+                            : 'Out of Stock'
+                          : locale === 'ru'
+                            ? `${pdpSku.stock} в наличии`
+                            : `${pdpSku.stock} in stock`}
                       </span>
                     )}
                   </div>
@@ -896,15 +970,21 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                   } p-4 rounded-xl border border-zinc-200 bg-zinc-50 space-y-3 h-fit`}
                 >
                   <div className="text-xs font-semibold text-zinc-900">
-                    Order Summary ({cartSummary.itemCount})
+                    {locale === 'ru'
+                      ? `Ваш заказ (${cartSummary.itemCount})`
+                      : `Order Summary (${cartSummary.itemCount})`}
                   </div>
 
                   <div className="space-y-1">
                     <div className="flex justify-between text-[11px] text-zinc-600">
                       <span>
                         {cartSummary.remainingForFreeShipping === 0
-                          ? 'Free shipping unlocked'
-                          : `$${cartSummary.remainingForFreeShipping.toFixed(2)} to free shipping`}
+                          ? locale === 'ru'
+                            ? 'Бесплатная доставка открыта'
+                            : 'Free shipping unlocked'
+                          : locale === 'ru'
+                            ? `Еще $${cartSummary.remainingForFreeShipping.toFixed(2)} до беспл. доставки`
+                            : `$${cartSummary.remainingForFreeShipping.toFixed(2)} to free shipping`}
                       </span>
                       <span className="font-mono">{cartSummary.freeShippingProgress}%</span>
                     </div>
@@ -916,19 +996,31 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                     </div>
                   </div>
 
-                  <div className="space-y-2 max-h-40 overflow-y-auto">
+                  <div className="space-y-2 max-h-40 overflow-y-auto" data-testid="checkout-order-summary">
                     {cart.map((item) => {
                       const sku = getSkuById(item.skuId, catalog);
+                      const variant = sku.variants?.find((v) => v.id === item.variantId);
+                      const unitPrice = sku.price + (variant?.priceDelta ?? 0);
                       return (
                         <div
-                          key={`${item.skuId}-${item.size}`}
-                          className="flex items-center justify-between text-xs"
+                          key={`${item.skuId}-${item.size}-${item.variantId ?? 'base'}`}
+                          className="flex items-center justify-between gap-2 text-xs"
                         >
-                          <span className="text-zinc-700 truncate">
-                            {item.quantity}× {sku.title} ({item.size})
-                          </span>
-                          <span className="font-mono tabular-nums text-zinc-950 font-medium">
-                            ${(sku.price * item.quantity).toFixed(2)}
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            {variant && (
+                              <span
+                                title={variant.name}
+                                style={{ backgroundColor: variant.colorHex }}
+                                className="w-2.5 h-2.5 rounded-full border border-zinc-300 shrink-0"
+                              />
+                            )}
+                            <span className="text-zinc-700 truncate">
+                              {item.quantity}× {sku.title} ({item.size}
+                              {variant ? ` · ${variant.name}` : ''})
+                            </span>
+                          </div>
+                          <span className="font-mono tabular-nums text-zinc-950 font-medium shrink-0">
+                            ${(unitPrice * item.quantity).toFixed(2)}
                           </span>
                         </div>
                       );
@@ -941,7 +1033,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                         type="text"
                         value={promoCodeInput}
                         onChange={(e) => setPromoCodeInput(e.target.value)}
-                        placeholder="Promo (KINETIC15)"
+                        placeholder={locale === 'ru' ? 'Промокод (KINETIC15)' : 'Promo (KINETIC15)'}
                         className="min-w-0 flex-1 px-2.5 py-1.5 rounded border border-zinc-300 bg-white text-xs text-zinc-900"
                       />
                       <button
@@ -949,7 +1041,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                         onClick={() => setAppliedPromo(promoCodeInput.trim().toUpperCase())}
                         className="shrink-0 px-2.5 py-1.5 rounded bg-zinc-200 hover:bg-zinc-300 text-xs font-medium text-zinc-900"
                       >
-                        Apply
+                        {locale === 'ru' ? 'Применить' : 'Apply'}
                       </button>
                     </div>
                   )}
@@ -962,7 +1054,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                   )}
 
                   <div className="pt-2 border-t border-zinc-200 flex items-center justify-between text-sm font-bold text-zinc-950">
-                    <span>Total</span>
+                    <span>{locale === 'ru' ? 'Итого' : 'Total'}</span>
                     <span className="font-mono tabular-nums">${cartSummary.finalTotal.toFixed(2)}</span>
                   </div>
 
@@ -984,407 +1076,589 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
             )}
           </section>
         ) : (
-          /* HOME PAGE CONTENT */
-          <>
-            {/* 2. HERO BANNER */}
-            {heroNode?.visible && (
-              <section
-                onClick={(e) => handleSelectableClick('page-hero', e, targetDoc)}
-                className={`relative px-5 pt-5 pb-4 ${
-                  !isPreview && selectedId === 'page-hero'
-                    ? 'ring-2 ring-inset ring-blue-500'
-                    : !isPreview
-                      ? 'hover:ring-1 hover:ring-inset hover:ring-blue-400/50 cursor-pointer'
-                      : ''
-                }`}
-              >
-                {!isPreview && selectedId === 'page-hero' && (
-                  <span className="absolute top-2 left-5 px-1.5 py-0.5 bg-blue-600 text-white text-[10px] font-medium rounded z-20">
-                    Hero Banner ({bp})
-                  </span>
-                )}
-
-                <div className={`grid gap-4 ${bp === 'mobile' ? 'grid-cols-1' : 'grid-cols-12'}`}>
+          /* HOME PAGE CONTENT — Dynamic Section Order (Milestone 1.1 & 1.2) */
+          <div
+            data-testid="home-sections-container"
+            onDragOver={(e) => {
+              if (isPreview || !allowInlineAndHandles) return;
+              const types = Array.from(e.dataTransfer.types);
+              if (types.includes('application/x-store-block') || types.includes('application/x-store-section')) {
+                e.preventDefault();
+              }
+            }}
+          >
+            {(() => {
+              const renderSectionToolbar = (sectionId: string, orderIdx: number) => {
+                if (isPreview || !allowInlineAndHandles || selectedId !== sectionId) return null;
+                return (
                   <div
-                    style={{
-                      paddingTop: `${resolvedHero.paddingY}px`,
-                      paddingBottom: `${resolvedHero.paddingY}px`,
+                    data-testid={`section-toolbar-${sectionId}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute top-2 right-5 z-30 flex items-center gap-0.5 rounded-md bg-[#14171D] text-zinc-100 border border-white/15 px-1.5 py-0.5 shadow-lg text-[10px]"
+                  >
+                    <span
+                      className="inline-flex items-center px-1 text-zinc-400 cursor-grab"
+                      title={tr(locale, 'dragSection')}
+                    >
+                      <GripVertical className="w-3 h-3" />
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Move ${sectionId} up`}
+                      title={tr(locale, 'moveSectionUp')}
+                      disabled={orderIdx === 0}
+                      onClick={() => onMoveSection(sectionId, 'up')}
+                      className="p-0.5 rounded hover:bg-white/10 text-zinc-200 disabled:opacity-30"
+                    >
+                      <ArrowUp className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Move ${sectionId} down`}
+                      title={tr(locale, 'moveSectionDown')}
+                      disabled={orderIdx === targetDoc.pageOrder.length - 1}
+                      onClick={() => onMoveSection(sectionId, 'down')}
+                      className="p-0.5 rounded hover:bg-white/10 text-zinc-200 disabled:opacity-30"
+                    >
+                      <ArrowDown className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              };
+
+              const renderSectionDropZone = (slotIdx: number) => {
+                if (isPreview || !allowInlineAndHandles) return null;
+                const isOver = dragOverSectionSlot === slotIdx;
+                const isActive = isOver || draggedSectionId !== null;
+                return (
+                  <div
+                    key={`drop-slot-${slotIdx}`}
+                    data-testid={`section-dropzone-${slotIdx}`}
+                    onDragOver={(e) => {
+                      const types = Array.from(e.dataTransfer.types);
+                      if (
+                        types.includes('application/x-store-block') ||
+                        types.includes('application/x-store-section') ||
+                        draggedSectionId
+                      ) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (dragOverSectionSlot !== slotIdx) setDragOverSectionSlot(slotIdx);
+                      }
                     }}
-                    className={`relative ${
-                      bp === 'mobile' ? 'col-span-1' : 'col-span-8'
-                    } rounded-xl bg-gradient-to-br from-zinc-100 via-zinc-50 to-slate-100 border border-zinc-200/80 px-6 flex overflow-hidden ${
-                      bp === 'mobile' ? 'flex-col gap-4' : 'items-center justify-between gap-4'
+                    onDragLeave={() => {
+                      if (dragOverSectionSlot === slotIdx) setDragOverSectionSlot(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDragOverSectionSlot(null);
+                      const blockId = e.dataTransfer.getData('application/x-store-block');
+                      if (blockId) {
+                        onDropBlockAtSectionIndex(blockId, slotIdx);
+                        setDraggedSectionId(null);
+                        return;
+                      }
+                      const srcSection =
+                        e.dataTransfer.getData('application/x-store-section') || draggedSectionId;
+                      setDraggedSectionId(null);
+                      if (!srcSection) return;
+                      const fromIdx = targetDoc.pageOrder.indexOf(srcSection);
+                      if (fromIdx === -1) return;
+                      const targetId =
+                        slotIdx >= targetDoc.pageOrder.length
+                          ? targetDoc.pageOrder[targetDoc.pageOrder.length - 1]
+                          : fromIdx < slotIdx
+                            ? targetDoc.pageOrder[Math.max(0, slotIdx - 1)]
+                            : targetDoc.pageOrder[slotIdx];
+                      if (targetId && targetId !== srcSection) {
+                        onReorderSection(srcSection, targetId);
+                      }
+                    }}
+                    className={`transition-all mx-5 rounded-lg flex items-center justify-center text-[11px] font-medium ${
+                      isOver
+                        ? 'h-10 my-1.5 border-2 border-dashed border-blue-500 bg-blue-500/15 text-blue-600'
+                        : isActive
+                          ? 'h-6 my-1 border border-dashed border-blue-300 bg-blue-50/60 text-blue-500'
+                          : 'h-1.5 my-0 border border-transparent'
                     }`}
                   >
-                    {/* Milestone 1.2 Interactive Hero PaddingY Handle */}
-                    {allowInlineAndHandles && showGuides && !isPreview && selectedId === 'page-hero' && (
-                      <div
-                        role="slider"
-                        aria-label="Hero padding Y handle"
-                        aria-valuenow={resolvedHero.paddingY}
-                        onPointerDown={(e) =>
-                          beginSpacingDrag(e, 'y', resolvedHero.paddingY, 16, 64, 'hero padY', (py) => {
-                            onUpdateDoc((prev) => {
-                              if (bp === 'desktop') {
-                                return { ...prev, hero: { ...prev.hero, paddingY: py } };
-                              }
-                              return {
-                                ...prev,
-                                hero: {
-                                  ...prev.hero,
-                                  breakpoints: {
-                                    ...prev.hero.breakpoints,
-                                    [bp]: { ...prev.hero.breakpoints[bp], paddingY: py },
-                                  },
-                                },
-                              };
-                            });
-                          })
-                        }
-                        title="Drag to adjust Hero vertical padding (4px snap)"
-                        className="absolute bottom-1 left-1/2 -translate-x-1/2 h-3 px-2 rounded bg-blue-600/90 text-white font-mono text-[9px] flex items-center gap-1 cursor-ns-resize z-30 shadow"
-                      >
-                        <span>↕ padY {resolvedHero.paddingY}px</span>
-                      </div>
-                    )}
+                    {(isOver || isActive) && <span>{tr(locale, 'dropSectionHere')}</span>}
+                  </div>
+                );
+              };
 
-                    <div
-                      className={`max-w-sm ${
-                        targetDoc.hero.alignment === 'center'
-                          ? 'text-center mx-auto'
-                          : targetDoc.hero.alignment === 'right'
-                            ? 'text-right ml-auto'
-                            : 'text-left'
+              const renderPageSection = (sectionId: string, orderIdx: number) => {
+                if (sectionId === 'page-hero' && heroNode?.visible) {
+                  return (
+                    <section
+                      key="page-hero"
+                      data-testid="canvas-section-page-hero"
+                      draggable={!isPreview && allowInlineAndHandles && !heroNode.locked}
+                      onDragStart={(e) => {
+                        if (isPreview || !allowInlineAndHandles) return;
+                        setDraggedSectionId('page-hero');
+                        e.dataTransfer.setData('application/x-store-section', 'page-hero');
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragEnd={() => {
+                        setDraggedSectionId(null);
+                        setDragOverSectionSlot(null);
+                      }}
+                      onClick={(e) => handleSelectableClick('page-hero', e, targetDoc)}
+                      className={`relative px-5 pt-5 pb-4 ${
+                        !isPreview && selectedId === 'page-hero'
+                          ? 'ring-2 ring-inset ring-blue-500'
+                          : !isPreview
+                            ? 'hover:ring-1 hover:ring-inset hover:ring-blue-400/50 cursor-pointer'
+                            : ''
                       }`}
                     >
-                      {editingInlineId === 'hero.headline' && allowInlineAndHandles ? (
-                        <input
-                          type="text"
-                          autoFocus
-                          value={inlineDraft}
-                          onChange={(e) => setInlineDraft(e.target.value)}
-                          onClick={(e) => e.stopPropagation()}
-                          onBlur={() => commitInlineEdit('hero.headline', inlineDraft)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') commitInlineEdit('hero.headline', inlineDraft);
-                            if (e.key === 'Escape') setEditingInlineId(null);
-                          }}
-                          aria-label="Edit hero headline inline"
-                          className="w-full bg-white border-2 border-blue-500 rounded px-2 py-1 font-bold text-zinc-950 text-lg focus:outline-none"
-                        />
-                      ) : (
-                        <h1
-                          onDoubleClick={(e) =>
-                            allowInlineAndHandles &&
-                            startInlineEdit('hero.headline', targetDoc.hero.headline, e)
-                          }
-                          title={!isPreview ? tr(locale, 'inlineEditHint') : undefined}
+                      {!isPreview && selectedId === 'page-hero' && (
+                        <span className="absolute top-2 left-5 px-1.5 py-0.5 bg-blue-600 text-white text-[10px] font-medium rounded z-20">
+                          {tr(locale, 'heroBannerTitle')} ({bp})
+                        </span>
+                      )}
+                      {renderSectionToolbar('page-hero', orderIdx)}
+
+                      <div className={`grid gap-4 ${bp === 'mobile' ? 'grid-cols-1' : 'grid-cols-12'}`}>
+                        <div
                           style={{
-                            fontSize: `${resolvedHero.headlineSize}px`,
-                            fontFamily:
-                              targetDoc.themeTokens.fontHeading === 'Outfit'
-                                ? 'var(--font-display)'
-                                : 'var(--font-sans)',
+                            paddingTop: `${resolvedHero.paddingY}px`,
+                            paddingBottom: `${resolvedHero.paddingY}px`,
                           }}
-                          className="font-bold leading-[1.15] tracking-tight text-zinc-950 text-balance"
+                          className={`relative ${
+                            bp === 'mobile' ? 'col-span-1' : 'col-span-8'
+                          } rounded-xl bg-gradient-to-br from-zinc-100 via-zinc-50 to-slate-100 border border-zinc-200/80 px-6 flex overflow-hidden ${
+                            bp === 'mobile' ? 'flex-col gap-4' : 'items-center justify-between gap-4'
+                          }`}
                         >
-                          {targetDoc.hero.headline}
-                        </h1>
-                      )}
+                          {/* Milestone 1.2 Interactive Hero PaddingY Handle */}
+                          {allowInlineAndHandles && showGuides && !isPreview && selectedId === 'page-hero' && (
+                            <div
+                              role="slider"
+                              aria-label="Hero padding Y handle"
+                              aria-valuenow={resolvedHero.paddingY}
+                              onPointerDown={(e) =>
+                                beginSpacingDrag(e, 'y', resolvedHero.paddingY, 16, 64, 'hero padY', (py) => {
+                                  onUpdateDoc((prev) => {
+                                    if (bp === 'desktop') {
+                                      return { ...prev, hero: { ...prev.hero, paddingY: py } };
+                                    }
+                                    return {
+                                      ...prev,
+                                      hero: {
+                                        ...prev.hero,
+                                        breakpoints: {
+                                          ...prev.hero.breakpoints,
+                                          [bp]: { ...prev.hero.breakpoints[bp], paddingY: py },
+                                        },
+                                      },
+                                    };
+                                  });
+                                })
+                              }
+                              title="Drag to adjust Hero vertical padding (4px snap)"
+                              className="absolute bottom-1 left-1/2 -translate-x-1/2 h-3 px-2 rounded bg-blue-600/90 text-white font-mono text-[9px] flex items-center gap-1 cursor-ns-resize z-30 shadow"
+                            >
+                              <span>↕ padY {resolvedHero.paddingY}px</span>
+                            </div>
+                          )}
 
-                      {editingInlineId === 'hero.subtitle' && allowInlineAndHandles ? (
-                        <textarea
-                          rows={2}
-                          autoFocus
-                          value={inlineDraft}
-                          onChange={(e) => setInlineDraft(e.target.value)}
-                          onClick={(e) => e.stopPropagation()}
-                          onBlur={() => commitInlineEdit('hero.subtitle', inlineDraft)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' && !e.shiftKey) {
-                              e.preventDefault();
-                              commitInlineEdit('hero.subtitle', inlineDraft);
-                            }
-                            if (e.key === 'Escape') setEditingInlineId(null);
-                          }}
-                          aria-label="Edit hero subtitle inline"
-                          className="mt-2 w-full bg-white border-2 border-blue-500 rounded px-2 py-1 text-xs text-zinc-800 focus:outline-none resize-none"
-                        />
-                      ) : (
-                        <p
-                          onDoubleClick={(e) =>
-                            allowInlineAndHandles &&
-                            startInlineEdit('hero.subtitle', targetDoc.hero.subtitle, e)
-                          }
-                          title={!isPreview ? tr(locale, 'inlineEditHint') : undefined}
-                          className="mt-2.5 text-xs sm:text-[13px] leading-relaxed text-zinc-600"
-                        >
-                          {targetDoc.hero.subtitle}
-                        </p>
-                      )}
-
-                      {editingInlineId === 'hero.ctaLabel' && allowInlineAndHandles ? (
-                        <input
-                          type="text"
-                          autoFocus
-                          value={inlineDraft}
-                          onChange={(e) => setInlineDraft(e.target.value)}
-                          onClick={(e) => e.stopPropagation()}
-                          onBlur={() => commitInlineEdit('hero.ctaLabel', inlineDraft)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') commitInlineEdit('hero.ctaLabel', inlineDraft);
-                            if (e.key === 'Escape') setEditingInlineId(null);
-                          }}
-                          aria-label="Edit hero CTA label inline"
-                          className="mt-4 bg-white border-2 border-blue-500 rounded px-3 py-1.5 text-xs font-semibold text-zinc-950 focus:outline-none"
-                        />
-                      ) : (
-                        <button
-                          type="button"
-                          onDoubleClick={(e) =>
-                            allowInlineAndHandles &&
-                            startInlineEdit('hero.ctaLabel', targetDoc.hero.ctaLabel, e)
-                          }
-                          onClick={(e) => {
-                            if (isPreview) {
-                              e.stopPropagation();
-                              setCategoryFilter('All');
-                            }
-                          }}
-                          style={{ backgroundColor: targetDoc.hero.ctaBg }}
-                          className="mt-4 px-4 py-2 rounded-md text-xs font-semibold text-white hover:opacity-90 transition-opacity"
-                        >
-                          {targetDoc.hero.ctaLabel}
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="w-full sm:w-44 shrink-0">
-                      <HeroVisualArtwork />
-                    </div>
-                  </div>
-
-                  {bp !== 'mobile' && (
-                    <div
-                      style={{ backgroundColor: targetDoc.hero.accentCardBg }}
-                      className="col-span-4 rounded-xl border border-zinc-200/80 p-4 flex flex-col justify-between overflow-hidden"
-                    >
-                      <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500">
-                        <span>Capsule 04</span>
-                        <span className="font-mono tabular-nums">480 GSM</span>
-                      </div>
-                      <div className="flex items-center justify-center gap-1 my-2">
-                        <div className="w-20 h-20">
-                          <ProductIllustration artworkId="hoodie-obsidian" />
-                        </div>
-                        <div className="w-20 h-20 -ml-5">
-                          <ProductIllustration artworkId="hoodie-sand" />
-                        </div>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-zinc-900">
-                          Heavyweight Fleece
-                        </span>
-                        <span className="text-xs font-mono tabular-nums text-zinc-600">
-                          From $74
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </section>
-            )}
-
-            {/* 2B. TRUST BADGES STRIP */}
-            {trustNode?.visible && (
-              <section
-                onClick={(e) => handleSelectableClick('page-trust-badges', e, targetDoc)}
-                className={`mx-5 mb-4 rounded-lg border border-zinc-200 bg-zinc-50/80 px-4 py-3 grid gap-3 ${
-                  bp === 'mobile' ? 'grid-cols-1' : 'grid-cols-3'
-                } ${
-                  !isPreview && selectedId === 'page-trust-badges'
-                    ? 'ring-2 ring-blue-500'
-                    : !isPreview
-                      ? 'hover:border-blue-300 cursor-pointer'
-                      : ''
-                }`}
-              >
-                {targetDoc.trustBadges.items.map((item, idx) => (
-                  <div key={item.id} className="flex items-center gap-2.5">
-                    <div className="w-7 h-7 rounded-md bg-white border border-zinc-200 flex items-center justify-center text-zinc-700 shrink-0">
-                      {idx === 0 ? (
-                        <Truck className="w-3.5 h-3.5" />
-                      ) : idx === 1 ? (
-                        <RotateCcw className="w-3.5 h-3.5" />
-                      ) : (
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-zinc-900 truncate">
-                        {item.title}
-                      </div>
-                      <div className="text-[11px] text-zinc-500 truncate">
-                        {item.subtitle}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </section>
-            )}
-
-            {/* 2C. FEATURED COLLECTION */}
-            {featuredNode?.visible && (
-              <section
-                onClick={(e) => handleSelectableClick('page-featured-collection', e, targetDoc)}
-                className={`mx-5 mb-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4 ${
-                  !isPreview && selectedId === 'page-featured-collection'
-                    ? 'ring-2 ring-blue-500'
-                    : !isPreview
-                      ? 'hover:border-blue-300 cursor-pointer'
-                      : ''
-                }`}
-              >
-                <div className="flex items-center justify-between mb-3">
-                  <div>
-                    <h2 className="font-display text-sm font-bold text-zinc-950">
-                      {targetDoc.featuredCollection.title}
-                    </h2>
-                    <p className="text-[11px] text-zinc-500">
-                      {targetDoc.featuredCollection.subtitle}
-                    </p>
-                  </div>
-                  <span className="text-[10px] font-mono text-amber-700 bg-amber-100 px-2 py-0.5 rounded">
-                    Pinned Capsule
-                  </span>
-                </div>
-                <div className={`grid gap-3 ${bp === 'mobile' ? 'grid-cols-1' : 'grid-cols-3'}`}>
-                  {targetDoc.featuredCollection.pinnedSkuIds.map((sid) => {
-                    const sku = getSkuById(sid, catalog);
-                    return (
-                      <div
-                        key={sid}
-                        className="bg-white border border-zinc-200 rounded-md p-2.5 flex items-center gap-3"
-                      >
-                        <div className="w-12 h-12 rounded bg-zinc-100 flex items-center justify-center p-1 shrink-0">
-                          <ProductIllustration artworkId={sku.artworkId} />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-semibold text-zinc-900 truncate">
-                            {sku.title}
-                          </div>
-                          <div className="text-[11px] font-mono tabular-nums text-zinc-600">
-                            ${sku.price.toFixed(2)}
-                          </div>
-                        </div>
-                        {isPreview && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onAddToCart(sku, sku.sizes[0]);
-                              onSetCartOpen(true);
-                            }}
-                            className="px-2 py-1 rounded bg-zinc-900 text-white text-[10px] font-semibold"
+                          <div
+                            className={`max-w-sm ${
+                              targetDoc.hero.alignment === 'center'
+                                ? 'text-center mx-auto'
+                                : targetDoc.hero.alignment === 'right'
+                                  ? 'text-right ml-auto'
+                                  : 'text-left'
+                            }`}
                           >
-                            Add
-                          </button>
+                            {editingInlineId === 'hero.headline' && allowInlineAndHandles ? (
+                              <input
+                                type="text"
+                                autoFocus
+                                value={inlineDraft}
+                                onChange={(e) => setInlineDraft(e.target.value)}
+                                onClick={(e) => e.stopPropagation()}
+                                onBlur={() => commitInlineEdit('hero.headline', inlineDraft)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') commitInlineEdit('hero.headline', inlineDraft);
+                                  if (e.key === 'Escape') setEditingInlineId(null);
+                                }}
+                                aria-label="Edit hero headline inline"
+                                className="w-full bg-white border-2 border-blue-500 rounded px-2 py-1 font-bold text-zinc-950 text-lg focus:outline-none"
+                              />
+                            ) : (
+                              <h1
+                                onDoubleClick={(e) =>
+                                  allowInlineAndHandles &&
+                                  startInlineEdit('hero.headline', targetDoc.hero.headline, e)
+                                }
+                                title={!isPreview ? tr(locale, 'inlineEditHint') : undefined}
+                                style={{
+                                  fontSize: `${resolvedHero.headlineSize}px`,
+                                  fontFamily:
+                                    targetDoc.themeTokens.fontHeading === 'Outfit'
+                                      ? 'var(--font-display)'
+                                      : 'var(--font-sans)',
+                                }}
+                                className="font-bold leading-[1.15] tracking-tight text-zinc-950 text-balance"
+                              >
+                                {targetDoc.hero.headline}
+                              </h1>
+                            )}
+
+                            {editingInlineId === 'hero.subtitle' && allowInlineAndHandles ? (
+                              <textarea
+                                rows={2}
+                                autoFocus
+                                value={inlineDraft}
+                                onChange={(e) => setInlineDraft(e.target.value)}
+                                onClick={(e) => e.stopPropagation()}
+                                onBlur={() => commitInlineEdit('hero.subtitle', inlineDraft)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' && !e.shiftKey) {
+                                    e.preventDefault();
+                                    commitInlineEdit('hero.subtitle', inlineDraft);
+                                  }
+                                  if (e.key === 'Escape') setEditingInlineId(null);
+                                }}
+                                aria-label="Edit hero subtitle inline"
+                                className="mt-2 w-full bg-white border-2 border-blue-500 rounded px-2 py-1 text-xs text-zinc-800 focus:outline-none resize-none"
+                              />
+                            ) : (
+                              <p
+                                onDoubleClick={(e) =>
+                                  allowInlineAndHandles &&
+                                  startInlineEdit('hero.subtitle', targetDoc.hero.subtitle, e)
+                                }
+                                title={!isPreview ? tr(locale, 'inlineEditHint') : undefined}
+                                className="mt-2.5 text-xs sm:text-[13px] leading-relaxed text-zinc-600"
+                              >
+                                {targetDoc.hero.subtitle}
+                              </p>
+                            )}
+
+                            {editingInlineId === 'hero.ctaLabel' && allowInlineAndHandles ? (
+                              <input
+                                type="text"
+                                autoFocus
+                                value={inlineDraft}
+                                onChange={(e) => setInlineDraft(e.target.value)}
+                                onClick={(e) => e.stopPropagation()}
+                                onBlur={() => commitInlineEdit('hero.ctaLabel', inlineDraft)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') commitInlineEdit('hero.ctaLabel', inlineDraft);
+                                  if (e.key === 'Escape') setEditingInlineId(null);
+                                }}
+                                aria-label="Edit hero CTA label inline"
+                                className="mt-4 bg-white border-2 border-blue-500 rounded px-3 py-1.5 text-xs font-semibold text-zinc-950 focus:outline-none"
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                onDoubleClick={(e) =>
+                                  allowInlineAndHandles &&
+                                  startInlineEdit('hero.ctaLabel', targetDoc.hero.ctaLabel, e)
+                                }
+                                onClick={(e) => {
+                                  if (isPreview) {
+                                    e.stopPropagation();
+                                    setCategoryFilter('All');
+                                  }
+                                }}
+                                style={{ backgroundColor: targetDoc.hero.ctaBg }}
+                                className="mt-4 px-4 py-2 rounded-md text-xs font-semibold text-white hover:opacity-90 transition-opacity"
+                              >
+                                {targetDoc.hero.ctaLabel}
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="w-full sm:w-44 shrink-0">
+                            <HeroVisualArtwork />
+                          </div>
+                        </div>
+
+                        {bp !== 'mobile' && (
+                          <div
+                            style={{ backgroundColor: targetDoc.hero.accentCardBg }}
+                            className="col-span-4 rounded-xl border border-zinc-200/80 p-4 flex flex-col justify-between overflow-hidden"
+                          >
+                            <div className="flex items-center justify-between text-[11px] font-medium text-zinc-500">
+                              <span>Capsule 04</span>
+                              <span className="font-mono tabular-nums">480 GSM</span>
+                            </div>
+                            <div className="flex items-center justify-center gap-1 my-2">
+                              <div className="w-20 h-20">
+                                <ProductIllustration artworkId="hoodie-obsidian" />
+                              </div>
+                              <div className="w-20 h-20 -ml-5">
+                                <ProductIllustration artworkId="hoodie-sand" />
+                              </div>
+                            </div>
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-semibold text-zinc-900">
+                                Heavyweight Fleece
+                              </span>
+                              <span className="text-xs font-mono tabular-nums text-zinc-600">
+                                From $74
+                              </span>
+                            </div>
+                          </div>
                         )}
                       </div>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
+                    </section>
+                  );
+                }
 
-            {/* 3. PRODUCT CATALOG */}
-            {catalogNode?.visible && (
-              <section
-                onClick={(e) => handleSelectableClick('page-catalog', e, targetDoc)}
-                className={`relative ${
-                  !isPreview && selectedId === 'page-catalog'
-                    ? 'ring-2 ring-inset ring-emerald-500'
-                    : ''
-                }`}
-              >
-                {/* Filters Bar */}
-                {filtersNode?.visible && (
-                  <div
-                    onClick={(e) => handleSelectableClick('page-filters', e, targetDoc)}
-                    className={`px-5 py-3 border-y border-zinc-100 flex flex-wrap items-center justify-between gap-3 bg-white ${
-                      !isPreview && selectedId === 'page-filters'
-                        ? 'ring-2 ring-inset ring-blue-500'
-                        : !isPreview
-                          ? 'hover:bg-zinc-50/70 cursor-pointer'
-                          : ''
-                    }`}
-                  >
-                    <div
-                      className={
-                        targetDoc.filters.styleVariant === 'underline'
-                          ? 'flex items-center gap-4 border-b border-zinc-200'
-                          : 'flex items-center gap-1 bg-zinc-100 p-1 rounded-lg'
-                      }
+                if (sectionId === 'page-trust-badges' && trustNode?.visible) {
+                  return (
+                    <section
+                      key="page-trust-badges"
+                      data-testid="canvas-section-page-trust-badges"
+                      draggable={!isPreview && allowInlineAndHandles && !trustNode.locked}
+                      onDragStart={(e) => {
+                        if (isPreview || !allowInlineAndHandles) return;
+                        setDraggedSectionId('page-trust-badges');
+                        e.dataTransfer.setData('application/x-store-section', 'page-trust-badges');
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragEnd={() => {
+                        setDraggedSectionId(null);
+                        setDragOverSectionSlot(null);
+                      }}
+                      onClick={(e) => handleSelectableClick('page-trust-badges', e, targetDoc)}
+                      className={`relative mx-5 my-2 rounded-lg border border-zinc-200 bg-zinc-50/80 px-4 py-3 grid gap-3 ${
+                        bp === 'mobile' ? 'grid-cols-1' : 'grid-cols-3'
+                      } ${
+                        !isPreview && selectedId === 'page-trust-badges'
+                          ? 'ring-2 ring-blue-500'
+                          : !isPreview
+                            ? 'hover:border-blue-300 cursor-pointer'
+                            : ''
+                      }`}
                     >
-                      {(['All', 'Sneakers', 'Hoodies', 'Sale'] as const).map((cat) => (
-                        <button
-                          key={cat}
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setCategoryFilter(cat);
-                          }}
-                          className={
-                            targetDoc.filters.styleVariant === 'underline'
-                              ? `pb-1.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
-                                  categoryFilter === cat
-                                    ? 'border-zinc-950 text-zinc-950'
-                                    : 'border-transparent text-zinc-500 hover:text-zinc-900'
-                                }`
-                              : `px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
-                                  categoryFilter === cat
-                                    ? 'bg-white text-zinc-950 shadow-sm'
-                                    : 'text-zinc-600 hover:text-zinc-900'
-                                }`
-                          }
-                        >
-                          {cat === 'Sale' ? 'On Sale' : cat}
-                        </button>
+                      {renderSectionToolbar('page-trust-badges', orderIdx)}
+                      {targetDoc.trustBadges.items.map((item, idx) => (
+                        <div key={item.id} className="flex items-center gap-2.5">
+                          <div className="w-7 h-7 rounded-md bg-white border border-zinc-200 flex items-center justify-center text-zinc-700 shrink-0">
+                            {idx === 0 ? (
+                              <Truck className="w-3.5 h-3.5" />
+                            ) : idx === 1 ? (
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            ) : (
+                              <ShieldCheck className="w-3.5 h-3.5" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-zinc-900 truncate">
+                              {item.title}
+                            </div>
+                            <div className="text-[11px] text-zinc-500 truncate">
+                              {item.subtitle}
+                            </div>
+                          </div>
+                        </div>
                       ))}
-                    </div>
+                    </section>
+                  );
+                }
 
-                    <div className="flex items-center gap-2">
-                      {targetDoc.filters.showSearchInput && (
-                        <div className="relative">
-                          <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <input
-                            type="text"
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            onClick={(e) => e.stopPropagation()}
-                            placeholder="Search catalog..."
-                            aria-label="Search catalog products"
-                            className="pl-8 pr-3 py-1.5 text-xs rounded-md border border-zinc-200 bg-zinc-50 text-zinc-800 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400 w-36"
-                          />
+                if (sectionId === 'page-featured-collection' && featuredNode?.visible) {
+                  return (
+                    <section
+                      key="page-featured-collection"
+                      data-testid="canvas-section-page-featured-collection"
+                      draggable={!isPreview && allowInlineAndHandles && !featuredNode.locked}
+                      onDragStart={(e) => {
+                        if (isPreview || !allowInlineAndHandles) return;
+                        setDraggedSectionId('page-featured-collection');
+                        e.dataTransfer.setData('application/x-store-section', 'page-featured-collection');
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragEnd={() => {
+                        setDraggedSectionId(null);
+                        setDragOverSectionSlot(null);
+                      }}
+                      onClick={(e) => handleSelectableClick('page-featured-collection', e, targetDoc)}
+                      className={`relative mx-5 my-2 rounded-lg border border-zinc-200 bg-zinc-50 p-4 ${
+                        !isPreview && selectedId === 'page-featured-collection'
+                          ? 'ring-2 ring-blue-500'
+                          : !isPreview
+                            ? 'hover:border-blue-300 cursor-pointer'
+                            : ''
+                      }`}
+                    >
+                      {renderSectionToolbar('page-featured-collection', orderIdx)}
+                      <div className="flex items-center justify-between mb-3">
+                        <div>
+                          <h2 className="font-display text-sm font-bold text-zinc-950">
+                            {targetDoc.featuredCollection.title}
+                          </h2>
+                          <p className="text-[11px] text-zinc-500">
+                            {targetDoc.featuredCollection.subtitle}
+                          </p>
+                        </div>
+                        <span className="text-[10px] font-mono text-amber-700 bg-amber-100 px-2 py-0.5 rounded">
+                          {locale === 'ru' ? 'Закрепленная капсула' : 'Pinned Capsule'}
+                        </span>
+                      </div>
+                      <div className={`grid gap-3 ${bp === 'mobile' ? 'grid-cols-1' : 'grid-cols-3'}`}>
+                        {targetDoc.featuredCollection.pinnedSkuIds.map((sid) => {
+                          const sku = getSkuById(sid, catalog);
+                          return (
+                            <div
+                              key={sid}
+                              className="bg-white border border-zinc-200 rounded-md p-2.5 flex items-center gap-3"
+                            >
+                              <div className="w-12 h-12 rounded bg-zinc-100 flex items-center justify-center p-1 shrink-0">
+                                <ProductIllustration artworkId={sku.artworkId} />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-semibold text-zinc-900 truncate">
+                                  {sku.title}
+                                </div>
+                                <div className="text-[11px] font-mono tabular-nums text-zinc-600">
+                                  ${sku.price.toFixed(2)}
+                                </div>
+                              </div>
+                              {isPreview && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onAddToCart(sku, sku.sizes[0]);
+                                    onSetCartOpen(true);
+                                  }}
+                                  className="px-2 py-1 rounded bg-zinc-900 text-white text-[10px] font-semibold"
+                                >
+                                  {tr(locale, 'addBtn')}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  );
+                }
+
+                if (sectionId === 'page-catalog' && catalogNode?.visible) {
+                  return (
+                    <section
+                      key="page-catalog"
+                      ref={isSecondaryFrame ? undefined : catalogSectionRef}
+                      data-testid="canvas-section-page-catalog"
+                      draggable={!isPreview && allowInlineAndHandles && !catalogNode.locked}
+                      onDragStart={(e) => {
+                        if (isPreview || !allowInlineAndHandles) return;
+                        setDraggedSectionId('page-catalog');
+                        e.dataTransfer.setData('application/x-store-section', 'page-catalog');
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragEnd={() => {
+                        setDraggedSectionId(null);
+                        setDragOverSectionSlot(null);
+                      }}
+                      onClick={(e) => handleSelectableClick('page-catalog', e, targetDoc)}
+                      className={`relative ${
+                        !isPreview && selectedId === 'page-catalog'
+                          ? 'ring-2 ring-inset ring-emerald-500'
+                          : ''
+                      }`}
+                    >
+                      {renderSectionToolbar('page-catalog', orderIdx)}
+                      {/* Filters Bar */}
+                      {filtersNode?.visible && (
+                        <div
+                          onClick={(e) => handleSelectableClick('page-filters', e, targetDoc)}
+                          className={`px-5 py-3 border-y border-zinc-100 flex flex-wrap items-center justify-between gap-3 bg-white ${
+                            !isPreview && selectedId === 'page-filters'
+                              ? 'ring-2 ring-inset ring-blue-500'
+                              : !isPreview
+                                ? 'hover:bg-zinc-50/70 cursor-pointer'
+                                : ''
+                          }`}
+                        >
+                          <div
+                            className={
+                              targetDoc.filters.styleVariant === 'underline'
+                                ? 'flex items-center gap-4 border-b border-zinc-200'
+                                : 'flex items-center gap-1 bg-zinc-100 p-1 rounded-lg'
+                            }
+                          >
+                            {(['All', 'Sneakers', 'Hoodies', 'Sale'] as const).map((cat) => (
+                              <button
+                                key={cat}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setCategoryFilter(cat);
+                                }}
+                                className={
+                                  targetDoc.filters.styleVariant === 'underline'
+                                    ? `pb-1.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
+                                        categoryFilter === cat
+                                          ? 'border-zinc-950 text-zinc-950'
+                                          : 'border-transparent text-zinc-500 hover:text-zinc-900'
+                                      }`
+                                    : `px-3 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                                        categoryFilter === cat
+                                          ? 'bg-white text-zinc-950 shadow-sm'
+                                          : 'text-zinc-600 hover:text-zinc-900'
+                                      }`
+                                }
+                              >
+                                {locale === 'ru'
+                                  ? cat === 'All'
+                                    ? 'Все'
+                                    : cat === 'Sneakers'
+                                      ? 'Кроссовки'
+                                      : cat === 'Hoodies'
+                                        ? 'Худи'
+                                        : 'Скидки'
+                                  : cat === 'Sale'
+                                    ? 'On Sale'
+                                    : cat}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            {targetDoc.filters.showSearchInput && (
+                              <div className="relative">
+                                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  ref={isSecondaryFrame ? undefined : catalogSearchRef}
+                                  type="text"
+                                  value={searchQuery}
+                                  onChange={(e) => setSearchQuery(e.target.value)}
+                                  onClick={(e) => e.stopPropagation()}
+                                  placeholder={locale === 'ru' ? 'Поиск товаров...' : 'Search catalog...'}
+                                  aria-label="Search catalog products"
+                                  className="pl-8 pr-3 py-1.5 text-xs rounded-md border border-zinc-200 bg-zinc-50 text-zinc-800 placeholder:text-zinc-400 focus:outline-none focus:border-zinc-400 w-36"
+                                />
+                              </div>
+                            )}
+                            {targetDoc.filters.showSortSelect && (
+                              <select
+                                value={sortBy}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
+                                aria-label="Sort catalog"
+                                className="px-2.5 py-1.5 text-xs rounded-md border border-zinc-200 bg-white text-zinc-700 focus:outline-none focus:border-zinc-400"
+                              >
+                                <option value="featured">{locale === 'ru' ? 'Популярные' : 'Featured'}</option>
+                                <option value="price-asc">{locale === 'ru' ? 'Цена: по возр.' : 'Price: Low to High'}</option>
+                                <option value="price-desc">{locale === 'ru' ? 'Цена: по убыв.' : 'Price: High to Low'}</option>
+                                <option value="atc">{locale === 'ru' ? 'Топ конверсия' : 'Top Converting'}</option>
+                              </select>
+                            )}
+                          </div>
                         </div>
                       )}
-                      {targetDoc.filters.showSortSelect && (
-                        <select
-                          value={sortBy}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                          aria-label="Sort catalog"
-                          className="px-2.5 py-1.5 text-xs rounded-md border border-zinc-200 bg-white text-zinc-700 focus:outline-none focus:border-zinc-400"
-                        >
-                          <option value="featured">Featured</option>
-                          <option value="price-asc">Price: Low to High</option>
-                          <option value="price-desc">Price: High to Low</option>
-                          <option value="atc">Top Converting</option>
-                        </select>
-                      )}
-                    </div>
-                  </div>
-                )}
 
                 {/* ITEM GRID */}
                 {gridNode?.visible && (
@@ -1615,6 +1889,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                               draggable={!isPreview && !node?.locked && !isSecondaryFrame && !isVirtual}
                               onDragStart={(e) => {
                                 if (isPreview || isVirtual) return;
+                                e.stopPropagation();
                                 setDraggedCardId(cardId);
                                 e.dataTransfer.setData('application/store-card-id', cardId);
                                 e.dataTransfer.effectAllowed = 'move';
@@ -1629,6 +1904,13 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                               }}
                               onDrop={(e) => {
                                 if (isPreview || isVirtual) return;
+                                const blockId = e.dataTransfer.getData('application/x-store-block');
+                                if (blockId) {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  onDropBlockAtSectionIndex(blockId, idx);
+                                  return;
+                                }
                                 e.preventDefault();
                                 e.stopPropagation();
                                 setDragOverCardId(null);
@@ -1749,8 +2031,45 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                                   role="toolbar"
                                   aria-label="Selected card actions"
                                   onClick={(e) => e.stopPropagation()}
-                                  className="absolute -top-10 left-0 bg-[#14171D] text-zinc-100 border border-white/15 rounded-md shadow-xl px-1.5 py-1 flex items-center gap-0.5 z-30 whitespace-nowrap"
+                                  className="absolute -top-10 left-0 bg-[#14171D] text-zinc-100 border border-white/15 rounded-md shadow-xl px-1.5 py-1 flex items-center gap-1 z-30 whitespace-nowrap"
                                 >
+                                  <select
+                                    value={card.preset}
+                                    onChange={(e) =>
+                                      onUpdateDoc((prev) => ({
+                                        ...prev,
+                                        cards: {
+                                          ...prev.cards,
+                                          [cardId]: applySmartCardPreset(
+                                            prev.cards[cardId],
+                                            e.target.value as SmartCardPreset,
+                                          ),
+                                        },
+                                      }))
+                                    }
+                                    aria-label="Quick card preset"
+                                    title={tr(locale, 'presetQuickLabel')}
+                                    className="bg-[#0E1014] border border-white/15 rounded px-1 py-0.5 text-[10px] text-zinc-100 max-w-[82px]"
+                                  >
+                                    <option value="minimal">{tr(locale, 'presetMinimal')}</option>
+                                    <option value="marketplace">{tr(locale, 'presetMarket')}</option>
+                                    <option value="quick-order">{tr(locale, 'presetQuickBuy')}</option>
+                                    <option value="editorial">{tr(locale, 'presetEditorial')}</option>
+                                  </select>
+                                  <select
+                                    value={card.skuId}
+                                    onChange={(e) => onSwapCardSku(cardId, e.target.value)}
+                                    aria-label="Quick card SKU"
+                                    title={tr(locale, 'skuQuickLabel')}
+                                    className="bg-[#0E1014] border border-white/15 rounded px-1 py-0.5 text-[10px] text-zinc-100 max-w-[92px]"
+                                  >
+                                    {catalog.map((item) => (
+                                      <option key={item.id} value={item.id}>
+                                        {item.title}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <span className="w-px h-3.5 bg-white/15 mx-0.5" />
                                   <button
                                     type="button"
                                     title="Duplicate card (Cmd+D)"
@@ -1854,70 +2173,132 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                                   </span>
                                 )}
 
-                                {/* Actionable Heatmap Conversion Layer */}
-                                {isHeatmap && (
-                                  <div
-                                    onClick={(e) => e.stopPropagation()}
-                                    className={`absolute inset-0 bg-gradient-to-t ${heatmapBg} border rounded-md p-1.5 flex flex-col justify-between`}
+                                {/* Preview Wishlist Toggle Button */}
+                                {isPreview && !isHeatmap && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Toggle wishlist for ${sku.title}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onToggleWishlist(sku.id);
+                                    }}
+                                    className="absolute top-2 right-2 p-1.5 rounded-full bg-white/90 border border-zinc-200 shadow-sm hover:scale-105 transition-transform z-10"
                                   >
-                                    <div className="flex items-center justify-between gap-1">
-                                      <span
-                                        className={`px-1.5 py-0.5 rounded text-[9px] font-semibold ${
-                                          tier === 'high'
-                                            ? 'bg-emerald-600 text-white'
-                                            : tier === 'medium'
-                                              ? 'bg-amber-500 text-zinc-950'
-                                              : 'bg-rose-600 text-white'
-                                        }`}
-                                      >
-                                        {tier === 'high'
-                                          ? 'High'
-                                          : tier === 'medium'
-                                            ? 'Warm'
-                                            : 'Low ATC'}
-                                      </span>
-                                      <span className="px-1.5 py-0.5 rounded bg-zinc-950/85 text-white font-mono text-[9px] tabular-nums">
-                                        Opp {opportunityScore}
-                                      </span>
-                                    </div>
-
-                                    {/* 1-click Actionable CRO buttons */}
-                                    <div className="flex flex-wrap items-center gap-1 justify-center">
-                                      <button
-                                        type="button"
-                                        title="Pin card to top of grid"
-                                        onClick={() => onQuickOptimizeCard(cardId, 'pin-top')}
-                                        className="px-1 py-0.5 rounded bg-zinc-950/90 hover:bg-blue-600 text-white text-[9px] font-medium flex items-center gap-0.5"
-                                      >
-                                        <ArrowUp className="w-2.5 h-2.5" />
-                                        <span>Top</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        title="Switch card to Quick Buy preset"
-                                        onClick={() => onQuickOptimizeCard(cardId, 'quick-buy')}
-                                        className="px-1 py-0.5 rounded bg-zinc-950/90 hover:bg-emerald-600 text-white text-[9px] font-medium flex items-center gap-0.5"
-                                      >
-                                        <Zap className="w-2.5 h-2.5" />
-                                        <span>Quick</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        title="Enable sale badge"
-                                        onClick={() => onQuickOptimizeCard(cardId, 'enable-badge')}
-                                        className="px-1 py-0.5 rounded bg-zinc-950/90 hover:bg-amber-600 text-white text-[9px] font-medium flex items-center gap-0.5"
-                                      >
-                                        <Tag className="w-2.5 h-2.5" />
-                                        <span>Badge</span>
-                                      </button>
-                                    </div>
-
-                                    <div className="flex items-center justify-between text-[9px] font-mono tabular-nums bg-zinc-950/80 text-zinc-100 px-1.5 py-0.5 rounded">
-                                      <span>{sku.analytics.addToCartRate}% ATC</span>
-                                      <span>${sku.analytics.revenue.toLocaleString()}</span>
-                                    </div>
-                                  </div>
+                                    <Heart
+                                      className={`w-3.5 h-3.5 ${
+                                        wishlist.includes(sku.id)
+                                          ? 'fill-rose-500 text-rose-500'
+                                          : 'text-zinc-600'
+                                      }`}
+                                    />
+                                  </button>
                                 )}
+
+                                {/* Actionable Heatmap Conversion Layer */}
+                                {isHeatmap && (() => {
+                                  const isMissedDemand =
+                                    sku.analytics.views > 2000 && sku.analytics.addToCartRate < 9;
+                                  const usedSkuIds = new Set(
+                                    Object.values(targetDoc.cards).map((c) => c.skuId),
+                                  );
+                                  const topReserveSku =
+                                    [...catalog]
+                                      .filter((s) => s.id !== sku.id && s.stock > 0 && !usedSkuIds.has(s.id))
+                                      .sort((a, b) => b.analytics.addToCartRate - a.analytics.addToCartRate)[0] ??
+                                    [...catalog]
+                                      .filter((s) => s.id !== sku.id && s.stock > 0)
+                                      .sort((a, b) => b.analytics.addToCartRate - a.analytics.addToCartRate)[0];
+
+                                  return (
+                                    <div
+                                      onClick={(e) => e.stopPropagation()}
+                                      className={`absolute inset-0 bg-gradient-to-t ${heatmapBg} border rounded-md p-1.5 flex flex-col justify-between`}
+                                    >
+                                      <div className="flex items-center justify-between gap-1">
+                                        <span
+                                          className={`px-1.5 py-0.5 rounded text-[9px] font-semibold ${
+                                            tier === 'high'
+                                              ? 'bg-emerald-600 text-white'
+                                              : tier === 'medium'
+                                                ? 'bg-amber-500 text-zinc-950'
+                                                : 'bg-rose-600 text-white'
+                                          }`}
+                                        >
+                                          {tier === 'high'
+                                            ? 'High'
+                                            : tier === 'medium'
+                                              ? 'Warm'
+                                              : 'Low ATC'}
+                                        </span>
+                                        <span className="px-1.5 py-0.5 rounded bg-zinc-950/85 text-white font-mono text-[9px] tabular-nums">
+                                          Opp {opportunityScore}
+                                        </span>
+                                      </div>
+
+                                      {/* Milestone 4.2 Missed Demand Opportunity Callout */}
+                                      {isMissedDemand ? (
+                                        <div
+                                          data-testid={`missed-demand-${cardId}`}
+                                          className="rounded bg-rose-950/90 border border-rose-400/50 px-1.5 py-1 text-center space-y-1"
+                                        >
+                                          <div className="text-[9px] font-semibold text-rose-200 uppercase tracking-wide">
+                                            {tr(locale, 'missedDemand')}
+                                          </div>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              if (card.preset !== 'quick-order') {
+                                                onQuickOptimizeCard(cardId, 'quick-buy');
+                                              } else if (topReserveSku) {
+                                                onSwapCardSku(cardId, topReserveSku.id);
+                                              }
+                                            }}
+                                            className="w-full py-0.5 px-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[9px] font-semibold"
+                                          >
+                                            {card.preset !== 'quick-order'
+                                              ? tr(locale, 'enableQuickBuy')
+                                              : tr(locale, 'swapTopSku')}
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <div className="flex flex-wrap items-center gap-1 justify-center">
+                                          <button
+                                            type="button"
+                                            title="Pin card to top of grid"
+                                            onClick={() => onQuickOptimizeCard(cardId, 'pin-top')}
+                                            className="px-1 py-0.5 rounded bg-zinc-950/90 hover:bg-blue-600 text-white text-[9px] font-medium flex items-center gap-0.5"
+                                          >
+                                            <ArrowUp className="w-2.5 h-2.5" />
+                                            <span>Top</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            title="Switch card to Quick Buy preset"
+                                            onClick={() => onQuickOptimizeCard(cardId, 'quick-buy')}
+                                            className="px-1 py-0.5 rounded bg-zinc-950/90 hover:bg-emerald-600 text-white text-[9px] font-medium flex items-center gap-0.5"
+                                          >
+                                            <Zap className="w-2.5 h-2.5" />
+                                            <span>Quick</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            title="Enable sale badge"
+                                            onClick={() => onQuickOptimizeCard(cardId, 'enable-badge')}
+                                            className="px-1 py-0.5 rounded bg-zinc-950/90 hover:bg-amber-600 text-white text-[9px] font-medium flex items-center gap-0.5"
+                                          >
+                                            <Tag className="w-2.5 h-2.5" />
+                                            <span>Badge</span>
+                                          </button>
+                                        </div>
+                                      )}
+
+                                      <div className="flex items-center justify-between text-[9px] font-mono tabular-nums bg-zinc-950/80 text-zinc-100 px-1.5 py-0.5 rounded">
+                                        <span>{sku.analytics.addToCartRate}% ATC</span>
+                                        <span>${sku.analytics.revenue.toLocaleString()}</span>
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
                               </div>
 
                               {/* Card Metadata & Price */}
@@ -2103,9 +2484,30 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                     )}
                   </div>
                 )}
-              </section>
-            )}
-          </>
+                    </section>
+                  );
+                }
+
+                return null;
+              };
+
+              return (
+                <>
+                  {targetDoc.pageOrder.map((secId, idx) => {
+                    const secEl = renderPageSection(secId, idx);
+                    if (!secEl) return null;
+                    return (
+                      <React.Fragment key={secId}>
+                        {renderSectionDropZone(idx)}
+                        {secEl}
+                      </React.Fragment>
+                    );
+                  })}
+                  {renderSectionDropZone(targetDoc.pageOrder.length)}
+                </>
+              );
+            })()}
+          </div>
         )}
 
         {/* 4. GLOBAL FOOTER */}
@@ -2130,7 +2532,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
               <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                 <input
                   type="email"
-                  placeholder="Drop alerts email..."
+                  placeholder={locale === 'ru' ? 'Email для дропов...' : 'Drop alerts email...'}
                   aria-label="Newsletter email"
                   className="px-3 py-1.5 rounded-md border border-zinc-300 bg-white text-zinc-900 text-xs w-40"
                 />
@@ -2138,7 +2540,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                   type="button"
                   className="px-3 py-1.5 rounded-md bg-zinc-900 text-white font-medium text-xs"
                 >
-                  Join
+                  {locale === 'ru' ? 'Подписка' : 'Join'}
                 </button>
               </div>
             )}
@@ -2179,8 +2581,12 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
               <div className="flex items-center justify-between text-zinc-700 mb-1">
                 <span>
                   {cartSummary.remainingForFreeShipping === 0
-                    ? 'Free express shipping unlocked'
-                    : `Add $${cartSummary.remainingForFreeShipping.toFixed(2)} for free shipping`}
+                    ? locale === 'ru'
+                      ? 'Бесплатная экспресс-доставка открыта'
+                      : 'Free express shipping unlocked'
+                    : locale === 'ru'
+                      ? `Ещё $${cartSummary.remainingForFreeShipping.toFixed(2)} до бесплатной доставки`
+                      : `Add $${cartSummary.remainingForFreeShipping.toFixed(2)} for free shipping`}
                 </span>
                 <span className="font-mono tabular-nums text-[11px] text-zinc-500">
                   {cartSummary.freeShippingProgress}%
@@ -2199,22 +2605,26 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                 <div className="py-10 text-center space-y-2">
                   <CheckCircle2 className="w-9 h-9 text-emerald-600 mx-auto" />
                   <div className="text-sm font-semibold text-zinc-900">
-                    Order #1048 Confirmed
+                    {locale === 'ru' ? 'Заказ #1048 подтверждён' : 'Order #1048 Confirmed'}
                   </div>
                   <p className="text-xs text-zinc-500">
-                    Simulated checkout flow succeeded inside Store Engine Preview.
+                    {locale === 'ru'
+                      ? 'Тестовое оформление заказа в режиме Превью прошло успешно.'
+                      : 'Simulated checkout flow succeeded inside Store Engine Preview.'}
                   </p>
                   <button
                     type="button"
                     onClick={() => setCheckoutDone(false)}
                     className="mt-2 px-3 py-1.5 text-xs font-medium bg-zinc-900 text-white rounded-md"
                   >
-                    Continue Testing
+                    {locale === 'ru' ? 'Продолжить тест' : 'Continue Testing'}
                   </button>
                 </div>
               ) : cart.length === 0 ? (
                 <div className="py-8 text-center text-xs text-zinc-500">
-                  Your bag is empty. Click Add to Cart on any product card in Preview mode.
+                  {locale === 'ru'
+                    ? 'Корзина пуста. Нажмите «Добавить в корзину» на любой карточке в режиме Превью.'
+                    : 'Your bag is empty. Click Add to Cart on any product card in Preview mode.'}
                 </div>
               ) : (
                 cart.map((item) => {
@@ -2269,7 +2679,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                             }
                             className="text-[11px] text-zinc-400 hover:text-rose-600"
                           >
-                            Remove
+                            {locale === 'ru' ? 'Удалить' : 'Remove'}
                           </button>
                         </div>
                       </div>
@@ -2283,7 +2693,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                 <div className="pt-2 border-t border-zinc-100">
                   <div className="text-[11px] font-semibold text-zinc-800 mb-2 flex items-center gap-1">
                     <Sparkles className="w-3 h-3 text-blue-600" />
-                    <span>Complete Your Look</span>
+                    <span>{locale === 'ru' ? 'Дополните образ' : 'Complete Your Look'}</span>
                   </div>
                   <div className="space-y-1.5">
                     {crossSells.map((cs) => (
@@ -2309,7 +2719,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                           onClick={() => onAddToCart(cs, cs.sizes[0])}
                           className="px-2 py-1 rounded bg-zinc-900 hover:bg-zinc-800 text-white text-[10px] font-semibold shrink-0"
                         >
-                          + Add
+                          {locale === 'ru' ? '+ Взять' : '+ Add'}
                         </button>
                       </div>
                     ))}
@@ -2332,7 +2742,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                       type="text"
                       value={promoCodeInput}
                       onChange={(e) => setPromoCodeInput(e.target.value)}
-                      placeholder="Promo (try KINETIC15)"
+                      placeholder={locale === 'ru' ? 'Промокод (KINETIC15)' : 'Promo (try KINETIC15)'}
                       aria-label="Promo code"
                       className="flex-1 px-2.5 py-1 rounded border border-zinc-300 bg-white text-xs text-zinc-900 placeholder:text-zinc-400"
                     />
@@ -2340,7 +2750,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                       type="submit"
                       className="px-2.5 py-1 rounded bg-zinc-200 hover:bg-zinc-300 text-zinc-900 text-xs font-medium"
                     >
-                      Apply
+                      {locale === 'ru' ? 'Применить' : 'Apply'}
                     </button>
                   </form>
                 )}
@@ -2355,7 +2765,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                 )}
 
                 <div className="flex items-center justify-between text-sm">
-                  <span className="text-zinc-600">Total</span>
+                  <span className="text-zinc-600">{locale === 'ru' ? 'Итого' : 'Total'}</span>
                   <span className="font-bold font-mono tabular-nums text-zinc-950">
                     ${cartSummary.finalTotal.toFixed(2)}
                   </span>
@@ -2451,7 +2861,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
           )}
           {isPreview && (
             <div className="px-2 py-0.5 rounded bg-blue-500/15 border border-blue-500/30 text-[10px] text-blue-300 font-medium whitespace-nowrap hidden lg:block">
-              Preview · Click card for PDP · Promo: KINETIC15
+              {tr(locale, 'previewHintBanner')}
             </div>
           )}
         </div>
@@ -2478,7 +2888,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
             <div className="space-y-3 mx-auto">
               <div className="flex items-center justify-center gap-3 text-xs">
                 <span className="font-mono text-zinc-400">
-                  A/B Compare ({tr(locale, 'estAtc')}):
+                  {tr(locale, 'abCompareLabel')} ({tr(locale, 'estAtc')}):
                 </span>
                 <span
                   className={`font-mono font-semibold tabular-nums px-2 py-0.5 rounded ${

@@ -8,6 +8,7 @@ import {
   FileText,
   Filter,
   Globe,
+  GripVertical,
   LayoutGrid,
   Lock,
   Megaphone,
@@ -35,6 +36,7 @@ interface HierarchyPanelProps {
   onToggleVisibility: (nodeId: string) => void;
   onToggleLock: (nodeId: string) => void;
   onAddQuickCard: () => void;
+  onReorderSection: (sourceSectionId: string, targetSectionId: string) => void;
 }
 
 export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
@@ -47,12 +49,15 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
   onToggleVisibility,
   onToggleLock,
   onAddQuickCard,
+  onReorderSection,
 }) => {
   const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({
     'page-catalog': true,
     'page-grid': true,
   });
+  const [draggedSectionId, setDraggedSectionId] = useState<string | null>(null);
+  const [dragOverSectionId, setDragOverSectionId] = useState<string | null>(null);
 
   const toggleExpand = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -103,14 +108,48 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
     });
   };
 
-  const renderNodeRow = (node: StoreNode, depth: number) => {
+  const renderNodeRow = (node: StoreNode, depth: number, isPageSection = false) => {
     if (!matchesQuery(node)) return null;
     const hasChildren = node.childrenIds.length > 0;
     const isExpanded = query.trim().length > 0 || !!expanded[node.id];
     const isSelected = selectedId === node.id;
+    const isDropTarget = isPageSection && dragOverSectionId === node.id && draggedSectionId !== node.id;
 
     return (
-      <div key={node.id}>
+      <div
+        key={node.id}
+        data-testid={isPageSection ? `hierarchy-section-${node.id}` : undefined}
+        draggable={isPageSection && !node.locked}
+        onDragStart={(e) => {
+          if (!isPageSection) return;
+          setDraggedSectionId(node.id);
+          e.dataTransfer.setData('application/x-store-section', node.id);
+          e.dataTransfer.effectAllowed = 'move';
+        }}
+        onDragOver={(e) => {
+          if (!isPageSection) return;
+          e.preventDefault();
+          if (dragOverSectionId !== node.id) setDragOverSectionId(node.id);
+        }}
+        onDragLeave={() => {
+          if (isPageSection && dragOverSectionId === node.id) setDragOverSectionId(null);
+        }}
+        onDrop={(e) => {
+          if (!isPageSection) return;
+          e.preventDefault();
+          const src = e.dataTransfer.getData('application/x-store-section') || draggedSectionId;
+          setDragOverSectionId(null);
+          setDraggedSectionId(null);
+          if (src && src !== node.id) {
+            onReorderSection(src, node.id);
+          }
+        }}
+        onDragEnd={() => {
+          setDraggedSectionId(null);
+          setDragOverSectionId(null);
+        }}
+        className={isDropTarget ? 'border-t-2 border-blue-500 pt-0.5' : ''}
+      >
         <div
           className={`group flex items-center justify-between pr-2 py-1 rounded text-xs cursor-pointer transition-colors ${
             isSelected
@@ -129,6 +168,9 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
             }}
             className="flex items-center gap-1.5 min-w-0 flex-1 text-left focus:outline-none"
           >
+            {isPageSection && (
+              <GripVertical className="w-3 h-3 text-zinc-600 group-hover:text-zinc-400 shrink-0 -ml-1 cursor-grab" />
+            )}
             {hasChildren ? (
               <span
                 role="button"
@@ -144,7 +186,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
                 )}
               </span>
             ) : (
-              <span className="w-3 shrink-0" />
+              !isPageSection && <span className="w-3 shrink-0" />
             )}
 
             <span className="shrink-0">{getNodeIcon(node)}</span>
@@ -195,7 +237,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
           <div className="mt-0.5 space-y-0.5">
             {node.childrenIds.map((cid) => {
               const child = doc.nodes[cid];
-              return child ? renderNodeRow(child, depth + 1) : null;
+              return child ? renderNodeRow(child, depth + 1, false) : null;
             })}
           </div>
         )}
@@ -246,7 +288,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
           <div className="space-y-0.5">
             {doc.globalOrder.map((gid) => {
               const node = doc.nodes[gid];
-              return node ? renderNodeRow(node, 0) : null;
+              return node ? renderNodeRow(node, 0, false) : null;
             })}
           </div>
         </div>
@@ -259,7 +301,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
           <div className="space-y-0.5">
             {doc.pageOrder.map((pid) => {
               const node = doc.nodes[pid];
-              return node ? renderNodeRow(node, 0) : null;
+              return node ? renderNodeRow(node, 0, true) : null;
             })}
           </div>
         </div>

@@ -14,17 +14,21 @@ import {
   createHistory,
   deleteCardNode,
   duplicateCardNode,
+  estimateMonthlyRevenueLift,
   formatUnitValue,
   generateReactStorefrontCode,
   generateStandaloneHtmlBundle,
   getBreadcrumbPath,
   getCrossSellSuggestions,
+  insertSectionAt,
   migrateStoreDocument,
   moveCardNode,
+  movePageSection,
   parseCatalogCsv,
   pushHistory,
   redoHistory,
   reorderCardToIndex,
+  reorderPageSection,
   resolveBindingValue,
   resolveCardEffectiveStyles,
   resolveCardRenderState,
@@ -293,4 +297,110 @@ test('estimated storefront ATC% reflects quick-order and badge uplift and AI rec
   assert.ok(migrated.checkout.ctaLabel);
   assert.equal(migrated.webhooks.target, 'telegram');
 });
+
+test('reorderPageSection, movePageSection, and insertSectionAt mutate pageOrder cleanly and immutably', () => {
+  const doc = createInitialStoreDocument();
+  assert.deepEqual(doc.pageOrder, [
+    'page-hero',
+    'page-trust-badges',
+    'page-featured-collection',
+    'page-catalog',
+  ]);
+
+  const reordered = reorderPageSection(doc, 'page-catalog', 'page-hero');
+  assert.deepEqual(reordered.pageOrder, [
+    'page-catalog',
+    'page-hero',
+    'page-trust-badges',
+    'page-featured-collection',
+  ]);
+  // Original untouched
+  assert.equal(doc.pageOrder[0], 'page-hero');
+
+  const movedDown = movePageSection(reordered, 'page-catalog', 'down');
+  assert.equal(movedDown.pageOrder[1], 'page-catalog');
+
+  // When hidden sections sit between page-hero and page-catalog, moving page-hero down jumps past them
+  const heroMovedPastHidden = movePageSection(doc, 'page-hero', 'down');
+  assert.equal(
+    heroMovedPastHidden.pageOrder.indexOf('page-hero') >
+      heroMovedPastHidden.pageOrder.indexOf('page-catalog'),
+    true,
+  );
+
+  const inserted = insertSectionAt(doc, 'page-trust-badges', 0);
+  assert.equal(inserted.nodes['page-trust-badges'].visible, true);
+  assert.equal(inserted.pageOrder[0], 'page-trust-badges');
+
+  const tickerInserted = insertSectionAt(doc, 'global-promo-ticker', 0);
+  assert.equal(tickerInserted.nodes['global-promo-ticker'].visible, true);
+});
+
+test('calculateCartSummary includes variant priceDelta and estimateMonthlyRevenueLift computes positive lift', () => {
+  // sku-01 base $128 + v-ar-blue priceDelta +$10 = $138 * 2 = $276
+  const summary = calculateCartSummary(
+    [{ skuId: 'sku-01', variantId: 'v-ar-blue', size: '42', quantity: 2 }],
+    300,
+    PRODUCT_CATALOG,
+  );
+  assert.equal(summary.subtotal, 276);
+  assert.equal(summary.finalTotal, 276);
+  assert.equal(summary.remainingForFreeShipping, 24);
+
+  const baseDoc = createInitialStoreDocument();
+  const optimizedDoc = applyAiRecommendationsToDoc(
+    baseDoc,
+    {
+      summary: 'Boost conversion',
+      heroSuggestion: {
+        headline: 'High Velocity Drop',
+        subtitle: 'Limited release',
+        ctaLabel: 'Shop Now',
+      },
+      cardRecommendations: [
+        {
+          cardId: 'card-6',
+          skuTitle: 'Ash Heather Studio Hoodie',
+          recommendedPreset: 'quick-order',
+          enableBadge: true,
+          moveToTop: true,
+          replacementSkuId: 'sku-03',
+          replacementSkuTitle: 'Court High Cobalt',
+          reason: 'Higher ATC SKU',
+        },
+      ],
+    },
+    PRODUCT_CATALOG,
+  );
+
+  const lift = estimateMonthlyRevenueLift(baseDoc, optimizedDoc, PRODUCT_CATALOG);
+  assert.ok(lift.currentMonthlyRevenueUsd > 0);
+  assert.ok(lift.projectedMonthlyRevenueUsd > lift.currentMonthlyRevenueUsd);
+  assert.ok(lift.estimatedMonthlyLiftUsd > 0);
+  assert.ok(lift.atcDeltaPct > 0);
+});
+
+test('upgraded code exports follow pageOrder, embed SVG artwork, sizes/variants, and webhook variantName', () => {
+  const doc = createInitialStoreDocument();
+  doc.nodes['global-promo-ticker'].visible = true;
+  doc.nodes['page-trust-badges'].visible = true;
+  const reordered = reorderPageSection(doc, 'page-trust-badges', 'page-hero');
+
+  const reactCode = generateReactStorefrontCode(reordered, PRODUCT_CATALOG);
+  assert.ok(reactCode.includes('PAGE_ORDER'));
+  assert.ok(reactCode.indexOf('page-trust-badges') < reactCode.indexOf('page-hero'));
+  assert.ok(reactCode.includes('<svg viewBox='));
+  assert.ok(reactCode.includes('variantName'));
+  assert.ok(reactCode.includes('BagLineItem'));
+
+  const htmlBundle = generateStandaloneHtmlBundle(reordered, PRODUCT_CATALOG);
+  assert.ok(htmlBundle.includes('promo-ticker'));
+  assert.ok(htmlBundle.includes('trust-badges'));
+  assert.ok(htmlBundle.indexOf('class="trust-badges"') < htmlBundle.indexOf('class="hero"'));
+  assert.ok(htmlBundle.includes('<svg viewBox='));
+  assert.ok(htmlBundle.includes('selectVariant('));
+  assert.ok(htmlBundle.includes('selectSize('));
+  assert.ok(htmlBundle.includes('variantName'));
+});
+
 

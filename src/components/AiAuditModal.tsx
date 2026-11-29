@@ -7,6 +7,7 @@ import {
   Columns2,
   Loader2,
   Sparkles,
+  TrendingUp,
   X,
 } from 'lucide-react';
 import {
@@ -16,7 +17,11 @@ import {
   ProductSku,
   StoreDocument,
 } from '../engine/types';
-import { getSkuById } from '../engine/storeEngine';
+import {
+  applyAiRecommendationsToDoc,
+  estimateMonthlyRevenueLift,
+  getSkuById,
+} from '../engine/storeEngine';
 import { tr } from '../i18n/translations';
 
 interface AiAuditModalProps {
@@ -192,14 +197,47 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
             </div>
           )}
 
-          {result && (
-            <div className="space-y-4">
-              <div className="p-3 rounded-lg bg-[#0D0F13] border border-white/[0.08]">
-                <div className="text-[11px] font-semibold text-violet-300 mb-1">
-                  {locale === 'ru' ? 'CRO резюме' : 'Executive CRO Summary'}
+          {result && (() => {
+            const projectedDoc = applyAiRecommendationsToDoc(doc, result, catalog);
+            const lift = estimateMonthlyRevenueLift(doc, projectedDoc, catalog);
+            return (
+              <div className="space-y-4">
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30">
+                    <div className="text-[10px] font-medium text-emerald-300 flex items-center gap-1">
+                      <TrendingUp className="w-3 h-3" />
+                      <span>{tr(locale, 'estMonthlyLift')}</span>
+                    </div>
+                    <div className="font-mono text-base font-bold text-emerald-300 tabular-nums mt-0.5">
+                      {lift.estimatedMonthlyLiftUsd >= 0
+                        ? `+$${lift.estimatedMonthlyLiftUsd.toLocaleString()}/mo`
+                        : `-$${Math.abs(lift.estimatedMonthlyLiftUsd).toLocaleString()}/mo`}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-[#0D0F13] border border-white/[0.08]">
+                    <div className="text-[10px] font-medium text-zinc-400">
+                      {tr(locale, 'projectedRevenue')}
+                    </div>
+                    <div className="font-mono text-base font-bold text-white tabular-nums mt-0.5">
+                      ${lift.projectedMonthlyRevenueUsd.toLocaleString()}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-lg bg-[#0D0F13] border border-white/[0.08]">
+                    <div className="text-[10px] font-medium text-zinc-400">
+                      {tr(locale, 'estAtc')}
+                    </div>
+                    <div className="font-mono text-base font-bold text-blue-300 tabular-nums mt-0.5">
+                      {lift.atcDeltaPct >= 0 ? `+${lift.atcDeltaPct}%` : `${lift.atcDeltaPct}%`}
+                    </div>
+                  </div>
                 </div>
-                <p className="text-zinc-200 leading-relaxed">{result.summary}</p>
-              </div>
+
+                <div className="p-3 rounded-lg bg-[#0D0F13] border border-white/[0.08]">
+                  <div className="text-[11px] font-semibold text-violet-300 mb-1">
+                    {locale === 'ru' ? 'CRO резюме' : 'Executive CRO Summary'}
+                  </div>
+                  <p className="text-zinc-200 leading-relaxed">{result.summary}</p>
+                </div>
 
               {/* Hero Copy Upgrade */}
               <div className="p-3 rounded-lg bg-[#0D0F13] border border-white/[0.08] space-y-2">
@@ -278,14 +316,15 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
                             : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-100'
                         }`}
                       >
-                        {isApplied ? 'Applied' : 'Apply'}
+                        {isApplied ? (locale === 'ru' ? 'Готово' : 'Applied') : (locale === 'ru' ? 'Применить' : 'Apply')}
                       </button>
                     </div>
                   );
                 })}
               </div>
-            </div>
-          )}
+              </div>
+            );
+          })()}
         </div>
 
         <div className="px-5 py-3 bg-[#12151B] border-t border-white/[0.08] flex items-center justify-between gap-2 flex-wrap">

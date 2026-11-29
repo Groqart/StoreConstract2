@@ -33,11 +33,14 @@ import {
   createHistory,
   deleteCardNode,
   duplicateCardNode,
+  insertSectionAt,
   migrateStoreDocument,
   moveCardNode,
+  movePageSection,
   pushHistory,
   redoHistory,
   reorderCardToIndex,
+  reorderPageSection,
   toggleNodeLock,
   toggleNodeVisibility,
   undoHistory,
@@ -165,6 +168,7 @@ export default function App() {
   const [cart, setCart] = useState<CartItem[]>([
     { skuId: 'sku-03', variantId: 'v-dk-blue', size: '42', quantity: 1 },
   ]);
+  const [wishlist, setWishlist] = useState<string[]>(['sku-03']);
   const [cartOpen, setCartOpen] = useState<boolean>(false);
   const [publishOpen, setPublishOpen] = useState<boolean>(false);
   const [aiAuditOpen, setAiAuditOpen] = useState<boolean>(false);
@@ -222,24 +226,28 @@ export default function App() {
       const res = duplicateCardNode(doc, cardId);
       commitDoc(() => res.doc);
       setSelectedId(res.newCardId);
-      showToast('Duplicated product card');
+      showToast(locale === 'ru' ? 'Карточка товара дублирована' : 'Duplicated product card');
     },
-    [commitDoc, doc, showToast],
+    [commitDoc, doc, locale, showToast],
   );
 
   const handleDeleteCard = useCallback(
     (cardId: string) => {
       const gridChildren = doc.nodes['page-grid']?.childrenIds ?? [];
       if (gridChildren.length <= 1) {
-        showToast('Item Grid requires at least 1 card');
+        showToast(
+          locale === 'ru'
+            ? 'В сетке должна оставаться минимум 1 карточка'
+            : 'Item Grid requires at least 1 card',
+        );
         return;
       }
       const res = deleteCardNode(doc, cardId);
       commitDoc(() => res.doc);
       setSelectedId(res.nextSelectedId);
-      showToast('Removed card from grid');
+      showToast(locale === 'ru' ? 'Карточка удалена из сетки' : 'Removed card from grid');
     },
-    [commitDoc, doc, showToast],
+    [commitDoc, doc, locale, showToast],
   );
 
   const handleMoveCard = useCallback(
@@ -350,7 +358,17 @@ export default function App() {
 
   const handleReorderCards = (sourceCardId: string, targetCardId: string) => {
     commitDoc((prev) => reorderCardToIndex(prev, sourceCardId, targetCardId));
-    showToast('Reordered grid card');
+    showToast(locale === 'ru' ? 'Порядок карточки обновлён' : 'Reordered grid card');
+  };
+
+  const handleReorderSection = (sourceSectionId: string, targetSectionId: string) => {
+    commitDoc((prev) => reorderPageSection(prev, sourceSectionId, targetSectionId));
+    showToast(locale === 'ru' ? 'Порядок секций обновлён' : 'Reordered page section');
+  };
+
+  const handleMoveSection = (sectionId: string, direction: 'up' | 'down') => {
+    commitDoc((prev) => movePageSection(prev, sectionId, direction));
+    showToast(locale === 'ru' ? 'Секция перемещена' : 'Moved page section');
   };
 
   const handleInsertSkuCard = (
@@ -362,7 +380,11 @@ export default function App() {
     commitDoc(() => res.doc);
     setSelectedId(res.newCardId);
     setActivePage('home');
-    showToast(`Added ${sku.title} to grid`);
+    showToast(
+      locale === 'ru'
+        ? `${sku.title} добавлен в сетку`
+        : `Added ${sku.title} to grid`,
+    );
   };
 
   const handleDropSkuAtCard = (skuId: string, targetCardId?: string) => {
@@ -392,7 +414,51 @@ export default function App() {
         [selectedId]: { ...prev.nodes[selectedId], name: sku.title },
       },
     }));
-    showToast(`Bound ${sku.sku} to selected card`);
+    showToast(
+      locale === 'ru'
+        ? `SKU ${sku.sku} привязан к карточке`
+        : `Bound ${sku.sku} to selected card`,
+    );
+  };
+
+  const handleSwapCardSku = (cardId: string, nextSkuId: string) => {
+    const sku = catalog.find((item) => item.id === nextSkuId);
+    if (!sku || !doc.cards[cardId]) return;
+    commitDoc((prev) => ({
+      ...prev,
+      cards: {
+        ...prev.cards,
+        [cardId]: { ...prev.cards[cardId], skuId: sku.id },
+      },
+      nodes: {
+        ...prev.nodes,
+        [cardId]: { ...prev.nodes[cardId], name: sku.title },
+      },
+    }));
+    showToast(
+      locale === 'ru'
+        ? `Товар заменён на ${sku.title}`
+        : `Swapped card SKU to ${sku.title}`,
+    );
+  };
+
+  const handleToggleWishlist = (skuId: string) => {
+    const sku = catalog.find((item) => item.id === skuId);
+    const exists = wishlist.includes(skuId);
+    setWishlist((prev) =>
+      exists ? prev.filter((id) => id !== skuId) : [...prev, skuId],
+    );
+    if (sku) {
+      showToast(
+        exists
+          ? locale === 'ru'
+            ? `Удалено из избранного: ${sku.title}`
+            : `Removed ${sku.title} from wishlist`
+          : locale === 'ru'
+            ? `Добавлено в избранное: ${sku.title}`
+            : `Saved ${sku.title} to wishlist`,
+      );
+    }
   };
 
   const handleApplyBlockTemplate = (templateId: string) => {
@@ -420,7 +486,7 @@ export default function App() {
         },
       }));
       setSelectedId('global-promo-ticker');
-      showToast('Promo Ticker enabled');
+      showToast(locale === 'ru' ? 'Промо-строка включена' : 'Promo Ticker enabled');
       return;
     }
     if (templateId === 'blk-trust-badges') {
@@ -436,7 +502,9 @@ export default function App() {
       }));
       setActivePage('home');
       setSelectedId('page-trust-badges');
-      showToast('Trust Badges section enabled');
+      showToast(
+        locale === 'ru' ? 'Секция преимуществ включена' : 'Trust Badges section enabled',
+      );
       return;
     }
     if (templateId === 'blk-featured-collection') {
@@ -452,7 +520,49 @@ export default function App() {
       }));
       setActivePage('home');
       setSelectedId('page-featured-collection');
-      showToast('Featured Collection enabled');
+      showToast(
+        locale === 'ru' ? 'Избранная коллекция включена' : 'Featured Collection enabled',
+      );
+    }
+  };
+
+  const handleDropBlockAtSectionIndex = (blockId: string, insertIndex: number) => {
+    if (blockId === 'blk-card') {
+      handleInsertSkuCard(catalog[0], 'marketplace');
+      return;
+    }
+    if (blockId === 'blk-quick-order') {
+      handleInsertSkuCard(catalog[2] ?? catalog[0], 'quick-order');
+      return;
+    }
+    if (blockId === 'blk-editorial-card') {
+      handleInsertSkuCard(catalog[1] ?? catalog[0], 'editorial');
+      return;
+    }
+    if (blockId === 'blk-promo-ticker') {
+      commitDoc((prev) => insertSectionAt(prev, 'global-promo-ticker', insertIndex));
+      setSelectedId('global-promo-ticker');
+      showToast(locale === 'ru' ? 'Промо-строка включена' : 'Promo Ticker enabled');
+      return;
+    }
+    if (blockId === 'blk-trust-badges') {
+      commitDoc((prev) => insertSectionAt(prev, 'page-trust-badges', insertIndex));
+      setActivePage('home');
+      setSelectedId('page-trust-badges');
+      showToast(
+        locale === 'ru' ? 'Секция преимуществ добавлена' : 'Trust Badges inserted',
+      );
+      return;
+    }
+    if (blockId === 'blk-featured-collection') {
+      commitDoc((prev) => insertSectionAt(prev, 'page-featured-collection', insertIndex));
+      setActivePage('home');
+      setSelectedId('page-featured-collection');
+      showToast(
+        locale === 'ru'
+          ? 'Избранная коллекция добавлена'
+          : 'Featured Collection inserted',
+      );
     }
   };
 
@@ -466,7 +576,11 @@ export default function App() {
         primaryActionText: isLight ? '#18181B' : '#FFFFFF',
       },
     }));
-    showToast(`Updated primary design token to ${swatch.name}`);
+    showToast(
+      locale === 'ru'
+        ? `Токен ${swatch.name} применён`
+        : `Updated primary design token to ${swatch.name}`,
+    );
   };
 
   const handleUpdateThemeTokens = (patch: Partial<ThemeTokens>) => {
@@ -478,7 +592,11 @@ export default function App() {
 
   const handleAddCustomMedia = (asset: CustomMediaAsset) => {
     setCustomMedia((prev) => [asset, ...prev]);
-    showToast(`Added ${asset.name} to Media library`);
+    showToast(
+      locale === 'ru'
+        ? `${asset.name} добавлен в медиатеку`
+        : `Added ${asset.name} to Media library`,
+    );
   };
 
   const handleApplyMediaToSelectedSku = (imageUrl: string) => {
@@ -489,7 +607,11 @@ export default function App() {
         sku.id === targetSkuId ? { ...sku, customImageUrl: imageUrl } : sku,
       ),
     );
-    showToast('Applied custom image to bound SKU');
+    showToast(
+      locale === 'ru'
+        ? 'Изображение привязано к выбранному SKU'
+        : 'Applied custom image to bound SKU',
+    );
   };
 
   const handleQuickOptimizeCard = (
@@ -514,7 +636,7 @@ export default function App() {
         }
         return moved;
       });
-      showToast('Pinned card to top of grid');
+      showToast(locale === 'ru' ? 'Карточка закреплена вверху сетки' : 'Pinned card to top of grid');
       return;
     }
     if (action === 'quick-buy') {
@@ -525,7 +647,7 @@ export default function App() {
           [cardId]: applySmartCardPreset(prev.cards[cardId], 'quick-order'),
         },
       }));
-      showToast('Switched card to Quick Buy preset');
+      showToast(locale === 'ru' ? 'Включён пресет Quick-Buy' : 'Switched card to Quick Buy preset');
       return;
     }
     commitDoc((prev) => ({
@@ -535,7 +657,7 @@ export default function App() {
         [cardId]: { ...prev.cards[cardId], showSaleBadge: true },
       },
     }));
-    showToast('Enabled sale badge on card');
+    showToast(locale === 'ru' ? 'Бейдж скидки включён' : 'Enabled sale badge on card');
   };
 
   const handleAddToCart = (sku: ProductSku, size?: string, variantId?: string) => {
@@ -558,7 +680,11 @@ export default function App() {
       }
       return [...prev, { skuId: sku.id, variantId, size: resolvedSize, quantity: 1 }];
     });
-    showToast(`Added ${sku.title} (${resolvedSize}) to bag`);
+    showToast(
+      locale === 'ru'
+        ? `Добавлено в корзину: ${sku.title} (${resolvedSize})`
+        : `Added ${sku.title} (${resolvedSize}) to bag`,
+    );
   };
 
   const handleUpdateCartQty = (
@@ -811,6 +937,7 @@ export default function App() {
               commitDoc((prev) => toggleNodeLock(prev, id));
             }}
             onAddQuickCard={() => handleInsertSkuCard(catalog[0])}
+            onReorderSection={handleReorderSection}
           />
           <AssetsPanel
             catalog={catalog}
@@ -852,6 +979,7 @@ export default function App() {
           canUndo={history.past.length > 0}
           canRedo={history.future.length > 0}
           cart={cart}
+          wishlist={wishlist}
           cartOpen={cartOpen}
           onSelect={handleSelectNode}
           onPageChange={handlePageChange}
@@ -872,7 +1000,11 @@ export default function App() {
           }}
           onMoveCard={handleMoveCard}
           onReorderCards={handleReorderCards}
+          onReorderSection={handleReorderSection}
+          onMoveSection={handleMoveSection}
+          onDropBlockAtSectionIndex={handleDropBlockAtSectionIndex}
           onDropSkuAtCard={handleDropSkuAtCard}
+          onSwapCardSku={handleSwapCardSku}
           onQuickOptimizeCard={handleQuickOptimizeCard}
           onDeleteCard={handleDeleteCard}
           onUndo={handleUndo}
@@ -880,6 +1012,7 @@ export default function App() {
           onZoomChange={setZoom}
           onToggleGuides={() => setShowGuides((v) => !v)}
           onAddToCart={handleAddToCart}
+          onToggleWishlist={handleToggleWishlist}
           onUpdateCartQty={handleUpdateCartQty}
           onRemoveCartItem={handleRemoveCartItem}
           onSetCartOpen={setCartOpen}
@@ -940,6 +1073,7 @@ export default function App() {
       {/* CSV Catalog Import Modal */}
       {csvImportOpen && (
         <CsvImportModal
+          locale={locale}
           onImport={handleImportCsvSkus}
           onClose={() => setCsvImportOpen(false)}
         />
@@ -972,16 +1106,28 @@ export default function App() {
               </button>
             </div>
             <div className="p-4 space-y-2 text-xs">
-              {[
-                ['Undo last edit', '⌘Z / Ctrl+Z'],
-                ['Redo edit', '⇧⌘Z / Ctrl+Shift+Z'],
-                ['Duplicate selected card', '⌘D / Ctrl+D'],
-                ['Delete selected card', 'Del / Backspace'],
-                ['Move card in grid', '← / →'],
-                ['Edit text on canvas', 'Double Click'],
-                ['Show shortcuts', '?'],
-                ['Exit Preview / Modals', 'Esc'],
-              ].map(([label, key]) => (
+              {(locale === 'ru'
+                ? [
+                    ['Отменить правку', '⌘Z / Ctrl+Z'],
+                    ['Повторить правку', '⇧⌘Z / Ctrl+Shift+Z'],
+                    ['Дублировать карточку', '⌘D / Ctrl+D'],
+                    ['Удалить карточку', 'Del / Backspace'],
+                    ['Сдвинуть карточку в сетке', '← / →'],
+                    ['Править текст на холсте', 'Двойной клик'],
+                    ['Горячие клавиши', '?'],
+                    ['Выйти из превью / окна', 'Esc'],
+                  ]
+                : [
+                    ['Undo last edit', '⌘Z / Ctrl+Z'],
+                    ['Redo edit', '⇧⌘Z / Ctrl+Shift+Z'],
+                    ['Duplicate selected card', '⌘D / Ctrl+D'],
+                    ['Delete selected card', 'Del / Backspace'],
+                    ['Move card in grid', '← / →'],
+                    ['Edit text on canvas', 'Double Click'],
+                    ['Show shortcuts', '?'],
+                    ['Exit Preview / Modals', 'Esc'],
+                  ]
+              ).map(([label, key]) => (
                 <div key={label} className="flex items-center justify-between">
                   <span className="text-zinc-300">{label}</span>
                   <kbd className="px-2 py-0.5 rounded bg-[#0D0F13] border border-white/10 font-mono text-[11px] text-zinc-200">

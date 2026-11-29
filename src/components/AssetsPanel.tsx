@@ -202,7 +202,7 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
                       </button>
                       {sku.stock === 0 && (
                         <span className="absolute bottom-1 left-1 px-1 py-0.2 bg-rose-600 text-white text-[8px] font-semibold rounded">
-                          0 left
+                          {locale === 'ru' ? '0 шт.' : '0 left'}
                         </span>
                       )}
                     </div>
@@ -223,10 +223,12 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
                               : 'text-blue-400 hover:text-blue-300'
                           }`}
                         >
-                          {isBoundToSelected ? 'Bound' : 'Bind'}
+                          {isBoundToSelected ? tr(locale, 'boundBtn') : tr(locale, 'bindBtn')}
                         </button>
                       ) : (
-                        <span className="text-zinc-500 font-mono">{sku.stock} left</span>
+                        <span className="text-zinc-500 font-mono">
+                          {sku.stock} {tr(locale, 'leftLabel')}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -238,22 +240,121 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
 
         {activeTab === 'blocks' && (
           <div className="space-y-1.5">
-            {UI_BLOCK_TEMPLATES.map((blk) => (
-              <button
-                key={blk.id}
-                type="button"
-                onClick={() => onApplyBlockTemplate(blk.id)}
-                className="w-full text-left p-2 rounded-md bg-[#0F1217] border border-white/[0.08] hover:border-blue-500/50 hover:bg-blue-500/5 transition-colors flex items-center justify-between gap-2"
-              >
-                <div className="min-w-0">
-                  <div className="text-xs font-medium text-zinc-100">{blk.name}</div>
-                  <div className="text-[11px] text-zinc-400 truncate">{blk.subtitle}</div>
+            <div className="px-1 pb-0.5 text-[10px] text-zinc-500">
+              {tr(locale, 'dragBlockHint')}
+            </div>
+            {UI_BLOCK_TEMPLATES.map((blk) => {
+              const blockNameRu: Record<string, { name: string; sub: string }> = {
+                'blk-card': { name: 'Карточка товара', sub: 'SKU с кнопкой корзины' },
+                'blk-quick-order': { name: 'Быстрый заказ', sub: 'Выбор размера на карточке' },
+                'blk-editorial-card': { name: 'Эдиториал 3:4', sub: 'Портретное фото + hover CTA' },
+                'blk-promo-ticker': { name: 'Промо-строка', sub: 'Бегущая строка акций' },
+                'blk-trust-badges': { name: 'Преимущества', sub: 'Доставка и гарантия (3 кол.)' },
+                'blk-featured-collection': { name: 'Избранная капсула', sub: 'Закрепленные хиты продаж' },
+              };
+              const displayName = locale === 'ru' ? blockNameRu[blk.id]?.name ?? blk.name : blk.name;
+              const displaySub = locale === 'ru' ? blockNameRu[blk.id]?.sub ?? blk.subtitle : blk.subtitle;
+
+              const renderWireframe = (id: string) => {
+                if (id === 'blk-promo-ticker') {
+                  return (
+                    <svg viewBox="0 0 48 32" className="w-11 h-7 shrink-0" aria-hidden="true">
+                      <rect x="2" y="10" width="44" height="12" rx="2" fill="#2563EB" fillOpacity="0.28" stroke="#3B82F6" strokeWidth="1" />
+                      <line x1="7" y1="16" x2="26" y2="16" stroke="#93C5FD" strokeWidth="2" strokeLinecap="round" />
+                      <line x1="31" y1="16" x2="41" y2="16" stroke="#60A5FA" strokeWidth="2" strokeLinecap="round" />
+                    </svg>
+                  );
+                }
+                if (id === 'blk-trust-badges') {
+                  return (
+                    <svg viewBox="0 0 48 32" className="w-11 h-7 shrink-0" aria-hidden="true">
+                      <rect x="2" y="6" width="13" height="20" rx="2" fill="#10B981" fillOpacity="0.16" stroke="#10B981" strokeWidth="0.9" />
+                      <rect x="17.5" y="6" width="13" height="20" rx="2" fill="#10B981" fillOpacity="0.16" stroke="#10B981" strokeWidth="0.9" />
+                      <rect x="33" y="6" width="13" height="20" rx="2" fill="#10B981" fillOpacity="0.16" stroke="#10B981" strokeWidth="0.9" />
+                      <circle cx="8.5" cy="13" r="2.2" fill="#34D399" />
+                      <circle cx="24" cy="13" r="2.2" fill="#34D399" />
+                      <circle cx="39.5" cy="13" r="2.2" fill="#34D399" />
+                    </svg>
+                  );
+                }
+                if (id === 'blk-featured-collection') {
+                  return (
+                    <svg viewBox="0 0 48 32" className="w-11 h-7 shrink-0" aria-hidden="true">
+                      <line x1="4" y1="6" x2="24" y2="6" stroke="#FBBF24" strokeWidth="2" strokeLinecap="round" />
+                      <rect x="3" y="10" width="12" height="16" rx="2" fill="#F59E0B" fillOpacity="0.2" stroke="#F59E0B" strokeWidth="0.9" />
+                      <rect x="18" y="10" width="12" height="16" rx="2" fill="#F59E0B" fillOpacity="0.2" stroke="#F59E0B" strokeWidth="0.9" />
+                      <rect x="33" y="10" width="12" height="16" rx="2" fill="#F59E0B" fillOpacity="0.2" stroke="#F59E0B" strokeWidth="0.9" />
+                    </svg>
+                  );
+                }
+                if (id === 'blk-quick-order') {
+                  return (
+                    <svg viewBox="0 0 48 32" className="w-11 h-7 shrink-0" aria-hidden="true">
+                      <rect x="10" y="2" width="28" height="28" rx="3" fill="#1E293B" stroke="#38BDF8" strokeWidth="1" />
+                      <rect x="14" y="5" width="20" height="10" rx="1.5" fill="#334155" />
+                      <rect x="14" y="17" width="5" height="4" rx="1" fill="#38BDF8" />
+                      <rect x="21.5" y="17" width="5" height="4" rx="1" fill="#475569" />
+                      <rect x="29" y="17" width="5" height="4" rx="1" fill="#475569" />
+                      <rect x="14" y="23" width="20" height="4" rx="1" fill="#3B82F6" />
+                    </svg>
+                  );
+                }
+                if (id === 'blk-editorial-card') {
+                  return (
+                    <svg viewBox="0 0 48 32" className="w-11 h-7 shrink-0" aria-hidden="true">
+                      <rect x="12" y="2" width="24" height="28" rx="3" fill="#1E293B" stroke="#A78BFA" strokeWidth="1" />
+                      <rect x="15" y="5" width="18" height="17" rx="1.5" fill="#4C1D95" fillOpacity="0.45" />
+                      <line x1="16" y1="25" x2="31" y2="25" stroke="#C4B5FD" strokeWidth="2" strokeLinecap="round" />
+                    </svg>
+                  );
+                }
+                return (
+                  <svg viewBox="0 0 48 32" className="w-11 h-7 shrink-0" aria-hidden="true">
+                    <rect x="11" y="2" width="26" height="28" rx="3" fill="#1E293B" stroke="#64748B" strokeWidth="1" />
+                    <rect x="14" y="5" width="20" height="12" rx="1.5" fill="#334155" />
+                    <line x1="14" y1="20" x2="28" y2="20" stroke="#94A3B8" strokeWidth="1.8" strokeLinecap="round" />
+                    <rect x="14" y="23" width="20" height="4" rx="1" fill="#475569" />
+                  </svg>
+                );
+              };
+
+              return (
+                <div
+                  key={blk.id}
+                  draggable
+                  data-testid={`library-block-${blk.id}`}
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData('application/x-store-block', blk.id);
+                    e.dataTransfer.effectAllowed = 'copy';
+                  }}
+                  onClick={() => onApplyBlockTemplate(blk.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onApplyBlockTemplate(blk.id);
+                    }
+                  }}
+                  className="w-full text-left p-2 rounded-md bg-[#0F1217] border border-white/[0.08] hover:border-blue-500/50 hover:bg-blue-500/5 transition-colors flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    {renderWireframe(blk.id)}
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-zinc-100 truncate">
+                        {displayName}
+                      </div>
+                      <div className="text-[10px] text-zinc-400 truncate">
+                        {displaySub}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-mono text-zinc-400 shrink-0 px-1.5 py-0.5 rounded bg-white/[0.04]">
+                    {tr(locale, 'addBtn')}
+                  </span>
                 </div>
-                <span className="text-[10px] font-mono text-zinc-400 shrink-0 px-1.5 py-0.5 rounded bg-white/[0.04]">
-                  Add
-                </span>
-              </button>
-            ))}
+              );
+            })}
           </div>
         )}
 
@@ -267,7 +368,7 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
                   mediaSubTab === 'presets' ? 'bg-zinc-800 text-white' : 'text-zinc-400'
                 }`}
               >
-                Vector Studio
+                {tr(locale, 'vectorStudio')}
               </button>
               <button
                 type="button"
@@ -276,7 +377,7 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
                   mediaSubTab === 'uploads' ? 'bg-zinc-800 text-white' : 'text-zinc-400'
                 }`}
               >
-                Custom ({customMedia.length})
+                {tr(locale, 'customMediaTab')} ({customMedia.length})
               </button>
             </div>
 
@@ -317,7 +418,7 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
                   />
                   <Upload className="w-4 h-4 text-zinc-400 mx-auto mb-1" />
                   <span className="text-[11px] text-zinc-300 block">
-                    Drop image or click to upload
+                    {tr(locale, 'dropImageHint')}
                   </span>
                 </label>
 
@@ -338,14 +439,14 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
                     type="url"
                     value={customUrlInput}
                     onChange={(e) => setCustomUrlInput(e.target.value)}
-                    placeholder="Paste image URL..."
-                    className="flex-1 bg-[#0E1014] border border-white/10 rounded px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500"
+                    placeholder={tr(locale, 'pasteImageUrl')}
+                    className="min-w-0 flex-1 bg-[#0E1014] border border-white/10 rounded px-2 py-1 text-[11px] text-zinc-100 placeholder:text-zinc-500"
                   />
                   <button
                     type="submit"
-                    className="px-2 py-1 rounded bg-blue-600 text-white text-[11px] font-medium"
+                    className="px-2 py-1 rounded bg-blue-600 text-white text-[11px] font-medium shrink-0"
                   >
-                    Add
+                    {tr(locale, 'addBtn')}
                   </button>
                 </form>
 

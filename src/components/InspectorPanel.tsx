@@ -159,10 +159,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         <div className="pb-3 border-b border-white/[0.07]">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-[11px] font-medium text-zinc-400">
-              Interaction State
+              {tr(locale, 'interactionState')}
             </span>
             <span className="text-[10px] font-mono text-zinc-500">
-              Live Preview
+              {tr(locale, 'livePreviewLabel')}
             </span>
           </div>
           <div
@@ -177,13 +177,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 role="tab"
                 aria-selected={activeState === st}
                 onClick={() => onActiveStateChange(st)}
-                className={`py-1 rounded font-medium capitalize transition-colors ${
+                className={`py-1 rounded font-medium transition-colors ${
                   activeState === st
                     ? 'bg-blue-600 text-white shadow-sm'
                     : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                {st}
+                {tr(locale, st === 'normal' ? 'stateNormal' : st === 'hover' ? 'stateHover' : 'stateActive')}
               </button>
             ))}
           </div>
@@ -191,14 +191,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {/* 2. Smart Card Preset (4 Presets: Minimal, Market, Quick Buy, Editorial) */}
         <div className="pb-3 border-b border-white/[0.07]">
-          {renderSectionTitle('Smart Card Preset')}
+          {renderSectionTitle(tr(locale, 'smartCardPreset'))}
           <div className="grid grid-cols-2 gap-1 bg-[#0E1014] border border-white/[0.08] rounded-md p-1">
             {(
               [
-                { id: 'minimal', label: 'Minimal' },
-                { id: 'marketplace', label: 'Market' },
-                { id: 'quick-order', label: 'Quick Buy' },
-                { id: 'editorial', label: 'Editorial 3:4' },
+                { id: 'minimal', label: tr(locale, 'presetMinimal') },
+                { id: 'marketplace', label: tr(locale, 'presetMarket') },
+                { id: 'quick-order', label: tr(locale, 'presetQuickBuy') },
+                { id: 'editorial', label: tr(locale, 'presetEditorial') },
               ] as { id: SmartCardPreset; label: string }[]
             ).map((p) => (
               <button
@@ -213,7 +213,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     },
                   }))
                 }
-                className={`py-1.5 px-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
+                className={`py-1.5 px-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap truncate ${
                   card.preset === p.id
                     ? 'bg-zinc-800 text-white border border-white/10'
                     : 'text-zinc-400 hover:text-zinc-200'
@@ -230,7 +230,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               className="flex-1 py-1.5 rounded border border-white/10 bg-white/[0.03] hover:bg-white/[0.07] text-[11px] font-medium text-zinc-300 transition-colors flex items-center justify-center gap-1.5"
             >
               <Sparkles className="w-3 h-3 text-blue-400" />
-              <span>Sync All</span>
+              <span>{tr(locale, 'syncAll')}</span>
             </button>
             <button
               type="button"
@@ -268,11 +268,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {/* 3. Data Binding & Conditional Rules */}
         <div className="pb-3 border-b border-white/[0.07] space-y-2.5">
-          {renderSectionTitle('Data Binding', 'Catalog SKU')}
+          {renderSectionTitle(tr(locale, 'dataBinding'), tr(locale, 'catalogSku'))}
 
           <div className="space-y-1.5">
             <label className="text-[11px] text-zinc-400 flex items-center justify-between">
-              <span>Bound Product</span>
+              <span>{tr(locale, 'boundProduct')}</span>
               <span className="font-mono text-[10px] text-violet-300 flex items-center gap-1">
                 <Database className="w-3 h-3" />
                 {sku.sku}
@@ -307,7 +307,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
           <div className="space-y-1.5 pt-1">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-zinc-300">Title Source</span>
+              <span className="text-zinc-300">{tr(locale, 'titleSource')}</span>
               <button
                 type="button"
                 onClick={() =>
@@ -328,7 +328,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
 
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="text-zinc-300 whitespace-nowrap shrink-0">Badge Source</span>
+              <span className="text-zinc-300 whitespace-nowrap shrink-0">{tr(locale, 'badgeSource')}</span>
               <select
                 value={card.bindings.badgeField}
                 onChange={(e) =>
@@ -353,10 +353,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           {/* Conditional Visibility Rules */}
           <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
             <div className="text-[11px] font-medium text-zinc-400">
-              Conditional Visibility
+              {tr(locale, 'conditionalVisibility')}
             </div>
             <label className="flex items-center justify-between text-xs cursor-pointer">
-              <span className="text-zinc-300">Hide badge if no discount</span>
+              <span className="text-zinc-300">{tr(locale, 'hideBadgeNoDiscount')}</span>
               <input
                 type="checkbox"
                 checked={card.conditionalRules.hideBadgeWhenNoDiscount}
@@ -372,7 +372,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               />
             </label>
             <label className="flex items-center justify-between text-xs cursor-pointer">
-              <span className="text-zinc-300">Disable buy when stock = 0</span>
+              <span className="text-zinc-300">{tr(locale, 'disableOutOfStock')}</span>
               <input
                 type="checkbox"
                 checked={card.conditionalRules.disableWhenOutOfStock}
@@ -388,7 +388,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               />
             </label>
             <label className="flex items-center justify-between text-xs cursor-pointer">
-              <span className="text-zinc-300">Show low stock alert</span>
+              <span className="text-zinc-300">{tr(locale, 'showLowStockAlert')}</span>
               <input
                 type="checkbox"
                 checked={card.conditionalRules.showLowStockIndicator}
@@ -404,7 +404,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               />
             </label>
             <label className="flex items-center justify-between text-xs cursor-pointer">
-              <span className="text-zinc-300">Show sizes count</span>
+              <span className="text-zinc-300">{tr(locale, 'showSizesCount')}</span>
               <input
                 type="checkbox"
                 checked={card.conditionalRules.showSizesCount}
@@ -424,10 +424,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {/* 4. Card Content & Display */}
         <div className="pb-3 border-b border-white/[0.07] space-y-2.5">
-          {renderSectionTitle('Card Display')}
+          {renderSectionTitle(tr(locale, 'cardDisplay'))}
 
           <div className="flex items-center justify-between text-xs">
-            <span className="text-zinc-400">Image Fit</span>
+            <span className="text-zinc-400">{tr(locale, 'imageFit')}</span>
             <select
               value={card.imageFit}
               onChange={(e) =>
@@ -436,13 +436,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               aria-label="Image fit"
               className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
             >
-              <option value="contain">Contain</option>
-              <option value="cover">Cover</option>
+              <option value="contain">{tr(locale, 'fitContain')}</option>
+              <option value="cover">{tr(locale, 'fitCover')}</option>
             </select>
           </div>
 
           <div className="flex items-center justify-between text-xs">
-            <span className="text-zinc-400">Text Align</span>
+            <span className="text-zinc-400">{tr(locale, 'textAlign')}</span>
             <div className="flex items-center bg-[#0E1014] border border-white/[0.08] rounded p-0.5">
               {(
                 [
@@ -469,7 +469,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
 
           <label className="flex items-center justify-between text-xs cursor-pointer">
-            <span className="text-zinc-300">Show original price</span>
+            <span className="text-zinc-300">{tr(locale, 'showOriginalPrice')}</span>
             <input
               type="checkbox"
               checked={card.showOriginalPrice}
@@ -479,7 +479,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </label>
 
           <label className="flex items-center justify-between text-xs cursor-pointer">
-            <span className="text-zinc-300">Show sale badge</span>
+            <span className="text-zinc-300">{tr(locale, 'showSaleBadge')}</span>
             <input
               type="checkbox"
               checked={card.showSaleBadge}
@@ -492,11 +492,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         {/* 5. Button & State Styling */}
         <div className="pb-3 border-b border-white/[0.07] space-y-2.5">
           {renderSectionTitle(
-            `Button & Card (${activeState.charAt(0).toUpperCase() + activeState.slice(1)})`,
+            `${tr(locale, 'buttonAndCard')} (${tr(locale, activeState === 'normal' ? 'stateNormal' : activeState === 'hover' ? 'stateHover' : 'stateActive')})`,
           )}
 
           <label className="flex items-center justify-between text-xs cursor-pointer">
-            <span className="text-zinc-300">Use Global Design Tokens</span>
+            <span className="text-zinc-300">{tr(locale, 'useGlobalTokens')}</span>
             <input
               type="checkbox"
               checked={card.useGlobalTokens}
@@ -506,7 +506,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </label>
 
           <div className="flex items-center justify-between text-xs gap-2">
-            <span className="text-zinc-400">Label</span>
+            <span className="text-zinc-400">{tr(locale, 'labelField')}</span>
             <input
               type="text"
               value={card.buttonLabel}
@@ -517,7 +517,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
 
           <div className="flex items-center justify-between text-xs gap-2">
-            <span className="text-zinc-400">Button Fill</span>
+            <span className="text-zinc-400">{tr(locale, 'buttonFill')}</span>
             <div className="flex items-center gap-1.5 w-32 bg-[#0E1014] border border-white/[0.1] rounded px-1.5 py-1">
               <input
                 type="color"
@@ -539,7 +539,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
 
           <div className="flex items-center justify-between text-xs gap-2">
-            <span className="text-zinc-400">Radius</span>
+            <span className="text-zinc-400">{tr(locale, 'radiusField')}</span>
             <div className="flex items-center w-32 bg-[#0E1014] border border-white/[0.1] rounded overflow-hidden">
               <input
                 type="number"
@@ -583,8 +583,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           {activeState !== 'normal' && (
             <div className="space-y-2.5 pt-1">
               <div className="flex items-center justify-between text-xs gap-2">
-                <span className="text-zinc-400">Image Zoom</span>
-                <div className="flex items-center gap-2 w-32">
+                <span className="text-zinc-400">{tr(locale, 'imageZoom')}</span>
+                <div className="flex items-center gap-1.5 w-32 min-w-0 shrink-0">
                   <input
                     type="range"
                     min={0.95}
@@ -595,16 +595,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       patchStateStyle({ imageScale: Number(e.target.value) })
                     }
                     aria-label="Hover image scale"
-                    className="flex-1 accent-blue-500"
+                    className="flex-1 min-w-0 w-full accent-blue-500"
                   />
-                  <span className="font-mono text-[11px] tabular-nums text-zinc-300 w-9 text-right">
+                  <span className="font-mono text-[11px] tabular-nums text-zinc-300 w-9 text-right shrink-0">
                     {stateStyle.imageScale.toFixed(2)}x
                   </span>
                 </div>
               </div>
 
               <div className="flex items-center justify-between text-xs gap-2">
-                <span className="text-zinc-400">Card Lift</span>
+                <span className="text-zinc-400">{tr(locale, 'cardLift')}</span>
                 <select
                   value={stateStyle.cardLiftY}
                   onChange={(e) =>
@@ -621,7 +621,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
 
               <div className="flex items-center justify-between text-xs gap-2">
-                <span className="text-zinc-400">Elevation</span>
+                <span className="text-zinc-400">{tr(locale, 'elevation')}</span>
                 <select
                   value={stateStyle.shadowLevel}
                   onChange={(e) =>
@@ -632,10 +632,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   aria-label="Card shadow level"
                   className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
                 >
-                  <option value="none">None</option>
-                  <option value="sm">Subtle</option>
-                  <option value="md">Medium</option>
-                  <option value="lg">Elevated</option>
+                  <option value="none">{tr(locale, 'elevNone')}</option>
+                  <option value="sm">{tr(locale, 'elevSubtle')}</option>
+                  <option value="md">{tr(locale, 'elevMedium')}</option>
+                  <option value="lg">{tr(locale, 'elevHigh')}</option>
                 </select>
               </div>
             </div>
@@ -645,11 +645,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         {/* 6. Pro Mode Advanced CSS & Typography */}
         {isPro && (
           <div className="space-y-2.5">
-            {renderSectionTitle('Pro Box Model & Type', 'PRO')}
+            {renderSectionTitle(tr(locale, 'proBoxModelType'), 'PRO')}
 
             <div className="flex items-center justify-between text-xs gap-2">
-              <span className="text-zinc-400">Padding</span>
-              <div className="flex items-center gap-2 w-32">
+              <span className="text-zinc-400">{tr(locale, 'paddingField')}</span>
+              <div className="flex items-center gap-1.5 w-32 min-w-0 shrink-0">
                 <input
                   type="range"
                   min={6}
@@ -660,16 +660,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     patchCard({ cardPadding: Number(e.target.value) })
                   }
                   aria-label="Card inner padding"
-                  className="flex-1 accent-emerald-500"
+                  className="flex-1 min-w-0 w-full accent-emerald-500"
                 />
-                <span className="font-mono text-[11px] tabular-nums text-zinc-300 w-9 text-right">
+                <span className="font-mono text-[11px] tabular-nums text-zinc-300 w-9 text-right shrink-0">
                   {card.cardPadding}px
                 </span>
               </div>
             </div>
 
             <div className="flex items-center justify-between text-xs gap-2">
-              <span className="text-zinc-400">Card Radius</span>
+              <span className="text-zinc-400">{tr(locale, 'cardRadius')}</span>
               <div className="flex items-center w-32 bg-[#0E1014] border border-white/[0.1] rounded overflow-hidden">
                 <input
                   type="number"
@@ -710,7 +710,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
 
             <div className="flex items-center justify-between text-xs gap-2">
-              <span className="text-zinc-400">Price Font</span>
+              <span className="text-zinc-400">{tr(locale, 'priceFont')}</span>
               <select
                 value={card.priceTypography}
                 onChange={(e) =>
@@ -721,9 +721,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 aria-label="Price typography style"
                 className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
               >
-                <option value="bold">Sans Bold</option>
-                <option value="medium">Sans Medium</option>
-                <option value="mono">Mono Tabular</option>
+                <option value="bold">{tr(locale, 'fontBold')}</option>
+                <option value="medium">{tr(locale, 'fontMedium')}</option>
+                <option value="mono">{tr(locale, 'fontMono')}</option>
               </select>
             </div>
           </div>
@@ -737,11 +737,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     return (
       <div className="space-y-4">
         <div className="pb-3 border-b border-white/[0.07] space-y-3">
-          {renderSectionTitle('Layout & Auto-Grid', <BreakpointBadge />)}
+          {renderSectionTitle(tr(locale, 'layoutAutoGrid'), <BreakpointBadge />)}
 
           {breakpoint !== 'desktop' && resolved.hasOverride && (
             <div className="flex items-center justify-between text-[11px] bg-blue-500/10 border border-blue-500/25 rounded px-2 py-1 text-blue-200">
-              <span>Breakpoint override active</span>
+              <span>{tr(locale, 'breakpointOverrideActive')}</span>
               <button
                 type="button"
                 onClick={() =>
@@ -754,13 +754,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 className="text-[10px] underline flex items-center gap-0.5 hover:text-white"
               >
                 <RotateCcw className="w-2.5 h-2.5" />
-                Reset
+                {tr(locale, 'resetBtn')}
               </button>
             </div>
           )}
 
           <div className="flex items-center justify-between text-xs gap-2">
-            <span className="text-zinc-400">Columns</span>
+            <span className="text-zinc-400">{tr(locale, 'columnsField')}</span>
             <select
               value={String(resolved.columns)}
               onChange={(e) => {
@@ -788,18 +788,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               aria-label="Grid columns"
               className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs font-mono text-zinc-100"
             >
-              <option value="1">1 column</option>
-              <option value="2">2 columns</option>
-              <option value="3">3 columns</option>
-              <option value="4">4 columns</option>
-              <option value="5">5 columns</option>
-              <option value="auto-fit">Auto-fit</option>
+              <option value="1">1 {tr(locale, 'colSingle')}</option>
+              <option value="2">2 {tr(locale, 'colPlural')}</option>
+              <option value="3">3 {tr(locale, 'colPlural')}</option>
+              <option value="4">4 {tr(locale, 'colPlural')}</option>
+              <option value="5">5 {tr(locale, 'colPlural')}</option>
+              <option value="auto-fit">{tr(locale, 'colAutoFit')}</option>
             </select>
           </div>
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-zinc-400">Gap (Row / Col)</span>
+              <span className="text-zinc-400">{tr(locale, 'gapRowCol')}</span>
               <button
                 type="button"
                 onClick={() =>
@@ -875,9 +875,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
 
         <div className="pb-3 border-b border-white/[0.07] space-y-2.5">
-          {renderSectionTitle(isPro ? 'Container Padding (Pro)' : 'Section Spacing')}
+          {renderSectionTitle(isPro ? tr(locale, 'containerPaddingPro') : tr(locale, 'sectionSpacing'))}
           <div className="flex items-center justify-between text-xs gap-2">
-            <span className="text-zinc-400">Horizontal</span>
+            <span className="text-zinc-400">{tr(locale, 'horizontalField')}</span>
             <input
               type="number"
               min={8}
@@ -910,7 +910,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             />
           </div>
           <div className="flex items-center justify-between text-xs gap-2">
-            <span className="text-zinc-400">Vertical</span>
+            <span className="text-zinc-400">{tr(locale, 'verticalField')}</span>
             <input
               type="number"
               min={8}
@@ -1007,9 +1007,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   aria-label="Dynamic category filter"
                   className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
                 >
-                  <option value="all">All Categories</option>
-                  <option value="Sneakers">Sneakers</option>
-                  <option value="Hoodies">Hoodies</option>
+                  <option value="all">{tr(locale, 'allCategories')}</option>
+                  <option value="Sneakers">{tr(locale, 'catSneakers')}</option>
+                  <option value="Hoodies">{tr(locale, 'catHoodies')}</option>
                 </select>
               </div>
 
@@ -1032,12 +1032,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   aria-label="Dynamic sort rule"
                   className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
                 >
-                  <option value="conversion">ATC% High → Low</option>
-                  <option value="revenue">Revenue High → Low</option>
-                  <option value="price-asc">Price Low → High</option>
-                  <option value="price-desc">Price High → Low</option>
-                  <option value="stock-asc">Low Stock First</option>
-                  <option value="manual">Manual Order</option>
+                  <option value="conversion">{tr(locale, 'sortAtc')}</option>
+                  <option value="revenue">{tr(locale, 'sortRevenue')}</option>
+                  <option value="price-asc">{tr(locale, 'sortPriceAsc')}</option>
+                  <option value="price-desc">{tr(locale, 'sortPriceDesc')}</option>
+                  <option value="stock-asc">{tr(locale, 'sortStockAsc')}</option>
+                  <option value="manual">{tr(locale, 'sortManual')}</option>
                 </select>
               </div>
 
@@ -1088,7 +1088,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
               {doc.grid.dynamicRules.pinnedCardIds.length > 0 && (
                 <div className="flex items-center justify-between text-[11px] bg-amber-500/10 border border-amber-500/25 rounded px-2 py-1 text-amber-200">
-                  <span>{doc.grid.dynamicRules.pinnedCardIds.length} pinned card(s)</span>
+                  <span>{doc.grid.dynamicRules.pinnedCardIds.length} {tr(locale, 'pinnedCountSuffix')}</span>
                   <button
                     type="button"
                     onClick={() =>
@@ -1102,7 +1102,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     }
                     className="underline hover:text-white"
                   >
-                    Clear
+                    {tr(locale, 'clearBtn')}
                   </button>
                 </div>
               )}
@@ -1161,9 +1161,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     const resolvedHero = resolveHeroForBreakpoint(doc.hero, breakpoint);
     return (
       <div className="space-y-3">
-        {renderSectionTitle('Hero Banner', <BreakpointBadge />)}
+        {renderSectionTitle(tr(locale, 'heroBannerTitle'), <BreakpointBadge />)}
         <div className="space-y-1">
-          <label className="text-[11px] text-zinc-400">Headline</label>
+          <label className="text-[11px] text-zinc-400">{tr(locale, 'headlineField')}</label>
           <input
             type="text"
             value={doc.hero.headline}
@@ -1177,7 +1177,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           />
         </div>
         <div className="space-y-1">
-          <label className="text-[11px] text-zinc-400">Subtitle</label>
+          <label className="text-[11px] text-zinc-400">{tr(locale, 'subtitleField')}</label>
           <textarea
             rows={3}
             value={doc.hero.subtitle}
@@ -1192,7 +1192,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
 
         <div className="flex items-center justify-between text-xs gap-2">
-          <span className="text-zinc-400">Alignment</span>
+          <span className="text-zinc-400">{tr(locale, 'alignmentField')}</span>
           <div className="flex items-center bg-[#0E1014] border border-white/[0.08] rounded p-0.5">
             {(
               [
@@ -1223,8 +1223,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
 
         <div className="flex items-center justify-between text-xs gap-2">
-          <span className="text-zinc-400">Title Size</span>
-          <div className="flex items-center gap-2 w-32">
+          <span className="text-zinc-400">{tr(locale, 'titleSizeField')}</span>
+          <div className="flex items-center gap-1.5 w-32 min-w-0 shrink-0">
             <input
               type="range"
               min={18}
@@ -1251,17 +1251,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   };
                 });
               }}
-              className="flex-1 accent-blue-500"
+              className="flex-1 min-w-0 w-full accent-blue-500"
             />
-            <span className="font-mono text-[11px] tabular-nums text-zinc-300 w-9 text-right">
+            <span className="font-mono text-[11px] tabular-nums text-zinc-300 w-9 text-right shrink-0">
               {resolvedHero.headlineSize}px
             </span>
           </div>
         </div>
 
         <div className="flex items-center justify-between text-xs gap-2">
-          <span className="text-zinc-400">Padding Y</span>
-          <div className="flex items-center gap-2 w-32">
+          <span className="text-zinc-400">{tr(locale, 'paddingYField')}</span>
+          <div className="flex items-center gap-1.5 w-32 min-w-0 shrink-0">
             <input
               type="range"
               min={16}
@@ -1289,16 +1289,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   };
                 });
               }}
-              className="flex-1 accent-blue-500"
+              className="flex-1 min-w-0 w-full accent-blue-500"
             />
-            <span className="font-mono text-[11px] tabular-nums text-zinc-300 w-9 text-right">
+            <span className="font-mono text-[11px] tabular-nums text-zinc-300 w-9 text-right shrink-0">
               {resolvedHero.paddingY}px
             </span>
           </div>
         </div>
 
         <div className="flex items-center justify-between text-xs gap-2">
-          <span className="text-zinc-400">CTA Label</span>
+          <span className="text-zinc-400">{tr(locale, 'ctaLabelField')}</span>
           <input
             type="text"
             value={doc.hero.ctaLabel}
@@ -1313,7 +1313,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
 
         <div className="flex items-center justify-between text-xs gap-2">
-          <span className="text-zinc-400">CTA Color</span>
+          <span className="text-zinc-400">{tr(locale, 'ctaColorField')}</span>
           <div className="flex items-center gap-1.5 w-32 bg-[#0E1014] border border-white/[0.1] rounded px-1.5 py-1">
             <input
               type="color"
@@ -1333,7 +1333,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
 
         <div className="flex items-center justify-between text-xs gap-2">
-          <span className="text-zinc-400">Capsule BG</span>
+          <span className="text-zinc-400">{tr(locale, 'capsuleBgField')}</span>
           <div className="flex items-center gap-1.5 w-32 bg-[#0E1014] border border-white/[0.1] rounded px-1.5 py-1">
             <input
               type="color"
@@ -1361,9 +1361,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     if (selectedNode.kind === 'promo-ticker') {
       return (
         <div className="space-y-3">
-          {renderSectionTitle('Promo Ticker', 'Global')}
+          {renderSectionTitle(tr(locale, 'promoTickerTitle'), tr(locale, 'globalBadge'))}
           <div className="space-y-1">
-            <label className="text-[11px] text-zinc-400">Announcement Text</label>
+            <label className="text-[11px] text-zinc-400">{tr(locale, 'announcementText')}</label>
             <textarea
               rows={2}
               value={doc.promoTicker.text}
@@ -1377,7 +1377,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             />
           </div>
           <div className="flex items-center justify-between text-xs gap-2">
-            <span className="text-zinc-400">Background</span>
+            <span className="text-zinc-400">{tr(locale, 'backgroundField')}</span>
             <div className="flex items-center gap-1.5 w-32 bg-[#0E1014] border border-white/[0.1] rounded px-1.5 py-1">
               <input
                 type="color"
@@ -1402,9 +1402,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     if (selectedNode.kind === 'header') {
       return (
         <div className="space-y-3">
-          {renderSectionTitle('Global Header', 'Global')}
+          {renderSectionTitle(tr(locale, 'globalHeaderTitle'), tr(locale, 'globalBadge'))}
           <div className="flex items-center justify-between text-xs gap-2">
-            <span className="text-zinc-400">Brand Title</span>
+            <span className="text-zinc-400">{tr(locale, 'brandTitleField')}</span>
             <input
               type="text"
               value={doc.header.brandName}
@@ -1418,7 +1418,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             />
           </div>
           <label className="flex items-center justify-between text-xs cursor-pointer">
-            <span className="text-zinc-300">Sticky Header</span>
+            <span className="text-zinc-300">{tr(locale, 'stickyHeader')}</span>
             <input
               type="checkbox"
               checked={doc.header.sticky}
@@ -1432,7 +1432,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             />
           </label>
           <label className="flex items-center justify-between text-xs cursor-pointer">
-            <span className="text-zinc-300">Show Search Icon</span>
+            <span className="text-zinc-300">{tr(locale, 'showSearchIcon')}</span>
             <input
               type="checkbox"
               checked={doc.header.showSearch}
@@ -1446,7 +1446,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             />
           </label>
           <label className="flex items-center justify-between text-xs cursor-pointer">
-            <span className="text-zinc-300">Show Wishlist Icon</span>
+            <span className="text-zinc-300">{tr(locale, 'showWishlistIcon')}</span>
             <input
               type="checkbox"
               checked={doc.header.showWishlist}
@@ -1461,7 +1461,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </label>
 
           <div className="pt-2 border-t border-white/[0.06] space-y-2">
-            <div className="text-[11px] font-medium text-zinc-400">Nav Links</div>
+            <div className="text-[11px] font-medium text-zinc-400">{tr(locale, 'navLinksTitle')}</div>
             <div className="space-y-1">
               {doc.header.navLinks.map((link, idx) => (
                 <div key={`${link}-${idx}`} className="flex items-center gap-1">
@@ -1515,7 +1515,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 type="text"
                 value={newNavLink}
                 onChange={(e) => setNewNavLink(e.target.value)}
-                placeholder="Add link..."
+                placeholder={tr(locale, 'addLinkPlaceholder')}
                 className="flex-1 bg-[#0E1014] border border-white/[0.08] rounded px-2 py-1 text-xs text-zinc-100"
               />
               <button
@@ -1534,9 +1534,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     if (selectedNode.kind === 'cart-drawer') {
       return (
         <div className="space-y-3">
-          {renderSectionTitle('Cart Drawer', 'Global')}
+          {renderSectionTitle(tr(locale, 'cartDrawerTitle'), tr(locale, 'globalBadge'))}
           <div className="flex items-center justify-between text-xs gap-2">
-            <span className="text-zinc-400">Drawer Title</span>
+            <span className="text-zinc-400">{tr(locale, 'drawerTitleField')}</span>
             <input
               type="text"
               value={doc.cartDrawer.title}
@@ -1550,7 +1550,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             />
           </div>
           <div className="flex items-center justify-between text-xs gap-2">
-            <span className="text-zinc-400">Free Ship ($)</span>
+            <span className="text-zinc-400">{tr(locale, 'freeShipField')}</span>
             <input
               type="number"
               min={0}
@@ -1569,7 +1569,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             />
           </div>
           <div className="flex items-center justify-between text-xs gap-2">
-            <span className="text-zinc-400">Checkout CTA</span>
+            <span className="text-zinc-400">{tr(locale, 'checkoutCtaField')}</span>
             <input
               type="text"
               value={doc.cartDrawer.checkoutLabel}
@@ -1583,7 +1583,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             />
           </div>
           <div className="flex items-center justify-between text-xs gap-2">
-            <span className="text-zinc-400">CTA Color</span>
+            <span className="text-zinc-400">{tr(locale, 'ctaColorField')}</span>
             <div className="flex items-center gap-1.5 w-32 bg-[#0E1014] border border-white/[0.1] rounded px-1.5 py-1">
               <input
                 type="color"
@@ -1602,7 +1602,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
           </div>
           <label className="flex items-center justify-between text-xs cursor-pointer">
-            <span className="text-zinc-300">Cross-Sell Upsells</span>
+            <span className="text-zinc-300">{tr(locale, 'crossSellUpsells')}</span>
             <input
               type="checkbox"
               checked={doc.cartDrawer.showCrossSell}
@@ -1616,7 +1616,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             />
           </label>
           <label className="flex items-center justify-between text-xs cursor-pointer">
-            <span className="text-zinc-300">Promo Code Field</span>
+            <span className="text-zinc-300">{tr(locale, 'promoCodeField')}</span>
             <input
               type="checkbox"
               checked={doc.cartDrawer.enablePromoCode}
@@ -1636,9 +1636,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     if (selectedNode.kind === 'filters') {
       return (
         <div className="space-y-3">
-          {renderSectionTitle('Catalog Filters')}
+          {renderSectionTitle(tr(locale, 'catalogFiltersTitle'))}
           <div className="flex items-center justify-between text-xs gap-2">
-            <span className="text-zinc-400">Tab Style</span>
+            <span className="text-zinc-400">{tr(locale, 'tabStyleField')}</span>
             <select
               value={doc.filters.styleVariant}
               onChange={(e) =>
@@ -1652,12 +1652,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               }
               className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
             >
-              <option value="segmented">Segmented</option>
-              <option value="underline">Underline</option>
+              <option value="segmented">{tr(locale, 'styleSegmented')}</option>
+              <option value="underline">{tr(locale, 'styleUnderline')}</option>
             </select>
           </div>
           <label className="flex items-center justify-between text-xs cursor-pointer">
-            <span className="text-zinc-300">Show Search Input</span>
+            <span className="text-zinc-300">{tr(locale, 'showSearchInput')}</span>
             <input
               type="checkbox"
               checked={doc.filters.showSearchInput}
@@ -1671,7 +1671,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             />
           </label>
           <label className="flex items-center justify-between text-xs cursor-pointer">
-            <span className="text-zinc-300">Show Sort Dropdown</span>
+            <span className="text-zinc-300">{tr(locale, 'showSortDropdown')}</span>
             <input
               type="checkbox"
               checked={doc.filters.showSortSelect}
@@ -1691,7 +1691,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     if (selectedNode.kind === 'trust-badges') {
       return (
         <div className="space-y-3">
-          {renderSectionTitle('Trust Badges')}
+          {renderSectionTitle(tr(locale, 'trustBadgesTitle'))}
           {doc.trustBadges.items.map((tb, idx) => (
             <div key={tb.id} className="p-2 rounded bg-[#0E1014] border border-white/[0.08] space-y-1.5">
               <input
@@ -1727,9 +1727,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     if (selectedNode.kind === 'featured-collection') {
       return (
         <div className="space-y-3">
-          {renderSectionTitle('Featured Collection')}
+          {renderSectionTitle(tr(locale, 'featuredCollectionTitle'))}
           <div className="space-y-1">
-            <label className="text-[11px] text-zinc-400">Title</label>
+            <label className="text-[11px] text-zinc-400">{tr(locale, 'titleField')}</label>
             <input
               type="text"
               value={doc.featuredCollection.title}
@@ -1746,7 +1746,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             />
           </div>
           <div className="space-y-1.5">
-            <div className="text-[11px] text-zinc-400">Pinned SKUs</div>
+            <div className="text-[11px] text-zinc-400">{tr(locale, 'pinnedSkusField')}</div>
             {catalog.slice(0, 6).map((sku) => {
               const isPinned = doc.featuredCollection.pinnedSkuIds.includes(sku.id);
               return (
@@ -1783,9 +1783,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     if (selectedNode.kind === 'footer') {
       return (
         <div className="space-y-3">
-          {renderSectionTitle('Global Footer', 'Global')}
+          {renderSectionTitle(tr(locale, 'globalFooterTitle'), tr(locale, 'globalBadge'))}
           <div className="space-y-1">
-            <label className="text-[11px] text-zinc-400">Copyright</label>
+            <label className="text-[11px] text-zinc-400">{tr(locale, 'copyrightField')}</label>
             <input
               type="text"
               value={doc.footer.copyright}
@@ -1799,7 +1799,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             />
           </div>
           <label className="flex items-center justify-between text-xs cursor-pointer">
-            <span className="text-zinc-300">Newsletter Form</span>
+            <span className="text-zinc-300">{tr(locale, 'newsletterForm')}</span>
             <input
               type="checkbox"
               checked={doc.footer.showNewsletter}
@@ -1821,7 +1821,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         <div className="space-y-3">
           {renderSectionTitle(tr(locale, 'pdpTemplate'), '/pdp')}
           <div className="flex items-center justify-between text-xs gap-2">
-            <span className="text-zinc-400">Layout</span>
+            <span className="text-zinc-400">{tr(locale, 'layoutField')}</span>
             <select
               value={doc.pdp.layoutVariant}
               onChange={(e) =>
@@ -1835,12 +1835,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               }
               className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
             >
-              <option value="gallery-left">Gallery Left</option>
-              <option value="split">50 / 50 Split</option>
+              <option value="gallery-left">{tr(locale, 'galleryLeft')}</option>
+              <option value="split">{tr(locale, 'split5050')}</option>
             </select>
           </div>
           <div className="flex items-center justify-between text-xs gap-2">
-            <span className="text-zinc-400">CTA Label</span>
+            <span className="text-zinc-400">{tr(locale, 'ctaLabelField')}</span>
             <input
               type="text"
               value={doc.pdp.ctaLabel}
@@ -1855,10 +1855,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
           {(
             [
-              ['showVariants', 'Colorway Swatches'],
-              ['showSizeGuide', 'Size Guide Table'],
-              ['showStockStatus', 'Live Stock Indicator'],
-              ['showCrossSell', 'Related Drops Strip'],
+              ['showVariants', tr(locale, 'colorwaySwatches')],
+              ['showSizeGuide', tr(locale, 'sizeGuideTable')],
+              ['showStockStatus', tr(locale, 'liveStockIndicator')],
+              ['showCrossSell', tr(locale, 'relatedDropsStrip')],
             ] as const
           ).map(([key, label]) => (
             <label key={key} className="flex items-center justify-between text-xs cursor-pointer">
@@ -1885,7 +1885,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         <div className="space-y-3">
           {renderSectionTitle(tr(locale, 'checkoutTemplate'), '/pay')}
           <div className="flex items-center justify-between text-xs gap-2">
-            <span className="text-zinc-400">Heading</span>
+            <span className="text-zinc-400">{tr(locale, 'headingField')}</span>
             <input
               type="text"
               value={doc.checkout.title}
@@ -1899,7 +1899,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             />
           </div>
           <div className="flex items-center justify-between text-xs gap-2">
-            <span className="text-zinc-400">Submit CTA</span>
+            <span className="text-zinc-400">{tr(locale, 'submitCtaField')}</span>
             <input
               type="text"
               value={doc.checkout.ctaLabel}
@@ -1914,9 +1914,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
           {(
             [
-              ['showExpressPay', 'Apple / Shop Pay'],
-              ['showPromoField', 'Promo Code Field'],
-              ['requirePhone', 'Require Phone Number'],
+              ['showExpressPay', tr(locale, 'expressPayField')],
+              ['showPromoField', tr(locale, 'promoCodeField')],
+              ['requirePhone', tr(locale, 'requirePhoneField')],
             ] as const
           ).map(([key, label]) => (
             <label key={key} className="flex items-center justify-between text-xs cursor-pointer">
@@ -1940,16 +1940,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
     return (
       <div className="space-y-3">
-        {renderSectionTitle('Product Catalog Section')}
+        {renderSectionTitle(tr(locale, 'productCatalogSection'))}
         <p className="text-xs text-zinc-400 leading-relaxed">
-          Contains Filters and Item Grid. Select <strong className="text-zinc-200">Item Grid</strong> to adjust breakpoint columns and spacing, or click any <strong className="text-zinc-200">Product Card</strong> for Smart Presets and data bindings.
+          {tr(locale, 'catalogSectionHelp')}
         </p>
         <button
           type="button"
           onClick={() => onSelect('page-grid')}
           className="w-full py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors"
         >
-          Inspect Item Grid
+          {tr(locale, 'inspectItemGrid')}
         </button>
       </div>
     );

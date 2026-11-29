@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { FileSpreadsheet, Upload, X } from 'lucide-react';
-import { ProductSku } from '../engine/types';
+import { Locale, ProductSku } from '../engine/types';
 import { parseCatalogCsv } from '../engine/storeEngine';
+import { tr } from '../i18n/translations';
 
 interface CsvImportModalProps {
+  locale: Locale;
   onImport: (skus: ProductSku[]) => void;
   onClose: () => void;
 }
@@ -13,7 +15,11 @@ SNK-VEL-101,Velocity Runner Pro,Sneakers,158,185,14
 HDY-MNO-204,Monolith Zip Hoodie,Hoodies,96,120,22
 SNK-STR-309,Strata Low Chalk,Sneakers,138,,8`;
 
-export const CsvImportModal: React.FC<CsvImportModalProps> = ({ onImport, onClose }) => {
+export const CsvImportModal: React.FC<CsvImportModalProps> = ({
+  locale,
+  onImport,
+  onClose,
+}) => {
   const [csvText, setCsvText] = useState(SAMPLE_CSV);
   const parsed = parseCatalogCsv(csvText);
 
@@ -30,7 +36,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ onImport, onClos
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Import Catalog CSV"
+      aria-label={tr(locale, 'csvImportTitle')}
       onClick={onClose}
       className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
     >
@@ -42,7 +48,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ onImport, onClos
           <div className="flex items-center gap-2">
             <FileSpreadsheet className="w-4 h-4 text-blue-400" />
             <h2 className="text-sm font-semibold text-white">
-              Import Catalog from CSV
+              {tr(locale, 'csvImportTitle')}
             </h2>
           </div>
           <button
@@ -56,11 +62,11 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ onImport, onClos
         </div>
 
         <div className="p-5 space-y-3 text-xs">
-          <div className="flex items-center justify-between text-zinc-400">
-            <span>Columns: sku, title, category, price, compareAtPrice, stock</span>
-            <label className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/15 text-zinc-200 cursor-pointer flex items-center gap-1">
+          <div className="flex items-center justify-between text-zinc-400 gap-2">
+            <span className="truncate">{tr(locale, 'csvColumnsHint')}</span>
+            <label className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/15 text-zinc-200 cursor-pointer flex items-center gap-1 shrink-0">
               <Upload className="w-3 h-3" />
-              <span>Upload .csv</span>
+              <span>{tr(locale, 'uploadCsvBtn')}</span>
               <input
                 type="file"
                 accept=".csv,text/csv"
@@ -80,7 +86,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ onImport, onClos
 
           <div className="rounded-lg bg-[#0D0F13] border border-white/[0.06] p-2.5">
             <div className="text-[11px] text-zinc-400 mb-1.5">
-              Preview ({parsed.length} valid SKUs detected)
+              {tr(locale, 'csvPreviewLabel')} ({parsed.length} {tr(locale, 'validSkusDetected')})
             </div>
             <div className="space-y-1 max-h-28 overflow-y-auto">
               {parsed.map((item) => (
@@ -106,7 +112,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ onImport, onClos
             onClick={onClose}
             className="px-3 py-1.5 rounded border border-white/10 text-zinc-300 text-xs"
           >
-            Cancel
+            {tr(locale, 'cancelBtn')}
           </button>
           <button
             type="button"
@@ -117,7 +123,9 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({ onImport, onClos
             }}
             className="px-4 py-1.5 rounded bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white font-semibold text-xs"
           >
-            Import {parsed.length} SKUs to Store
+            {locale === 'ru'
+              ? `Импортировать (${parsed.length} SKU)`
+              : `Import ${parsed.length} SKUs to Store`}
           </button>
         </div>
       </div>

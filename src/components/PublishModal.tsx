@@ -109,7 +109,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl bg-[#161920] border border-white/12 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+        className="w-full max-w-3xl bg-[#161920] border border-white/12 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
       >
         <div className="px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
@@ -143,7 +143,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
               key={id}
               type="button"
               onClick={() => setActiveTab(id)}
-              className={`px-3 py-2 flex items-center gap-1.5 border-b-2 font-medium transition-colors whitespace-nowrap ${
+              className={`px-2.5 py-2 flex items-center gap-1.5 border-b-2 font-medium transition-colors whitespace-nowrap ${
                 activeTab === id
                   ? 'border-emerald-400 text-white'
                   : 'border-transparent text-zinc-400 hover:text-zinc-200'
@@ -180,12 +180,12 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                   {copied === 'url' ? (
                     <>
                       <Check className="w-3 h-3 text-emerald-400" />
-                      <span>Copied</span>
+                      <span>{tr(locale, 'copiedBtn')}</span>
                     </>
                   ) : (
                     <>
                       <Copy className="w-3 h-3" />
-                      <span>Copy</span>
+                      <span>{tr(locale, 'copyBtn')}</span>
                     </>
                   )}
                 </button>
@@ -196,7 +196,9 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                   <div className="font-mono text-sm font-semibold text-white tabular-nums">
                     {visibleCards}
                   </div>
-                  <div className="text-[11px] text-zinc-400 mt-0.5">Active SKUs</div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">
+                    {tr(locale, 'activeSkusLabel')}
+                  </div>
                 </div>
                 <div className="p-3 rounded-lg bg-[#0D0F13] border border-white/[0.06]">
                   <div className="font-mono text-sm font-semibold text-white tabular-nums">
@@ -208,7 +210,9 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                   <div className="font-mono text-sm font-semibold text-emerald-400">
                     {activePreset.label.split(' ')[0]}
                   </div>
-                  <div className="text-[11px] text-zinc-400 mt-0.5">Order Webhook</div>
+                  <div className="text-[11px] text-zinc-400 mt-0.5">
+                    {tr(locale, 'orderWebhookLabel')}
+                  </div>
                 </div>
               </div>
             </div>
@@ -223,7 +227,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                   </span>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <span className="text-[11px] text-zinc-400">
-                      {webhooks.enabled ? 'Enabled' : 'Disabled'}
+                      {webhooks.enabled ? tr(locale, 'enabledLabel') : tr(locale, 'disabledLabel')}
                     </span>
                     <input
                       type="checkbox"
@@ -262,7 +266,9 @@ export const PublishModal: React.FC<PublishModalProps> = ({
 
                 <div className="space-y-2 pt-1">
                   <div>
-                    <label className="block text-[11px] text-zinc-400 mb-1">Webhook Endpoint URL</label>
+                    <label className="block text-[11px] text-zinc-400 mb-1">
+                      {tr(locale, 'endpointUrlLabel')}
+                    </label>
                     <input
                       type="text"
                       value={webhooks.endpointUrl}
@@ -303,15 +309,21 @@ export const PublishModal: React.FC<PublishModalProps> = ({
 
           {(activeTab === 'react' || activeTab === 'html' || activeTab === 'json') && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-zinc-400">
                   {activeTab === 'react'
-                    ? 'Drop-in React + Tailwind storefront with Schema.org & webhook handler'
+                    ? locale === 'ru'
+                      ? 'Готовый React + Tailwind компонент с выбором размеров, цветов, SVG и вебхуком'
+                      : 'Drop-in React + Tailwind storefront with sizes, colorways, SVG & webhook'
                     : activeTab === 'html'
-                      ? 'Self-contained HTML/CSS/JS bundle with JSON-LD & order webhook'
-                      : 'Raw StoreDocument JSON AST'}
+                      ? locale === 'ru'
+                        ? 'Автономный HTML/CSS/JS бандл со всеми секциями, SVG, JSON-LD и вебхуком'
+                        : 'Self-contained HTML/CSS/JS bundle with sections, SVG, JSON-LD & order webhook'
+                      : locale === 'ru'
+                        ? 'Сырой JSON-документ StoreDocument AST'
+                        : 'Raw StoreDocument JSON AST'}
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() =>
@@ -327,7 +339,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                     className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/15 text-white flex items-center gap-1"
                   >
                     {copied === activeTab ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                    <span>{copied === activeTab ? 'Copied' : 'Copy Code'}</span>
+                    <span>{copied === activeTab ? tr(locale, 'copiedBtn') : tr(locale, 'copyCodeBtn')}</span>
                   </button>
                   <button
                     type="button"
@@ -343,7 +355,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                     className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1 font-medium"
                   >
                     <Download className="w-3 h-3" />
-                    <span>Download</span>
+                    <span>{tr(locale, 'downloadBtn')}</span>
                   </button>
                 </div>
               </div>
