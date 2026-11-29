@@ -317,6 +317,14 @@ export const TRANSLATIONS: Record<Locale, Record<string, string>> = {
     rsiAutoOptimizeBtn: 'RSI Auto-Optimize Storefront',
     rsiMemoryTitle: 'RSI Skill Memory',
     mcpConfigTitle: 'MCP Server (Model Context Protocol)',
+    genModeFast: 'Fast (1 pass)',
+    genModeTournament: 'RRSI Tournament (3x + Critic)',
+    pruneMemoryBtn: 'Clean & Compress (Prune)',
+    candidateLabel: 'Candidate',
+    candidateSelected: 'Selected',
+    candidateRejected: 'Rejected',
+    candidatePassed: 'Passed',
+    needsManualReviewBadge: 'Needs Manual Review',
   },
   ru: {
     // TopBar menus & controls
@@ -634,6 +642,14 @@ export const TRANSLATIONS: Record<Locale, Record<string, string>> = {
     rsiAutoOptimizeBtn: 'RSI Авто-оптимизация витрины',
     rsiMemoryTitle: 'RSI База знаний',
     mcpConfigTitle: 'MCP Сервер (Model Context Protocol)',
+    genModeFast: 'Fast (1 проход)',
+    genModeTournament: 'RRSI Турнир (3x + Критик)',
+    pruneMemoryBtn: 'Очистить и сжать (Prune)',
+    candidateLabel: 'Кандидат',
+    candidateSelected: 'Выбран',
+    candidateRejected: 'Отклонен',
+    candidatePassed: 'Прошел',
+    needsManualReviewBadge: 'Нужна ручная проверка',
   },
 };
 

@@ -7,9 +7,11 @@ import {
   KeyRound,
   Loader2,
   PlugZap,
+  Scissors,
   Sparkles,
   Trash2,
   TrendingUp,
+  Trophy,
   Wand2,
   Wrench,
 } from 'lucide-react';
@@ -17,11 +19,17 @@ import {
   AiProviderConfig,
   Locale,
   ProductSku,
+  RsiGenerationMode,
   RsiMemory,
   StoreDocument,
   StorePlugin,
 } from '../engine/types';
 import {
+  estimateRsiMemoryTokens,
+  normalizeRsiMemory,
+  pruneRsiMemory,
+  RSI_MAX_ACTIVE_RULES,
+  RSI_MEMORY_TOKEN_BUDGET,
   RsiAutoOptimizeProposal,
   RsiStepLog,
   runRsiAutoOptimizeLoop,
@@ -77,6 +85,7 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
   onOpenMcpModal,
 }) => {
   const [prompt, setPrompt] = useState('');
+  const [generationMode, setGenerationMode] = useState<RsiGenerationMode>('rrsi-tournament');
   const [selectedPluginId, setSelectedPluginId] = useState<string>(
     activePlugin?.id || userPlugins[0]?.id || '',
   );
@@ -92,6 +101,8 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
   const presets = locale === 'ru' ? PROMPT_PRESETS_RU : PROMPT_PRESETS_EN;
   const targetPluginForLogs =
     userPlugins.find((p) => p.id === selectedPluginId) ?? activePlugin ?? userPlugins[0] ?? null;
+  const normalizedMemory = normalizeRsiMemory(rsiMemory);
+  const memoryTokens = estimateRsiMemoryTokens(normalizedMemory);
 
   const handleGenerate = async () => {
     const clean = prompt.trim();
@@ -101,14 +112,18 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
     setSteps([]);
     setLastBuiltPlugin(null);
 
-    eventLogger.info('AIArchitect', `Started RSI plugin loop: "${clean.slice(0, 80)}"`);
+    eventLogger.info(
+      'AIArchitect',
+      `Started ${generationMode === 'rrsi-tournament' ? 'RRSI Tournament (3x + Critic)' : 'Fast (1 pass)'} loop: "${clean.slice(0, 80)}"`,
+    );
 
     const result = await runRsiPluginGeneration({
       userPrompt: clean,
       catalog,
       themeTokens: doc.themeTokens,
-      rsiMemory,
+      rsiMemory: normalizedMemory,
       byokConfig,
+      mode: generationMode,
       onStep: (step) => setSteps((prev) => [...prev, step]),
     });
 
@@ -120,7 +135,7 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
       onInstallGeneratedPlugin(result.plugin, false);
       eventLogger.info(
         'AIArchitect',
-        `RSI passed in ${result.iterationsUsed} pass(es) (healed=${result.healedCount}): ${result.plugin.name}`,
+        `RSI passed in ${result.iterationsUsed} pass(es) (mode=${generationMode}, healed=${result.healedCount}): ${result.plugin.name}`,
       );
     } else {
       setGenError(result.error || 'RSI loop failed to produce a valid plugin.');
@@ -194,9 +209,21 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
 
   const handleDeleteRule = (ruleId: string) => {
     onUpdateRsiMemory({
-      ...rsiMemory,
-      rules: rsiMemory.rules.filter((r) => r.id !== ruleId),
+      ...normalizedMemory,
+      rules: normalizedMemory.rules.filter((r) => r.id !== ruleId),
     });
+  };
+
+  const handlePruneMemory = () => {
+    const beforeCount = normalizedMemory.rules.length;
+    const beforeTokens = estimateRsiMemoryTokens(normalizedMemory);
+    const pruned = pruneRsiMemory(normalizedMemory);
+    const afterTokens = estimateRsiMemoryTokens(pruned);
+    onUpdateRsiMemory(pruned);
+    eventLogger.info(
+      'AIArchitect',
+      `Pruned SIM memory: ${beforeCount} -> ${pruned.rules.length} rules (${beforeTokens} -> ${afterTokens} tokens)`,
+    );
   };
 
   return (
@@ -205,13 +232,48 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
       className="h-full bg-[#0E1014] flex flex-col lg:flex-row overflow-hidden text-xs"
     >
       {/* Column 1: Prompt + RSI Self-Healing Loop */}
-      <div className="flex-1 min-w-0 p-3 border-b lg:border-b-0 lg:border-r border-white/[0.08] flex flex-col gap-2.5 overflow-y-auto">
+      <div className="flex-1 min-w-0 p-2.5 border-b lg:border-b-0 lg:border-r border-white/[0.08] flex flex-col gap-2 overflow-y-auto">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-3.5 h-3.5 text-violet-400" />
-            <span className="font-semibold text-white">
-              {tr(locale, 'dockTabAiArchitect')} · RSI Loop
-            </span>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-violet-400" />
+              <span className="font-semibold text-white">
+                {tr(locale, 'dockTabAiArchitect')} · Harness²
+              </span>
+            </div>
+            <div
+              role="group"
+              aria-label="RSI generation mode"
+              className="flex items-center bg-[#161920] border border-white/10 rounded-md p-0.5 text-[10px]"
+            >
+              <button
+                type="button"
+                data-testid="gen-mode-fast"
+                aria-pressed={generationMode === 'fast'}
+                onClick={() => setGenerationMode('fast')}
+                className={`px-2 py-0.5 rounded font-medium transition-colors whitespace-nowrap ${
+                  generationMode === 'fast'
+                    ? 'bg-zinc-700 text-white'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {tr(locale, 'genModeFast')}
+              </button>
+              <button
+                type="button"
+                data-testid="gen-mode-tournament"
+                aria-pressed={generationMode === 'rrsi-tournament'}
+                onClick={() => setGenerationMode('rrsi-tournament')}
+                className={`px-2 py-0.5 rounded font-medium flex items-center gap-1 transition-colors whitespace-nowrap ${
+                  generationMode === 'rrsi-tournament'
+                    ? 'bg-violet-600/35 text-violet-200 border border-violet-500/40'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Trophy className="w-2.5 h-2.5 text-amber-300" />
+                <span>{tr(locale, 'genModeTournament')}</span>
+              </button>
+            </div>
           </div>
           <div className="flex items-center gap-1.5">
             <button
@@ -246,13 +308,13 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
           {presets.map((preset, idx) => (
             <button
               key={idx}
               type="button"
               onClick={() => setPrompt(preset)}
-              className="px-2 py-1 rounded bg-[#161920] hover:bg-white/[0.06] border border-white/[0.07] text-[10px] text-zinc-300 truncate max-w-[260px]"
+              className="px-2 py-0.5 rounded bg-[#161920] hover:bg-white/[0.06] border border-white/[0.07] text-[10px] text-zinc-300 truncate max-w-[220px] shrink-0"
               title={preset}
             >
               {preset}
@@ -267,7 +329,7 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
             onChange={(e) => setPrompt(e.target.value)}
             rows={2}
             placeholder={tr(locale, 'aiArchitectPromptPlaceholder')}
-            className="flex-1 bg-[#14171D] border border-white/12 rounded-lg px-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-violet-500 resize-none"
+            className="flex-1 bg-[#14171D] border border-white/12 rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-violet-500 resize-none"
           />
           <div className="flex flex-col gap-1.5 shrink-0">
             <button
@@ -304,7 +366,7 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
 
         {/* Target plugin picker for Improve from Logs */}
         {userPlugins.length > 0 && (
-          <div className="flex items-center gap-2 text-[11px] text-zinc-400">
+          <div className="flex items-center gap-2 text-[11px] text-zinc-400 flex-wrap">
             <span>{locale === 'ru' ? 'Плагин для патча:' : 'Target plugin for log patch:'}</span>
             <select
               value={targetPluginForLogs?.id ?? ''}
@@ -314,45 +376,111 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
               {userPlugins.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name} (v{p.version})
+                  {p.reviewStatus === 'needs_manual_review' ? ' ⚠' : ''}
                 </option>
               ))}
             </select>
+            {targetPluginForLogs?.reviewStatus === 'needs_manual_review' && (
+              <span
+                data-testid="plugin-manual-review-badge"
+                className="px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-200 text-[10px] font-medium"
+              >
+                {tr(locale, 'needsManualReviewBadge')}
+              </span>
+            )}
             <span className="font-mono text-[10px] text-zinc-500">
               {runtimeLogs.length} logs buffered
             </span>
           </div>
         )}
 
-        {/* RSI Iteration Timeline */}
+        {/* RSI Iteration & Tournament Timeline */}
         {(steps.length > 0 || genError || lastBuiltPlugin) && (
           <div
             data-testid="rsi-steps-log"
-            className="p-2.5 rounded-lg bg-[#12151B] border border-white/[0.08] space-y-1.5"
+            className="p-2.5 rounded-lg bg-[#12151B] border border-white/[0.08] space-y-2"
           >
             {steps.map((s, idx) => (
-              <div key={idx} className="flex items-start gap-2 text-[11px]">
-                {s.phase === 'passed' ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                ) : s.phase === 'failed' || s.errors?.length ? (
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
-                ) : (
-                  <Loader2
-                    className={`w-3.5 h-3.5 text-violet-400 shrink-0 mt-0.5 ${
-                      generating && idx === steps.length - 1 ? 'animate-spin' : ''
-                    }`}
-                  />
-                )}
-                <div className="min-w-0">
-                  <span className="font-mono text-[10px] text-zinc-500 mr-1.5">
-                    [Pass #{s.iteration} · {s.phase}]
-                  </span>
-                  <span className="text-zinc-200">{s.message}</span>
-                  {s.errors && s.errors.length > 0 && (
-                    <div className="text-[10px] font-mono text-rose-300 mt-0.5">
-                      {s.errors.join(' | ')}
-                    </div>
+              <div key={idx} className="space-y-1.5">
+                <div className="flex items-start gap-2 text-[11px]">
+                  {s.phase === 'passed' ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                  ) : s.phase === 'tournament' ? (
+                    <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
+                  ) : s.phase === 'failed' || s.errors?.length ? (
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <Loader2
+                      className={`w-3.5 h-3.5 text-violet-400 shrink-0 mt-0.5 ${
+                        generating && idx === steps.length - 1 ? 'animate-spin' : ''
+                      }`}
+                    />
                   )}
+                  <div className="min-w-0">
+                    <span className="font-mono text-[10px] text-zinc-500 mr-1.5">
+                      [Pass #{s.iteration} · {s.phase}]
+                    </span>
+                    <span className="text-zinc-200">{s.message}</span>
+                    {s.errors && s.errors.length > 0 && !s.tournamentResults && (
+                      <div className="text-[10px] font-mono text-rose-300 mt-0.5">
+                        {s.errors.join(' | ')}
+                      </div>
+                    )}
+                  </div>
                 </div>
+
+                {s.tournamentResults && s.tournamentResults.length > 0 && (
+                  <div
+                    data-testid="rsi-tournament-results"
+                    className="ml-5 grid grid-cols-1 gap-1"
+                  >
+                    {s.tournamentResults.map((cand) => (
+                      <div
+                        key={cand.label}
+                        data-testid={`tournament-candidate-${cand.label}`}
+                        className={`px-2 py-1.5 rounded border text-[10px] flex items-center justify-between gap-2 ${
+                          cand.status === 'selected'
+                            ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-100'
+                            : cand.status === 'passed'
+                              ? 'bg-[#161A22] border-white/10 text-zinc-300'
+                              : 'bg-rose-500/10 border-rose-500/25 text-rose-200'
+                        }`}
+                      >
+                        <div className="min-w-0 truncate">
+                          <span className="font-semibold">
+                            {tr(locale, 'candidateLabel')} {cand.label}
+                          </span>
+                          <span className="text-zinc-400 ml-1">({cand.strategyName})</span>
+                          {cand.status === 'rejected' && cand.errors[0] && (
+                            <span className="text-rose-300/90 ml-1.5 font-mono">
+                              · {cand.errors[0].slice(0, 65)}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0 font-mono">
+                          {cand.status !== 'rejected' && (
+                            <span className="text-[9px] text-zinc-300">Score {cand.score}</span>
+                          )}
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase ${
+                              cand.status === 'selected'
+                                ? 'bg-emerald-500/25 text-emerald-300'
+                                : cand.status === 'passed'
+                                  ? 'bg-sky-500/20 text-sky-300'
+                                  : 'bg-rose-500/20 text-rose-300'
+                            }`}
+                          >
+                            {cand.status === 'selected'
+                              ? tr(locale, 'candidateSelected')
+                              : cand.status === 'passed'
+                                ? tr(locale, 'candidatePassed')
+                                : tr(locale, 'candidateRejected')}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
             {genError && <div className="text-[11px] text-rose-300">{genError}</div>}
@@ -361,18 +489,18 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
       </div>
 
       {/* Column 2: RSI CRO Auto-Optimize Storefront */}
-      <div className="w-full lg:w-[320px] shrink-0 p-3 border-b lg:border-b-0 lg:border-r border-white/[0.08] flex flex-col gap-2 overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 font-semibold text-white">
-            <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
-            <span>{tr(locale, 'rsiAutoOptimizeBtn')}</span>
+      <div className="w-full lg:w-[320px] shrink-0 p-2.5 border-b lg:border-b-0 lg:border-r border-white/[0.08] flex flex-col gap-1.5 overflow-y-auto">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 font-semibold text-white min-w-0">
+            <TrendingUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="truncate">{tr(locale, 'rsiAutoOptimizeBtn')}</span>
           </div>
           <button
             type="button"
             data-testid="rsi-auto-optimize-btn"
             disabled={optimizingCro}
             onClick={handleRunAutoOptimize}
-            className="px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50"
+            className="px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50 shrink-0 whitespace-nowrap"
           >
             {optimizingCro ? (
               <Loader2 className="w-3 h-3 animate-spin" />
@@ -383,7 +511,7 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
           </button>
         </div>
 
-        <p className="text-[11px] text-zinc-400 leading-relaxed">
+        <p className="text-[11px] text-zinc-400 leading-snug">
           {locale === 'ru'
             ? 'Анализирует Est. ATC% и резервные SKU, проверяет прирост метрик и предлагает 1-клик оптимизацию или A/B-снэпшот.'
             : 'Evaluates Est. ATC% & reserve SKUs, verifies projected lift, and offers 1-click Apply or A/B Snapshot.'}
@@ -398,12 +526,12 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
         {croProposal && (
           <div
             data-testid="rsi-cro-proposal"
-            className="p-2.5 rounded-lg bg-[#14171D] border border-emerald-500/30 space-y-2"
+            className="p-2 rounded-lg bg-[#14171D] border border-emerald-500/30 space-y-1.5"
           >
             <div className="grid grid-cols-2 gap-1.5 font-mono">
               <div className="p-1.5 rounded bg-[#0D0F13]">
                 <div className="text-[9px] text-zinc-500">Est. ATC%</div>
-                <div className="text-xs font-bold text-emerald-300">
+                <div className="text-[11px] font-bold text-emerald-300">
                   {croProposal.baselineAtc}% → {croProposal.projectedAtc}% (
                   {croProposal.atcDeltaPct >= 0 ? `+${croProposal.atcDeltaPct}%` : `${croProposal.atcDeltaPct}%`}
                   )
@@ -411,14 +539,19 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
               </div>
               <div className="p-1.5 rounded bg-[#0D0F13]">
                 <div className="text-[9px] text-zinc-500">Monthly Lift</div>
-                <div className="text-xs font-bold text-emerald-300">
+                <div className="text-[11px] font-bold text-emerald-300">
                   {croProposal.estimatedMonthlyLiftUsd >= 0
                     ? `+$${croProposal.estimatedMonthlyLiftUsd.toLocaleString()}`
                     : `-$${Math.abs(croProposal.estimatedMonthlyLiftUsd).toLocaleString()}`}
                 </div>
               </div>
             </div>
-            <p className="text-[11px] text-zinc-200 leading-relaxed">
+            {croProposal.criticSummary && (
+              <div className="text-[10px] font-mono text-emerald-300/90 bg-emerald-500/10 border border-emerald-500/25 rounded px-2 py-0.5">
+                {croProposal.criticSummary}
+              </div>
+            )}
+            <p className="text-[11px] text-zinc-200 leading-snug line-clamp-2" title={croProposal.hypothesis}>
               {croProposal.hypothesis}
             </p>
             <div className="flex items-center gap-1.5">
@@ -444,26 +577,53 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
         )}
       </div>
 
-      {/* Column 3: RSI Skill Memory */}
-      <div className="w-full lg:w-[300px] shrink-0 p-3 flex flex-col gap-2 overflow-y-auto">
-        <div className="flex items-center justify-between">
+      {/* Column 3: RSI Skill Memory (SIM + Pruner UI) */}
+      <div className="w-full lg:w-[336px] shrink-0 p-2.5 flex flex-col gap-1.5 overflow-y-auto">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 font-semibold text-white">
             <Brain className="w-3.5 h-3.5 text-sky-400" />
             <span>{tr(locale, 'rsiMemoryTitle')}</span>
           </div>
           <span className="font-mono text-[10px] text-zinc-400">
-            ok:{rsiMemory.successCount} · healed:{rsiMemory.healedCount}
+            ok:{normalizedMemory.successCount} · healed:{normalizedMemory.healedCount}
           </span>
         </div>
 
+        {/* Memory Budget + Prune Trigger */}
+        <div className="p-2 rounded-lg bg-[#14171D] border border-white/[0.08] flex items-center justify-between flex-wrap gap-1.5">
+          <span
+            data-testid="rsi-memory-budget"
+            className={`font-mono text-[10px] whitespace-nowrap ${
+              normalizedMemory.rules.length > RSI_MAX_ACTIVE_RULES ||
+              memoryTokens > RSI_MEMORY_TOKEN_BUDGET
+                ? 'text-amber-300'
+                : 'text-sky-300'
+            }`}
+          >
+            {normalizedMemory.rules.length}/{RSI_MAX_ACTIVE_RULES}{' '}
+            {locale === 'ru' ? 'прав.' : 'rules'} · ~{memoryTokens}/{RSI_MEMORY_TOKEN_BUDGET}{' '}
+            {locale === 'ru' ? 'ток.' : 'tok'}
+          </span>
+          <button
+            type="button"
+            data-testid="rsi-prune-btn"
+            onClick={handlePruneMemory}
+            className="px-2 py-1 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 text-[10px] font-medium flex items-center gap-1 whitespace-nowrap shrink-0"
+          >
+            <Scissors className="w-2.5 h-2.5" />
+            <span>{tr(locale, 'pruneMemoryBtn')}</span>
+          </button>
+        </div>
+
         <div className="space-y-1.5" data-testid="rsi-memory-rules-list">
-          {rsiMemory.rules.map((rule) => (
+          {normalizedMemory.rules.map((rule) => (
             <div
               key={rule.id}
+              data-testid="rsi-memory-rule-item"
               className="p-2 rounded bg-[#14171D] border border-white/[0.07] flex items-start justify-between gap-2"
             >
-              <div className="min-w-0 space-y-0.5">
-                <div className="flex items-center gap-1.5">
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center flex-wrap gap-1">
                   <span
                     className={`px-1 py-0.2 rounded text-[9px] font-mono uppercase ${
                       rule.kind === 'anti-pattern'
@@ -473,7 +633,23 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
                   >
                     {rule.kind}
                   </span>
-                  <span className="text-[9px] font-mono text-zinc-500">hits:{rule.hits}</span>
+                  {rule.triggerContext && (
+                    <span
+                      data-testid="rsi-rule-trigger-context"
+                      className="px-1 py-0.2 rounded text-[9px] font-mono bg-violet-500/15 text-violet-300"
+                    >
+                      {rule.triggerContext}
+                    </span>
+                  )}
+                  <span
+                    data-testid="rsi-rule-utility-score"
+                    className="px-1 py-0.2 rounded text-[9px] font-mono bg-white/[0.06] text-zinc-300"
+                  >
+                    u:{rule.utilityScore.toFixed(2)}
+                  </span>
+                  <span className="text-[9px] font-mono text-zinc-500">
+                    hits:{rule.hits} · ~{rule.tokenCost}t
+                  </span>
                 </div>
                 <p className="text-[11px] text-zinc-300 leading-snug">{rule.content}</p>
               </div>

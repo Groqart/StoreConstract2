@@ -70,7 +70,10 @@ import { eventLogger } from './engine/eventLogger';
 import { loadByokConfig } from './engine/aiProviderClient';
 import {
   createDefaultRsiMemory,
+  normalizeRsiMemory,
+  RsiAutoHealCircuitBreaker,
   RsiAutoOptimizeProposal,
+  runClosedLoopAutoHeal,
 } from './engine/rsiPluginLoop';
 import { useAuth } from './contexts/AuthContext';
 import { TopBar } from './components/TopBar';
@@ -146,7 +149,7 @@ function loadInitialWorkspace(): WorkspaceState {
               : 300,
           rsiMemory:
             parsed.rsiMemory && Array.isArray(parsed.rsiMemory.rules)
-              ? parsed.rsiMemory
+              ? normalizeRsiMemory(parsed.rsiMemory)
               : createDefaultRsiMemory(),
           projectId:
             typeof parsed.projectId === 'string' && parsed.projectId.trim()
@@ -291,8 +294,28 @@ export default function App() {
   const skipNextBridgeSyncRef = useRef<boolean>(false);
   const toastTimerRef = useRef<number | null>(null);
   const prevTriggeredRulesRef = useRef<string[]>([]);
+  const circuitBreakerRef = useRef<RsiAutoHealCircuitBreaker>(new RsiAutoHealCircuitBreaker(1));
 
   const doc = history.present;
+
+  const closedLoopStateRef = useRef({
+    canvasMode,
+    userPlugins,
+    catalog,
+    themeTokens: doc.themeTokens,
+    rsiMemory,
+    byokConfig,
+    locale,
+  });
+  closedLoopStateRef.current = {
+    canvasMode,
+    userPlugins,
+    catalog,
+    themeTokens: doc.themeTokens,
+    rsiMemory,
+    byokConfig,
+    locale,
+  };
 
   const marketplaceMap = React.useMemo(() => {
     const map: Record<string, StorePlugin> = {};
@@ -587,6 +610,83 @@ export default function App() {
       setSseConnected(false);
     };
   }, [locale, projectId, showToast]);
+
+  // Milestone 3: Closed-Loop Telemetry Auto-Heal Observer (Preview mode + Circuit Breaker)
+  useEffect(() => {
+    const unsubscribe = eventLogger.onEntry((entry) => {
+      if (entry.level !== 'error') return;
+      if (entry.source !== 'PluginRuntime' && entry.source !== 'PluginSandbox') return;
+
+      const snap = closedLoopStateRef.current;
+      if (snap.canvasMode !== 'preview') return;
+
+      const payload = (entry.payload ?? {}) as {
+        pluginId?: string;
+        pluginName?: string;
+        errorMessage?: string;
+      };
+      const targetPlugin =
+        snap.userPlugins.find((p) => p.id === payload.pluginId) ??
+        snap.userPlugins.find((p) => p.name === payload.pluginName);
+
+      if (!targetPlugin || targetPlugin.isSystem) return;
+
+      const errorMessage = payload.errorMessage || entry.message;
+      void runClosedLoopAutoHeal({
+        plugin: targetPlugin,
+        errorMessage,
+        source: entry.source,
+        runtimeLogs: eventLogger.getEntries().slice(-20),
+        catalog: snap.catalog,
+        themeTokens: snap.themeTokens,
+        rsiMemory: snap.rsiMemory,
+        byokConfig: snap.byokConfig,
+        circuitBreaker: circuitBreakerRef.current,
+      }).then((res) => {
+        if (res.action === 'healed' && res.updatedPlugin) {
+          setUserPlugins((prev) =>
+            prev.map((p) => (p.id === res.updatedPlugin!.id ? res.updatedPlugin! : p)),
+          );
+          setRsiMemory(res.updatedMemory);
+          eventLogger.info('AutoHeal', res.message, {
+            pluginId: res.pluginId,
+            errorHash: res.errorHash,
+          });
+          showToast(
+            snap.locale === 'ru'
+              ? `Auto-Heal: плагин "${res.updatedPlugin.name}" исправлен`
+              : `Auto-Heal patched "${res.updatedPlugin.name}"`,
+          );
+        } else if (res.action === 'circuit_open' || res.action === 'failed') {
+          if (res.updatedPlugin) {
+            setUserPlugins((prev) =>
+              prev.map((p) => (p.id === res.updatedPlugin!.id ? res.updatedPlugin! : p)),
+            );
+          }
+          setRsiMemory(res.updatedMemory);
+          eventLogger.warn('CircuitBreaker', res.message, {
+            pluginId: res.pluginId,
+            errorHash: res.errorHash,
+            status: 'needs_manual_review',
+          });
+          showToast(
+            snap.locale === 'ru'
+              ? `Circuit Breaker: "${targetPlugin.name}" требует ручной проверки`
+              : `Circuit Breaker: "${targetPlugin.name}" marked needs_manual_review`,
+          );
+        } else if (res.action === 'skipped' && res.message.includes('paused')) {
+          eventLogger.warn('AutoHeal', res.message, {
+            pluginId: res.pluginId,
+            errorHash: res.errorHash,
+          });
+        }
+      });
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [showToast]);
 
   const handleUndo = useCallback(() => {
     setHistory((prev) => undoHistory(prev));
@@ -1494,16 +1594,22 @@ export default function App() {
   };
 
   const handleSavePlugin = (updated: StorePlugin) => {
+    circuitBreakerRef.current.resetPlugin(updated.id);
+    const cleanUpdated: StorePlugin = {
+      ...updated,
+      reviewStatus: 'ok',
+      manualReviewReason: undefined,
+    };
     setUserPlugins((prev) => {
-      const exists = prev.some((p) => p.id === updated.id);
-      return exists ? prev.map((p) => (p.id === updated.id ? updated : p)) : [updated, ...prev];
+      const exists = prev.some((p) => p.id === cleanUpdated.id);
+      return exists ? prev.map((p) => (p.id === cleanUpdated.id ? cleanUpdated : p)) : [cleanUpdated, ...prev];
     });
     commitDoc((prev) => {
       let changed = false;
       const nextNodes = { ...prev.nodes };
-      const defaults = extractDefaultPropsFromSchema(updated.propsSchema);
+      const defaults = extractDefaultPropsFromSchema(cleanUpdated.propsSchema);
       for (const [nid, node] of Object.entries(nextNodes)) {
-        if (node.pluginId === updated.id) {
+        if (node.pluginId === cleanUpdated.id) {
           changed = true;
           nextNodes[nid] = {
             ...node,
@@ -1517,7 +1623,7 @@ export default function App() {
       if (!changed) return prev;
       return { ...prev, nodes: nextNodes };
     });
-    showToast(locale === 'ru' ? `Плагин "${updated.name}" обновлён` : `Saved plugin "${updated.name}"`);
+    showToast(locale === 'ru' ? `Плагин "${cleanUpdated.name}" обновлён` : `Saved plugin "${cleanUpdated.name}"`);
   };
 
   const handlePublishToNetwork = async (

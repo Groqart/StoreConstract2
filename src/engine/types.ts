@@ -24,6 +24,14 @@ export interface AiProviderConfig {
   baseUrl?: string;
 }
 
+export type RsiTriggerContext =
+  | 'jsx_compile'
+  | 'sandbox_security'
+  | 'cro_low_atc'
+  | 'runtime_null_sku';
+
+export type RsiGenerationMode = 'fast' | 'rrsi-tournament';
+
 export interface RsiMemoryRule {
   id: string;
   kind: 'pattern' | 'anti-pattern';
@@ -31,6 +39,9 @@ export interface RsiMemoryRule {
   sourcePluginName?: string;
   createdAt: string;
   hits: number;
+  triggerContext?: RsiTriggerContext | string;
+  utilityScore: number;
+  tokenCost: number;
 }
 
 export interface RsiMemory {
@@ -109,6 +120,8 @@ export interface StorePlugin {
   downloadsCount?: number;
   latestVersion?: string;
   updatedAt?: string;
+  reviewStatus?: 'ok' | 'needs_manual_review';
+  manualReviewReason?: string;
 }
 
 export type NodeKind =

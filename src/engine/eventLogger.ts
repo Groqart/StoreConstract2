@@ -24,12 +24,20 @@ function formatTimestamp(date = new Date()): string {
 export class EventLogger {
   private entries: LogEntry[] = [];
   private listeners = new Set<LogListener>();
+  private entryListeners = new Set<(entry: LogEntry) => void>();
   private seq = 0;
 
   subscribe = (listener: LogListener): (() => void) => {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  };
+
+  onEntry = (listener: (entry: LogEntry) => void): (() => void) => {
+    this.entryListeners.add(listener);
+    return () => {
+      this.entryListeners.delete(listener);
     };
   };
 
@@ -55,6 +63,13 @@ export class EventLogger {
     };
     this.entries = [...this.entries.slice(-(MAX_LOG_ENTRIES - 1)), entry];
     this.emit();
+    for (const listener of this.entryListeners) {
+      try {
+        listener(entry);
+      } catch {
+        // isolate subscriber errors from logging pipeline
+      }
+    }
     return entry;
   }
 

@@ -38,6 +38,7 @@ export function useStoreSdk(): StoreSdkValue {
 }
 
 interface ErrorBoundaryProps {
+  pluginId: string;
   pluginName: string;
   sourceVersionKey: string;
   onOpenIde?: () => void;
@@ -62,7 +63,12 @@ class PluginErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBound
     eventLogger.error(
       'PluginRuntime',
       `Runtime error in "${this.props.pluginName}": ${error.message}`,
-      { pluginName: this.props.pluginName, stack: error.stack?.split('\n').slice(0, 4) },
+      {
+        pluginId: this.props.pluginId,
+        pluginName: this.props.pluginName,
+        errorMessage: error.message,
+        stack: error.stack?.split('\n').slice(0, 4),
+      },
     );
   }
 
@@ -283,6 +289,7 @@ export const PluginSandboxRenderer: React.FC<PluginSandboxRendererProps> = ({
   const PluginComponent = compiled.Component!;
   return (
     <PluginErrorBoundary
+      pluginId={plugin.id}
       pluginName={plugin.name}
       sourceVersionKey={`${plugin.id}:${plugin.sourceCode.length}:${plugin.version}`}
       onOpenIde={onOpenIde}
