@@ -2,10 +2,15 @@ import React, { useState } from 'react';
 import {
   Box,
   Check,
+  Code2,
   Database,
+  Download,
+  GitFork,
+  Globe,
   Image as ImageIcon,
   Palette,
   Plus,
+  Puzzle,
   Search,
   Upload,
 } from 'lucide-react';
@@ -15,6 +20,7 @@ import {
   CustomMediaAsset,
   Locale,
   ProductSku,
+  StorePlugin,
   ThemeTokens,
   TokenHighlightType,
 } from '../engine/types';
@@ -28,6 +34,9 @@ interface AssetsPanelProps {
   themeTokens: ThemeTokens;
   customMedia: CustomMediaAsset[];
   locale: Locale;
+  userPlugins: StorePlugin[];
+  marketplacePlugins: StorePlugin[];
+  marketplaceLoading?: boolean;
   onInsertSkuCard: (sku: ProductSku) => void;
   onBindSkuToSelected: (sku: ProductSku) => void;
   onApplyBlockTemplate: (templateId: string) => void;
@@ -37,6 +46,10 @@ interface AssetsPanelProps {
   onApplyMediaToSelectedSku: (imageUrl: string) => void;
   onOpenCsvImport: () => void;
   onHoverToken: (type: TokenHighlightType) => void;
+  onCreateNewPlugin: () => void;
+  onOpenPluginIde: (pluginId: string) => void;
+  onInstallMarketplacePlugin: (plugin: StorePlugin) => void;
+  onInsertPluginBlock: (plugin: StorePlugin) => void;
 }
 
 export const AssetsPanel: React.FC<AssetsPanelProps> = ({
@@ -45,6 +58,9 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
   themeTokens,
   customMedia,
   locale,
+  userPlugins,
+  marketplacePlugins,
+  marketplaceLoading,
   onInsertSkuCard,
   onBindSkuToSelected,
   onApplyBlockTemplate,
@@ -54,9 +70,15 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
   onApplyMediaToSelectedSku,
   onOpenCsvImport,
   onHoverToken,
+  onCreateNewPlugin,
+  onOpenPluginIde,
+  onInstallMarketplacePlugin,
+  onInsertPluginBlock,
 }) => {
   const [activeTab, setActiveTab] = useState<AssetTab>('catalog');
   const [search, setSearch] = useState('');
+  const [pluginSearch, setPluginSearch] = useState('');
+  const [pluginCategory, setPluginCategory] = useState<string>('All');
   const [mediaSubTab, setMediaSubTab] = useState<'presets' | 'uploads'>('presets');
   const [customUrlInput, setCustomUrlInput] = useState('');
 
@@ -239,122 +261,278 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
         )}
 
         {activeTab === 'blocks' && (
-          <div className="space-y-1.5">
-            <div className="px-1 pb-0.5 text-[10px] text-zinc-500">
-              {tr(locale, 'dragBlockHint')}
+          <div className="space-y-3">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="create-new-plugin-btn"
+                onClick={onCreateNewPlugin}
+                className="flex-1 py-1.5 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <Code2 className="w-3.5 h-3.5" />
+                <span>{tr(locale, 'newPluginBtn')}</span>
+              </button>
             </div>
-            {UI_BLOCK_TEMPLATES.map((blk) => {
-              const blockNameRu: Record<string, { name: string; sub: string }> = {
-                'blk-card': { name: 'Карточка товара', sub: 'SKU с кнопкой корзины' },
-                'blk-quick-order': { name: 'Быстрый заказ', sub: 'Выбор размера на карточке' },
-                'blk-editorial-card': { name: 'Эдиториал 3:4', sub: 'Портретное фото + hover CTA' },
-                'blk-promo-ticker': { name: 'Промо-строка', sub: 'Бегущая строка акций' },
-                'blk-trust-badges': { name: 'Преимущества', sub: 'Доставка и гарантия (3 кол.)' },
-                'blk-featured-collection': { name: 'Избранная капсула', sub: 'Закрепленные хиты продаж' },
-              };
-              const displayName = locale === 'ru' ? blockNameRu[blk.id]?.name ?? blk.name : blk.name;
-              const displaySub = locale === 'ru' ? blockNameRu[blk.id]?.sub ?? blk.subtitle : blk.subtitle;
 
-              const renderWireframe = (id: string) => {
-                if (id === 'blk-promo-ticker') {
+            <div className="space-y-1.5">
+              <div className="relative">
+                <Search className="w-3 h-3 text-zinc-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  data-testid="blocks-search-input"
+                  value={pluginSearch}
+                  onChange={(e) => setPluginSearch(e.target.value)}
+                  placeholder={tr(locale, 'searchPluginsPlaceholder')}
+                  className="w-full bg-[#0E1014] border border-white/[0.08] rounded pl-7 pr-2 py-1 text-[11px] text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500/60"
+                />
+              </div>
+              <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                {['All', 'Marketing', 'Catalog', 'Social Proof', 'Merchandising', 'Custom'].map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setPluginCategory(cat)}
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium whitespace-nowrap transition-colors ${
+                      pluginCategory === cat
+                        ? 'bg-blue-600/25 text-blue-300 border border-blue-500/35'
+                        : 'bg-[#0E1014] text-zinc-400 border border-white/[0.06] hover:text-zinc-200'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 1. System Blocks */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                  {tr(locale, 'systemBlocksSection')}
+                </span>
+                <span className="text-[10px] text-zinc-600">{tr(locale, 'dragBlockHint').split(' ')[0]}</span>
+              </div>
+              {UI_BLOCK_TEMPLATES.filter((blk) =>
+                !pluginSearch.trim() ||
+                blk.name.toLowerCase().includes(pluginSearch.toLowerCase()) ||
+                blk.subtitle.toLowerCase().includes(pluginSearch.toLowerCase()),
+              ).map((blk) => {
+                const blockNameRu: Record<string, { name: string; sub: string }> = {
+                  'blk-card': { name: 'Карточка товара', sub: 'SKU с кнопкой корзины' },
+                  'blk-quick-order': { name: 'Быстрый заказ', sub: 'Выбор размера на карточке' },
+                  'blk-editorial-card': { name: 'Эдиториал 3:4', sub: 'Портретное фото + hover CTA' },
+                  'blk-promo-ticker': { name: 'Промо-строка', sub: 'Бегущая строка акций' },
+                  'blk-trust-badges': { name: 'Преимущества', sub: 'Доставка и гарантия (3 кол.)' },
+                  'blk-featured-collection': { name: 'Избранная капсула', sub: 'Закрепленные хиты продаж' },
+                };
+                const displayName = locale === 'ru' ? blockNameRu[blk.id]?.name ?? blk.name : blk.name;
+                const displaySub = locale === 'ru' ? blockNameRu[blk.id]?.sub ?? blk.subtitle : blk.subtitle;
+
+                const renderWireframe = (id: string) => {
+                  if (id === 'blk-promo-ticker') {
+                    return (
+                      <svg viewBox="0 0 48 32" className="w-10 h-6 shrink-0" aria-hidden="true">
+                        <rect x="2" y="10" width="44" height="12" rx="2" fill="#2563EB" fillOpacity="0.28" stroke="#3B82F6" strokeWidth="1" />
+                        <line x1="7" y1="16" x2="26" y2="16" stroke="#93C5FD" strokeWidth="2" strokeLinecap="round" />
+                        <line x1="31" y1="16" x2="41" y2="16" stroke="#60A5FA" strokeWidth="2" strokeLinecap="round" />
+                      </svg>
+                    );
+                  }
+                  if (id === 'blk-trust-badges') {
+                    return (
+                      <svg viewBox="0 0 48 32" className="w-10 h-6 shrink-0" aria-hidden="true">
+                        <rect x="2" y="6" width="13" height="20" rx="2" fill="#10B981" fillOpacity="0.16" stroke="#10B981" strokeWidth="0.9" />
+                        <rect x="17.5" y="6" width="13" height="20" rx="2" fill="#10B981" fillOpacity="0.16" stroke="#10B981" strokeWidth="0.9" />
+                        <rect x="33" y="6" width="13" height="20" rx="2" fill="#10B981" fillOpacity="0.16" stroke="#10B981" strokeWidth="0.9" />
+                      </svg>
+                    );
+                  }
+                  if (id === 'blk-featured-collection') {
+                    return (
+                      <svg viewBox="0 0 48 32" className="w-10 h-6 shrink-0" aria-hidden="true">
+                        <rect x="3" y="8" width="12" height="18" rx="2" fill="#F59E0B" fillOpacity="0.2" stroke="#F59E0B" strokeWidth="0.9" />
+                        <rect x="18" y="8" width="12" height="18" rx="2" fill="#F59E0B" fillOpacity="0.2" stroke="#F59E0B" strokeWidth="0.9" />
+                        <rect x="33" y="8" width="12" height="18" rx="2" fill="#F59E0B" fillOpacity="0.2" stroke="#F59E0B" strokeWidth="0.9" />
+                      </svg>
+                    );
+                  }
                   return (
-                    <svg viewBox="0 0 48 32" className="w-11 h-7 shrink-0" aria-hidden="true">
-                      <rect x="2" y="10" width="44" height="12" rx="2" fill="#2563EB" fillOpacity="0.28" stroke="#3B82F6" strokeWidth="1" />
-                      <line x1="7" y1="16" x2="26" y2="16" stroke="#93C5FD" strokeWidth="2" strokeLinecap="round" />
-                      <line x1="31" y1="16" x2="41" y2="16" stroke="#60A5FA" strokeWidth="2" strokeLinecap="round" />
+                    <svg viewBox="0 0 48 32" className="w-10 h-6 shrink-0" aria-hidden="true">
+                      <rect x="11" y="2" width="26" height="28" rx="3" fill="#1E293B" stroke="#64748B" strokeWidth="1" />
+                      <rect x="14" y="5" width="20" height="12" rx="1.5" fill="#334155" />
+                      <rect x="14" y="21" width="20" height="5" rx="1" fill="#3B82F6" />
                     </svg>
                   );
-                }
-                if (id === 'blk-trust-badges') {
-                  return (
-                    <svg viewBox="0 0 48 32" className="w-11 h-7 shrink-0" aria-hidden="true">
-                      <rect x="2" y="6" width="13" height="20" rx="2" fill="#10B981" fillOpacity="0.16" stroke="#10B981" strokeWidth="0.9" />
-                      <rect x="17.5" y="6" width="13" height="20" rx="2" fill="#10B981" fillOpacity="0.16" stroke="#10B981" strokeWidth="0.9" />
-                      <rect x="33" y="6" width="13" height="20" rx="2" fill="#10B981" fillOpacity="0.16" stroke="#10B981" strokeWidth="0.9" />
-                      <circle cx="8.5" cy="13" r="2.2" fill="#34D399" />
-                      <circle cx="24" cy="13" r="2.2" fill="#34D399" />
-                      <circle cx="39.5" cy="13" r="2.2" fill="#34D399" />
-                    </svg>
-                  );
-                }
-                if (id === 'blk-featured-collection') {
-                  return (
-                    <svg viewBox="0 0 48 32" className="w-11 h-7 shrink-0" aria-hidden="true">
-                      <line x1="4" y1="6" x2="24" y2="6" stroke="#FBBF24" strokeWidth="2" strokeLinecap="round" />
-                      <rect x="3" y="10" width="12" height="16" rx="2" fill="#F59E0B" fillOpacity="0.2" stroke="#F59E0B" strokeWidth="0.9" />
-                      <rect x="18" y="10" width="12" height="16" rx="2" fill="#F59E0B" fillOpacity="0.2" stroke="#F59E0B" strokeWidth="0.9" />
-                      <rect x="33" y="10" width="12" height="16" rx="2" fill="#F59E0B" fillOpacity="0.2" stroke="#F59E0B" strokeWidth="0.9" />
-                    </svg>
-                  );
-                }
-                if (id === 'blk-quick-order') {
-                  return (
-                    <svg viewBox="0 0 48 32" className="w-11 h-7 shrink-0" aria-hidden="true">
-                      <rect x="10" y="2" width="28" height="28" rx="3" fill="#1E293B" stroke="#38BDF8" strokeWidth="1" />
-                      <rect x="14" y="5" width="20" height="10" rx="1.5" fill="#334155" />
-                      <rect x="14" y="17" width="5" height="4" rx="1" fill="#38BDF8" />
-                      <rect x="21.5" y="17" width="5" height="4" rx="1" fill="#475569" />
-                      <rect x="29" y="17" width="5" height="4" rx="1" fill="#475569" />
-                      <rect x="14" y="23" width="20" height="4" rx="1" fill="#3B82F6" />
-                    </svg>
-                  );
-                }
-                if (id === 'blk-editorial-card') {
-                  return (
-                    <svg viewBox="0 0 48 32" className="w-11 h-7 shrink-0" aria-hidden="true">
-                      <rect x="12" y="2" width="24" height="28" rx="3" fill="#1E293B" stroke="#A78BFA" strokeWidth="1" />
-                      <rect x="15" y="5" width="18" height="17" rx="1.5" fill="#4C1D95" fillOpacity="0.45" />
-                      <line x1="16" y1="25" x2="31" y2="25" stroke="#C4B5FD" strokeWidth="2" strokeLinecap="round" />
-                    </svg>
-                  );
-                }
+                };
+
                 return (
-                  <svg viewBox="0 0 48 32" className="w-11 h-7 shrink-0" aria-hidden="true">
-                    <rect x="11" y="2" width="26" height="28" rx="3" fill="#1E293B" stroke="#64748B" strokeWidth="1" />
-                    <rect x="14" y="5" width="20" height="12" rx="1.5" fill="#334155" />
-                    <line x1="14" y1="20" x2="28" y2="20" stroke="#94A3B8" strokeWidth="1.8" strokeLinecap="round" />
-                    <rect x="14" y="23" width="20" height="4" rx="1" fill="#475569" />
-                  </svg>
-                );
-              };
-
-              return (
-                <div
-                  key={blk.id}
-                  draggable
-                  data-testid={`library-block-${blk.id}`}
-                  onDragStart={(e) => {
-                    e.dataTransfer.setData('application/x-store-block', blk.id);
-                    e.dataTransfer.effectAllowed = 'copy';
-                  }}
-                  onClick={() => onApplyBlockTemplate(blk.id)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      onApplyBlockTemplate(blk.id);
-                    }
-                  }}
-                  className="w-full text-left p-2 rounded-md bg-[#0F1217] border border-white/[0.08] hover:border-blue-500/50 hover:bg-blue-500/5 transition-colors flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    {renderWireframe(blk.id)}
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium text-zinc-100 truncate">
-                        {displayName}
-                      </div>
-                      <div className="text-[10px] text-zinc-400 truncate">
-                        {displaySub}
+                  <div
+                    key={blk.id}
+                    draggable
+                    data-testid={`library-block-${blk.id}`}
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('application/x-store-block', blk.id);
+                      e.dataTransfer.effectAllowed = 'copy';
+                    }}
+                    onClick={() => onApplyBlockTemplate(blk.id)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onApplyBlockTemplate(blk.id);
+                      }
+                    }}
+                    className="w-full text-left p-2 rounded-md bg-[#0F1217] border border-white/[0.08] hover:border-blue-500/50 hover:bg-blue-500/5 transition-colors flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {renderWireframe(blk.id)}
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-zinc-100 truncate">
+                          {displayName}
+                        </div>
+                        <div className="text-[10px] text-zinc-400 truncate">
+                          {displaySub}
+                        </div>
                       </div>
                     </div>
+                    <span className="text-[10px] font-mono text-zinc-400 shrink-0 px-1.5 py-0.5 rounded bg-white/[0.04]">
+                      {tr(locale, 'addBtn')}
+                    </span>
                   </div>
-                  <span className="text-[10px] font-mono text-zinc-400 shrink-0 px-1.5 py-0.5 rounded bg-white/[0.04]">
-                    {tr(locale, 'addBtn')}
-                  </span>
+                );
+              })}
+            </div>
+
+            {/* 2. My Plugins (Created & Forked) */}
+            <div className="pt-2 border-t border-white/[0.06] space-y-1.5" data-testid="my-plugins-section">
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-violet-300">
+                  {tr(locale, 'myPluginsSection')} ({userPlugins.length})
+                </span>
+              </div>
+              {userPlugins.length === 0 ? (
+                <div className="p-2 rounded bg-[#0E1014] border border-dashed border-white/[0.08] text-[10px] text-zinc-500 text-center">
+                  {locale === 'ru'
+                    ? 'Форкните любой блок или создайте новый плагин'
+                    : 'Fork any block or click + New Plugin'}
                 </div>
-              );
-            })}
+              ) : (
+                userPlugins
+                  .filter(
+                    (p) =>
+                      (pluginCategory === 'All' || p.category === pluginCategory) &&
+                      (!pluginSearch.trim() ||
+                        p.name.toLowerCase().includes(pluginSearch.toLowerCase())),
+                  )
+                  .map((p) => (
+                    <div
+                      key={p.id}
+                      draggable
+                      data-testid={`my-plugin-${p.id}`}
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData('application/x-store-plugin', p.id);
+                        e.dataTransfer.effectAllowed = 'copy';
+                      }}
+                      className="p-2 rounded-md bg-[#0F1217] border border-violet-500/25 hover:border-violet-400/60 transition-colors flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onInsertPluginBlock(p)}
+                        className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                      >
+                        <Puzzle className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-zinc-100 truncate flex items-center gap-1">
+                            <span className="truncate">{p.name}</span>
+                            {p.basePluginId && (
+                              <GitFork className="w-2.5 h-2.5 text-violet-400 shrink-0" />
+                            )}
+                          </div>
+                          <div className="text-[10px] font-mono text-zinc-400 truncate">
+                            v{p.version} · {p.targetKind}
+                          </div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Edit ${p.name} code`}
+                        onClick={() => onOpenPluginIde(p.id)}
+                        className="px-1.5 py-1 rounded bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-mono text-zinc-200 shrink-0"
+                      >
+                        &lt;/&gt;
+                      </button>
+                    </div>
+                  ))
+              )}
+            </div>
+
+            {/* 3. Community Marketplace (Network) */}
+            <div className="pt-2 border-t border-white/[0.06] space-y-1.5" data-testid="marketplace-plugins-section">
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300 flex items-center gap-1">
+                  <Globe className="w-3 h-3" />
+                  {tr(locale, 'marketplaceSection')}
+                </span>
+                <span className="text-[10px] font-mono text-zinc-500">
+                  {marketplaceLoading ? '...' : marketplacePlugins.length}
+                </span>
+              </div>
+              {marketplacePlugins
+                .filter(
+                  (p) =>
+                    (pluginCategory === 'All' || p.category === pluginCategory) &&
+                    (!pluginSearch.trim() ||
+                      p.name.toLowerCase().includes(pluginSearch.toLowerCase()) ||
+                      p.description?.toLowerCase().includes(pluginSearch.toLowerCase()) ||
+                      p.author.toLowerCase().includes(pluginSearch.toLowerCase())),
+                )
+                .map((p) => (
+                  <div
+                    key={p.id}
+                    draggable
+                    data-testid={`marketplace-plugin-${p.id}`}
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('application/x-store-plugin', p.id);
+                      e.dataTransfer.effectAllowed = 'copy';
+                    }}
+                    className="p-2 rounded-md bg-[#0F1217] border border-emerald-500/20 hover:border-emerald-400/50 transition-colors space-y-1.5 cursor-grab active:cursor-grabbing"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-zinc-100 truncate">
+                          {p.name}
+                        </div>
+                        <div className="text-[10px] text-zinc-400 truncate">
+                          {p.author} · v{p.version} · {p.downloadsCount ?? 0} ↓
+                        </div>
+                      </div>
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[9px] shrink-0">
+                        {p.targetKind}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onOpenPluginIde(p.id)}
+                        className="px-2 py-1 rounded bg-white/[0.05] hover:bg-white/[0.1] text-[10px] text-zinc-300 flex items-center gap-1"
+                      >
+                        <Code2 className="w-3 h-3" />
+                        <span>&lt;/&gt;</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`install-marketplace-${p.id}`}
+                        onClick={() => onInstallMarketplacePlugin(p)}
+                        className="flex-1 px-2 py-1 rounded bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/35 text-emerald-200 text-[10px] font-semibold flex items-center justify-center gap-1"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>{tr(locale, 'installPluginBtn')}</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+            </div>
           </div>
         )}
 

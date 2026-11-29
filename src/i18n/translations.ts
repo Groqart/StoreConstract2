@@ -260,6 +260,20 @@ export const TRANSLATIONS: Record<Locale, Record<string, string>> = {
     importSkusBtn: 'Import SKUs to Store',
     csvPreviewLabel: 'Preview',
     validSkusDetected: 'valid SKUs detected',
+
+    // Plugin Platform, IDE & Marketplace
+    newPluginBtn: '+ New Plugin',
+    systemBlocksSection: 'System',
+    myPluginsSection: 'My Plugins',
+    marketplaceSection: 'Marketplace (Network)',
+    searchPluginsPlaceholder: 'Search marketplace plugins...',
+    viewSourceCode: 'Source Code',
+    forkPluginBtn: 'Fork Plugin',
+    updateAvailableBadge: 'Update Available',
+    applyUpdateBtn: 'Update',
+    installPluginBtn: 'Install',
+    signInGoogleBtn: 'Sign In',
+    signOutBtn: 'Sign Out',
   },
   ru: {
     // TopBar menus & controls
@@ -520,6 +534,20 @@ export const TRANSLATIONS: Record<Locale, Record<string, string>> = {
     importSkusBtn: 'Импортировать в каталог',
     csvPreviewLabel: 'Предпросмотр',
     validSkusDetected: 'валидных SKU найдено',
+
+    // Plugin Platform, IDE & Marketplace
+    newPluginBtn: '+ Новый плагин',
+    systemBlocksSection: 'Системные',
+    myPluginsSection: 'Мои плагины',
+    marketplaceSection: 'Маркетплейс (Сеть)',
+    searchPluginsPlaceholder: 'Поиск плагинов в сети...',
+    viewSourceCode: 'Исходный код',
+    forkPluginBtn: 'На основе',
+    updateAvailableBadge: 'Доступно обновление',
+    applyUpdateBtn: 'Обновить',
+    installPluginBtn: 'Установить',
+    signInGoogleBtn: 'Войти',
+    signOutBtn: 'Выйти',
   },
 };
 

@@ -13,6 +13,52 @@ export type SplitViewMode = 'responsive' | 'ab';
 export type TokenHighlightType = 'color' | 'radius' | null;
 export type WebhookTarget = 'telegram' | 'moysklad' | 'retailcrm' | 'stripe';
 
+export type PluginPropType =
+  | 'text'
+  | 'number'
+  | 'color'
+  | 'boolean'
+  | 'select'
+  | 'sku-binding';
+
+export interface PluginPropSelectOption {
+  label: string;
+  value: string;
+}
+
+export interface PluginPropSchema {
+  key: string;
+  label: string;
+  labelRu?: string;
+  type: PluginPropType;
+  defaultValue: string | number | boolean;
+  options?: PluginPropSelectOption[];
+  min?: number;
+  max?: number;
+  step?: number;
+  group?: string;
+}
+
+export interface StorePlugin {
+  id: string;
+  name: string;
+  version: string;
+  author: string;
+  authorUid?: string;
+  description?: string;
+  category?: 'Catalog' | 'Marketing' | 'Merchandising' | 'Social Proof' | 'Custom';
+  targetKind?: 'section' | 'card' | 'promo-ticker' | 'trust-badges';
+  basePluginId?: string | null;
+  propsSchema: PluginPropSchema[];
+  sourceCode: string;
+  defaultStyles?: Record<string, string | number>;
+  isSystem?: boolean;
+  isPublic?: boolean;
+  downloadsCount?: number;
+  latestVersion?: string;
+  updatedAt?: string;
+}
+
 export type NodeKind =
   | 'promo-ticker'
   | 'header'
@@ -26,7 +72,8 @@ export type NodeKind =
   | 'cart-drawer'
   | 'footer'
   | 'pdp-template'
-  | 'checkout-template';
+  | 'checkout-template'
+  | 'custom-plugin';
 
 export type NodeScope = 'global' | 'page';
 
@@ -123,6 +170,8 @@ export interface StoreNode {
   locked: boolean;
   parentId: string | null;
   childrenIds: string[];
+  pluginId?: string;
+  pluginProps?: Record<string, any>;
 }
 
 export interface ThemeTokens {
@@ -244,6 +293,8 @@ export interface CardConfig {
     hover: CardStateStyle;
     active: CardStateStyle;
   };
+  pluginId?: string;
+  pluginProps?: Record<string, any>;
 }
 
 export interface CartDrawerConfig {
@@ -364,4 +415,6 @@ export interface WorkspaceState {
   activeSnapshotId: string;
   activePage: PageTemplateId;
   locale: Locale;
+  userPlugins?: StorePlugin[];
+  installedPlugins?: StorePlugin[];
 }

@@ -306,6 +306,15 @@ export function createInitialStoreDocument(): StoreDocument {
       locked: false,
       parentId: null,
       childrenIds: [],
+      pluginId: 'sys-promo-ticker',
+      pluginProps: {
+        text: 'FREE EXPRESS SHIPPING OVER $150 · CODE KINETIC15 FOR 15% OFF STUDIO FLEECE',
+        bgColor: '#18181B',
+        textColor: '#FAFAFA',
+        speedSeconds: 22,
+        uppercase: true,
+        badgeText: '',
+      },
     },
     'global-header': {
       id: 'global-header',
@@ -356,6 +365,19 @@ export function createInitialStoreDocument(): StoreDocument {
       locked: false,
       parentId: null,
       childrenIds: [],
+      pluginId: 'sys-trust-badges',
+      pluginProps: {
+        columns: '3',
+        bgColor: '#FAFAFA',
+        accentColor: '#18181B',
+        showIcons: true,
+        badge1Title: 'Express Dispatch',
+        badge1Subtitle: 'Ships within 24 hours worldwide',
+        badge2Title: '30-Day Fit Guarantee',
+        badge2Subtitle: 'Free size exchanges & returns',
+        badge3Title: 'Verified Craftsmanship',
+        badge3Subtitle: '480gsm organic ring-spun cotton',
+      },
     },
     'page-featured-collection': {
       id: 'page-featured-collection',
@@ -430,6 +452,7 @@ export function createInitialStoreDocument(): StoreDocument {
       locked: false,
       parentId: 'page-grid',
       childrenIds: [],
+      pluginId: 'sys-product-card',
     };
   });
 

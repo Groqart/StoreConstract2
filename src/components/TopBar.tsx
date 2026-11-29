@@ -11,6 +11,8 @@ import {
   Keyboard,
   Laptop,
   Layers,
+  LogIn,
+  LogOut,
   Play,
   Plus,
   Redo2,
@@ -23,6 +25,7 @@ import {
   Undo2,
   Upload,
 } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
 import {
   Breakpoint,
   CampaignSnapshot,
@@ -96,6 +99,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onLoadSnapshot,
   onSaveNewSnapshot,
 }) => {
+  const { user, loading: authLoading, signInWithGoogle, signOut } = useAuth();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const [snapshotDraft, setSnapshotDraft] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
@@ -557,12 +561,46 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
 
         <div className="flex items-center gap-1.5 pl-1.5 border-l border-white/[0.08] shrink-0">
-          <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-sky-500 to-indigo-500 flex items-center justify-center text-[11px] font-bold text-white border border-white/15">
-            AK
-          </div>
-          <span className="hidden 2xl:inline text-xs font-medium text-zinc-200 whitespace-nowrap">
-            AlexK
-          </span>
+          {authLoading ? (
+            <div className="w-7 h-7 rounded-full bg-white/10 animate-pulse" />
+          ) : user ? (
+            <div className="flex items-center gap-1.5">
+              {user.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={user.displayName || 'Creator'}
+                  referrerPolicy="no-referrer"
+                  className="w-7 h-7 rounded-full border border-white/15 object-cover"
+                />
+              ) : (
+                <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-sky-500 to-indigo-500 flex items-center justify-center text-[11px] font-bold text-white border border-white/15">
+                  {(user.displayName || user.email || 'U').slice(0, 2).toUpperCase()}
+                </div>
+              )}
+              <span className="hidden 2xl:inline text-xs font-medium text-zinc-200 whitespace-nowrap max-w-[90px] truncate">
+                {user.displayName || user.email}
+              </span>
+              <button
+                type="button"
+                aria-label={tr(locale, 'signOutBtn')}
+                title={tr(locale, 'signOutBtn')}
+                onClick={() => void signOut()}
+                className="p-1 rounded hover:bg-white/10 text-zinc-400 hover:text-white"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              data-testid="google-signin-btn"
+              onClick={() => void signInWithGoogle()}
+              className="px-2 py-1 rounded-md bg-[#0D0F13] border border-white/10 hover:border-blue-500/40 text-[11px] font-medium text-zinc-200 flex items-center gap-1 whitespace-nowrap"
+            >
+              <LogIn className="w-3 h-3 text-blue-400" />
+              <span>{tr(locale, 'signInGoogleBtn')}</span>
+            </button>
+          )}
         </div>
       </div>
     </header>

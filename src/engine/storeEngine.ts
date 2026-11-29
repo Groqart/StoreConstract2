@@ -14,6 +14,7 @@ import {
   SmartCardPreset,
   StoreDocument,
   StoreNode,
+  StorePlugin,
   UnitValue,
 } from './types';
 import {
@@ -34,6 +35,28 @@ export function migrateStoreDocument(raw: Partial<StoreDocument> | null | undefi
     'pdp-template': raw.nodes['pdp-template'] ?? base.nodes['pdp-template'],
     'checkout-template': raw.nodes['checkout-template'] ?? base.nodes['checkout-template'],
   };
+  if (mergedNodes['global-promo-ticker'] && !mergedNodes['global-promo-ticker'].pluginId) {
+    mergedNodes['global-promo-ticker'] = {
+      ...mergedNodes['global-promo-ticker'],
+      pluginId: 'sys-promo-ticker',
+      pluginProps: {
+        ...(base.nodes['global-promo-ticker'].pluginProps ?? {}),
+        ...(raw.promoTicker ?? {}),
+      },
+    };
+  }
+  if (mergedNodes['page-trust-badges'] && !mergedNodes['page-trust-badges'].pluginId) {
+    mergedNodes['page-trust-badges'] = {
+      ...mergedNodes['page-trust-badges'],
+      pluginId: 'sys-trust-badges',
+      pluginProps: base.nodes['page-trust-badges'].pluginProps ?? {},
+    };
+  }
+  for (const [nid, node] of Object.entries(mergedNodes)) {
+    if (node.kind === 'card' && !node.pluginId) {
+      mergedNodes[nid] = { ...node, pluginId: 'sys-product-card' };
+    }
+  }
   return {
     ...base,
     ...raw,
@@ -1054,7 +1077,22 @@ function escapeHtml(raw: string): string {
 export function generateReactStorefrontCode(
   doc: StoreDocument,
   catalog: ProductSku[],
+  pluginRegistry: Record<string, StorePlugin> = {},
 ): string {
+  const customSectionPlugins = doc.pageOrder
+    .filter((id) => doc.nodes[id]?.visible && doc.nodes[id]?.kind === 'custom-plugin')
+    .map((id) => {
+      const node = doc.nodes[id];
+      const plugin = node.pluginId ? pluginRegistry[node.pluginId] : undefined;
+      return {
+        nodeId: id,
+        name: node.name,
+        pluginId: node.pluginId ?? 'custom',
+        pluginName: plugin?.name ?? node.name,
+        props: node.pluginProps ?? {},
+        sourceCode: plugin?.sourceCode ?? null,
+      };
+    });
   const resolvedItems = resolveGridCards(doc, catalog);
   const gridItems = resolvedItems.map(({ cardId, card, sku }) => ({
     id: cardId,
@@ -1144,6 +1182,7 @@ const PRODUCTS: StoreProduct[] = ${JSON.stringify(gridItems, null, 2)};
 const FEATURED_ITEMS = ${JSON.stringify(featuredSkus, null, 2)};
 const PAGE_ORDER: string[] = ${JSON.stringify(visiblePageSections)};
 const TRUST_BADGES = ${JSON.stringify(doc.trustBadges.items)};
+const CUSTOM_PLUGIN_SECTIONS = ${JSON.stringify(customSectionPlugins, null, 2)};
 const WEBHOOK_CONFIG = ${JSON.stringify(webhooks, null, 2)};${
     schemaLd
       ? `\nconst SCHEMA_ORG_LD = ${JSON.stringify(JSON.parse(schemaLd), null, 2)};`
@@ -1331,6 +1370,19 @@ export function ${componentName}() {
       );
     }
 
+    const customPluginSec = CUSTOM_PLUGIN_SECTIONS.find((p) => p.nodeId === sectionId);
+    if (customPluginSec) {
+      return (
+        <section key={sectionId} data-plugin-id={customPluginSec.pluginId} className="rounded-xl border border-zinc-200 bg-zinc-50 p-5">
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="text-sm font-bold text-zinc-900">{customPluginSec.pluginName}</h3>
+            <span className="text-[10px] font-mono text-zinc-500">{customPluginSec.pluginId}</span>
+          </div>
+          <pre className="text-xs text-zinc-600 font-mono whitespace-pre-wrap">{JSON.stringify(customPluginSec.props, null, 2)}</pre>
+        </section>
+      );
+    }
+
     return null;
   };
 
@@ -1377,6 +1429,7 @@ export function ${componentName}() {
 export function generateStandaloneHtmlBundle(
   doc: StoreDocument,
   catalog: ProductSku[],
+  pluginRegistry: Record<string, StorePlugin> = {},
 ): string {
   const resolvedItems = resolveGridCards(doc, catalog);
   const webhooks = doc.webhooks ?? {
@@ -1480,6 +1533,25 @@ export function generateStandaloneHtmlBundle(
       if (sectionId === 'page-trust-badges') return trustBadgesHtml;
       if (sectionId === 'page-featured-collection') return featuredHtml;
       if (sectionId === 'page-catalog') return catalogHtml;
+      const node = doc.nodes[sectionId];
+      if (node?.kind === 'custom-plugin') {
+        const plugin = node.pluginId ? pluginRegistry[node.pluginId] : undefined;
+        const propsSummary = escapeHtml(
+          String(
+            node.pluginProps?.headline ||
+              node.pluginProps?.title ||
+              node.pluginProps?.sectionTitle ||
+              plugin?.name ||
+              node.name,
+          ),
+        );
+        return `<section class="custom-plugin-slot" data-plugin-id="${escapeHtml(node.pluginId || 'custom')}" data-node-id="${escapeHtml(sectionId)}">
+          <div style="border:1px solid #e4e4e7;border-radius:10px;padding:18px;background:#fafafa;">
+            <div style="font-size:11px;font-family:monospace;color:#71717a;text-transform:uppercase;">Plugin · ${escapeHtml(plugin?.name || node.name)}</div>
+            <h3 style="margin:6px 0 0;font-size:16px;">${propsSummary}</h3>
+          </div>
+        </section>`;
+      }
       return '';
     })
     .filter(Boolean)

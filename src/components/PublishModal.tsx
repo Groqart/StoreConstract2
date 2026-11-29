@@ -1,16 +1,26 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Check,
   Code2,
   Copy,
   Download,
+  ExternalLink,
   FileCode,
   FileJson,
+  RefreshCw,
   Rocket,
+  ShieldCheck,
   Webhook,
   X,
 } from 'lucide-react';
-import { Locale, ProductSku, StoreDocument, WebhookConfig, WebhookTarget } from '../engine/types';
+import {
+  Locale,
+  ProductSku,
+  StoreDocument,
+  StorePlugin,
+  WebhookConfig,
+  WebhookTarget,
+} from '../engine/types';
 import {
   buildSchemaOrgJsonLd,
   generateReactStorefrontCode,
@@ -23,6 +33,8 @@ interface PublishModalProps {
   doc: StoreDocument;
   catalog: ProductSku[];
   locale: Locale;
+  pluginRegistry: Record<string, StorePlugin>;
+  getIdToken?: () => Promise<string | null>;
   onUpdateWebhooks: (patch: Partial<WebhookConfig>) => void;
   onClose: () => void;
 }
@@ -61,15 +73,78 @@ export const PublishModal: React.FC<PublishModalProps> = ({
   doc,
   catalog,
   locale,
+  pluginRegistry,
+  getIdToken,
   onUpdateWebhooks,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<'summary' | 'webhooks' | 'react' | 'html' | 'json'>('summary');
   const [copied, setCopied] = useState<string | null>(null);
-  const liveUrl = 'https://kinetic-studio.store-engine.app';
+  const [publishing, setPublishing] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [publishResult, setPublishResult] = useState<{
+    slug: string;
+    liveUrl: string;
+    bundleSizeKb: number;
+    compileTimeMs: number;
+    pluginCount: number;
+    isolatedPluginCount: number;
+  } | null>(null);
 
-  const reactCode = generateReactStorefrontCode(doc, catalog);
-  const htmlCode = generateStandaloneHtmlBundle(doc, catalog);
+  const runServerPublish = useCallback(async () => {
+    setPublishing(true);
+    setPublishError(null);
+    try {
+      const token = getIdToken ? await getIdToken() : null;
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      const res = await fetch('/api/publish', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          doc,
+          catalog,
+          activePlugins: Object.values(pluginRegistry),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPublishError(data.error || 'Publish build failed');
+        return;
+      }
+      const bytes = typeof data.bundleSizeBytes === 'number' ? data.bundleSizeBytes : 0;
+      const computedKb =
+        typeof data.bundleSizeKb === 'number'
+          ? data.bundleSizeKb
+          : bytes > 0
+            ? Number((bytes / 1024).toFixed(1))
+            : 0;
+      setPublishResult({
+        slug: data.slug,
+        liveUrl: data.liveUrl || data.url || `/store/${data.slug}`,
+        bundleSizeKb: computedKb,
+        compileTimeMs: data.compileTimeMs ?? 0,
+        pluginCount: data.pluginCount ?? 0,
+        isolatedPluginCount: data.isolatedPluginCount ?? 0,
+      });
+    } catch (err) {
+      setPublishError(err instanceof Error ? err.message : 'Network error during publish');
+    } finally {
+      setPublishing(false);
+    }
+  }, [catalog, doc, getIdToken, pluginRegistry]);
+
+  useEffect(() => {
+    void runServerPublish();
+  }, [runServerPublish]);
+
+  const resolvedLiveUrl = publishResult
+    ? `${window.location.origin}${publishResult.liveUrl}`
+    : `${window.location.origin}/store/kinetic-studio`;
+
+  const reactCode = generateReactStorefrontCode(doc, catalog, pluginRegistry);
+  const htmlCode = generateStandaloneHtmlBundle(doc, catalog, pluginRegistry);
   const jsonCode = JSON.stringify(doc, null, 2);
   const schemaLd = buildSchemaOrgJsonLd(doc, catalog);
 
@@ -171,10 +246,27 @@ export const PublishModal: React.FC<PublishModalProps> = ({
               </p>
 
               <div className="flex items-center gap-2 bg-[#0D0F13] border border-white/[0.08] rounded-lg p-2">
-                <span className="font-mono text-zinc-300 truncate flex-1">{liveUrl}</span>
+                <span
+                  data-testid="publish-live-url"
+                  className="font-mono text-emerald-300 truncate flex-1"
+                >
+                  {publishing ? (locale === 'ru' ? 'Сборка esbuild...' : 'Compiling production bundle with esbuild...') : resolvedLiveUrl}
+                </span>
+                {publishResult && (
+                  <a
+                    href={publishResult.liveUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    data-testid="publish-open-live-link"
+                    className="px-2.5 py-1 rounded bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/40 text-emerald-200 font-medium flex items-center gap-1 shrink-0"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>{locale === 'ru' ? 'Открыть сайт' : 'Open Live'}</span>
+                  </a>
+                )}
                 <button
                   type="button"
-                  onClick={() => handleCopy('url', liveUrl)}
+                  onClick={() => handleCopy('url', resolvedLiveUrl)}
                   className="px-2.5 py-1 rounded bg-white/10 hover:bg-white/15 text-zinc-100 font-medium flex items-center gap-1 shrink-0"
                 >
                   {copied === 'url' ? (
@@ -190,6 +282,34 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                   )}
                 </button>
               </div>
+
+              {publishError && (
+                <div className="p-2.5 rounded-lg bg-rose-950/60 border border-rose-500/40 text-rose-200">
+                  {publishError}
+                </div>
+              )}
+
+              {publishResult && (
+                <div className="p-3 rounded-lg bg-emerald-950/25 border border-emerald-500/25 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="flex items-center gap-1.5 text-emerald-200">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>
+                      {locale === 'ru'
+                        ? `esbuild: ${publishResult.bundleSizeKb} KB за ${publishResult.compileTimeMs} мс · Изолированных iframe-плагинов: ${publishResult.isolatedPluginCount}`
+                        : `esbuild: ${publishResult.bundleSizeKb} KB in ${publishResult.compileTimeMs}ms · Isolated iframe plugins: ${publishResult.isolatedPluginCount}`}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void runServerPublish()}
+                    disabled={publishing}
+                    className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/15 text-zinc-200 flex items-center gap-1"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${publishing ? 'animate-spin' : ''}`} />
+                    <span>{locale === 'ru' ? 'Пересобрать' : 'Rebuild'}</span>
+                  </button>
+                </div>
+              )}
 
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="p-3 rounded-lg bg-[#0D0F13] border border-white/[0.06]">

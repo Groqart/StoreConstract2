@@ -3,12 +3,16 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  ArrowUpCircle,
   ChevronRight,
+  Code2,
   Database,
+  GitFork,
   Laptop,
   Link2,
   Link2Off,
   Plus,
+  Puzzle,
   RotateCcw,
   SlidersHorizontal,
   Smartphone,
@@ -27,6 +31,7 @@ import {
   ProductSku,
   SmartCardPreset,
   StoreDocument,
+  StorePlugin,
 } from '../engine/types';
 import {
   applySmartCardPreset,
@@ -37,6 +42,12 @@ import {
   resolveHeroForBreakpoint,
   updateGridGap,
 } from '../engine/storeEngine';
+import {
+  getEffectiveNodePluginProps,
+  hasPluginUpdate,
+  updateNodePluginProps,
+} from '../engine/pluginEngine';
+import { DynamicSchemaRenderer } from './DynamicSchemaRenderer';
 import { tr } from '../i18n/translations';
 
 interface InspectorPanelProps {
@@ -47,9 +58,14 @@ interface InspectorPanelProps {
   complexity: EditorComplexity;
   locale: Locale;
   activeState: InteractionState;
+  pluginRegistry: Record<string, StorePlugin>;
+  marketplaceMap: Record<string, StorePlugin>;
   onActiveStateChange: (state: InteractionState) => void;
   onSelect: (id: string) => void;
   onUpdateDoc: (updater: (prev: StoreDocument) => StoreDocument) => void;
+  onOpenPluginIde: (pluginId: string, targetNodeId?: string) => void;
+  onForkNodePlugin: (pluginId: string, targetNodeId: string) => void;
+  onUpgradeNodePlugin: (nodeId: string, latestPlugin: StorePlugin) => void;
 }
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
@@ -60,9 +76,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   complexity,
   locale,
   activeState,
+  pluginRegistry,
+  marketplaceMap,
   onActiveStateChange,
   onSelect,
   onUpdateDoc,
+  onOpenPluginIde,
+  onForkNodePlugin,
+  onUpgradeNodePlugin,
 }) => {
   const [newNavLink, setNewNavLink] = useState('');
   const selectedNode = doc.nodes[selectedId];
@@ -97,9 +118,70 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     </div>
   );
 
+  const renderPluginHeader = (plugin: StorePlugin, nodeId: string) => {
+    const updateAvailable = hasPluginUpdate(plugin, marketplaceMap);
+    return (
+      <div className="p-2.5 rounded-lg bg-[#0E1014] border border-white/[0.08] space-y-2">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <Puzzle className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+              <span className="text-xs font-semibold text-white truncate">{plugin.name}</span>
+            </div>
+            <div className="text-[10px] font-mono text-zinc-400 mt-0.5 truncate">
+              v{plugin.version} · {plugin.author}
+              {plugin.basePluginId ? ` · fork:${plugin.basePluginId}` : ''}
+            </div>
+          </div>
+        </div>
+
+        {updateAvailable && (
+          <div className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-amber-500/15 border border-amber-500/35 text-[10px] text-amber-200">
+            <span className="flex items-center gap-1 font-medium">
+              <ArrowUpCircle className="w-3 h-3 text-amber-400" />
+              {tr(locale, 'updateAvailableBadge')} v{updateAvailable.version}
+            </span>
+            <button
+              type="button"
+              data-testid="inspector-upgrade-plugin-btn"
+              onClick={() => onUpgradeNodePlugin(nodeId, updateAvailable)}
+              className="px-1.5 py-0.5 rounded bg-amber-500 text-zinc-950 font-semibold hover:bg-amber-400"
+            >
+              {tr(locale, 'applyUpdateBtn')}
+            </button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            data-testid="inspector-open-ide-btn"
+            onClick={() => onOpenPluginIde(plugin.id, nodeId)}
+            className="px-2 py-1 rounded bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-medium text-zinc-200 flex items-center justify-center gap-1"
+          >
+            <Code2 className="w-3 h-3 text-blue-400" />
+            <span className="truncate">{tr(locale, 'viewSourceCode')}</span>
+          </button>
+          <button
+            type="button"
+            data-testid="inspector-fork-plugin-btn"
+            onClick={() => onForkNodePlugin(plugin.id, nodeId)}
+            className="px-2 py-1 rounded bg-violet-600/20 hover:bg-violet-600/35 border border-violet-500/35 text-[11px] font-medium text-violet-200 flex items-center justify-center gap-1"
+          >
+            <GitFork className="w-3 h-3" />
+            <span className="truncate">{tr(locale, 'forkPluginBtn')}</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   const renderCardInspector = (card: CardConfig) => {
     const sku = getSkuById(card.skuId, catalog);
     const stateStyle = card.states[activeState];
+    const cardPluginId = card.pluginId || selectedNode?.pluginId || 'sys-product-card';
+    const cardPlugin = pluginRegistry[cardPluginId];
+    const isCustomCardPlugin = Boolean(cardPlugin && cardPluginId !== 'sys-product-card');
 
     const patchCard = (patch: Partial<CardConfig>) => {
       onUpdateDoc((prev) => ({
@@ -153,8 +235,53 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       });
     };
 
+    if (isCustomCardPlugin && cardPlugin) {
+      const effectiveProps = getEffectiveNodePluginProps(doc, card.id, cardPlugin);
+      return (
+        <div className="space-y-4">
+          {renderPluginHeader(cardPlugin, card.id)}
+          <div className="space-y-2">
+            {renderSectionTitle(
+              locale === 'ru' ? 'Параметры плагина' : 'Plugin Properties',
+              `${cardPlugin.propsSchema.length} props`,
+            )}
+            <DynamicSchemaRenderer
+              schema={cardPlugin.propsSchema}
+              values={effectiveProps}
+              catalog={catalog}
+              locale={locale}
+              onChange={(key, val) =>
+                onUpdateDoc((prev) => updateNodePluginProps(prev, card.id, { [key]: val }))
+              }
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateDoc((prev) => ({
+                ...prev,
+                nodes: {
+                  ...prev.nodes,
+                  [card.id]: { ...prev.nodes[card.id], pluginId: 'sys-product-card' },
+                },
+                cards: {
+                  ...prev.cards,
+                  [card.id]: { ...prev.cards[card.id], pluginId: 'sys-product-card' },
+                },
+              }))
+            }
+            className="w-full py-1.5 rounded border border-white/10 text-[11px] text-zinc-400 hover:text-zinc-200 hover:bg-white/5"
+          >
+            {locale === 'ru' ? 'Вернуть стандартную карточку' : 'Reset to Standard Card'}
+          </button>
+        </div>
+      );
+    }
+
     return (
       <div className="space-y-4">
+        {cardPlugin && renderPluginHeader(cardPlugin, card.id)}
+
         {/* 1. Interaction State Switcher */}
         <div className="pb-3 border-b border-white/[0.07]">
           <div className="flex items-center justify-between mb-1.5">
@@ -1359,6 +1486,25 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     if (!selectedNode) return null;
 
     if (selectedNode.kind === 'promo-ticker') {
+      const tickerPlugin = pluginRegistry[selectedNode.pluginId || 'sys-promo-ticker'];
+      if (tickerPlugin) {
+        const effectiveProps = getEffectiveNodePluginProps(doc, selectedNode.id, tickerPlugin);
+        return (
+          <div className="space-y-3">
+            {renderSectionTitle(tr(locale, 'promoTickerTitle'), tr(locale, 'globalBadge'))}
+            {renderPluginHeader(tickerPlugin, selectedNode.id)}
+            <DynamicSchemaRenderer
+              schema={tickerPlugin.propsSchema}
+              values={effectiveProps}
+              catalog={catalog}
+              locale={locale}
+              onChange={(key, val) =>
+                onUpdateDoc((prev) => updateNodePluginProps(prev, selectedNode.id, { [key]: val }))
+              }
+            />
+          </div>
+        );
+      }
       return (
         <div className="space-y-3">
           {renderSectionTitle(tr(locale, 'promoTickerTitle'), tr(locale, 'globalBadge'))}
@@ -1689,6 +1835,25 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     }
 
     if (selectedNode.kind === 'trust-badges') {
+      const trustPlugin = pluginRegistry[selectedNode.pluginId || 'sys-trust-badges'];
+      if (trustPlugin) {
+        const effectiveProps = getEffectiveNodePluginProps(doc, selectedNode.id, trustPlugin);
+        return (
+          <div className="space-y-3">
+            {renderSectionTitle(tr(locale, 'trustBadgesTitle'), `v${trustPlugin.version}`)}
+            {renderPluginHeader(trustPlugin, selectedNode.id)}
+            <DynamicSchemaRenderer
+              schema={trustPlugin.propsSchema}
+              values={effectiveProps}
+              catalog={catalog}
+              locale={locale}
+              onChange={(key, val) =>
+                onUpdateDoc((prev) => updateNodePluginProps(prev, selectedNode.id, { [key]: val }))
+              }
+            />
+          </div>
+        );
+      }
       return (
         <div className="space-y-3">
           {renderSectionTitle(tr(locale, 'trustBadgesTitle'))}
@@ -1720,6 +1885,33 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               />
             </div>
           ))}
+        </div>
+      );
+    }
+
+    if (selectedNode.kind === 'custom-plugin') {
+      const customPlugin = selectedNode.pluginId ? pluginRegistry[selectedNode.pluginId] : undefined;
+      if (!customPlugin) {
+        return (
+          <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">
+            Plugin "{selectedNode.pluginId}" not found in workspace registry.
+          </div>
+        );
+      }
+      const effectiveProps = getEffectiveNodePluginProps(doc, selectedNode.id, customPlugin);
+      return (
+        <div className="space-y-3">
+          {renderSectionTitle(customPlugin.name, `v${customPlugin.version}`)}
+          {renderPluginHeader(customPlugin, selectedNode.id)}
+          <DynamicSchemaRenderer
+            schema={customPlugin.propsSchema}
+            values={effectiveProps}
+            catalog={catalog}
+            locale={locale}
+            onChange={(key, val) =>
+              onUpdateDoc((prev) => updateNodePluginProps(prev, selectedNode.id, { [key]: val }))
+            }
+          />
         </div>
       );
     }

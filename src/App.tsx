@@ -16,6 +16,7 @@ import {
   SmartCardPreset,
   SplitViewMode,
   StoreDocument,
+  StorePlugin,
   ThemeTokens,
   TokenHighlightType,
   WebhookConfig,
@@ -26,6 +27,17 @@ import {
   createInitialStoreDocument,
   PRODUCT_CATALOG,
 } from './engine/initialData';
+import {
+  COMMUNITY_SEED_PLUGINS,
+  SYSTEM_PLUGINS,
+  createBlankPluginTemplate,
+} from './engine/systemPlugins';
+import {
+  bindPluginToCardNode,
+  extractDefaultPropsFromSchema,
+  forkPlugin,
+  insertCustomPluginSection,
+} from './engine/pluginEngine';
 import {
   addCardFromSku,
   applyAiRecommendationsToDoc,
@@ -45,6 +57,7 @@ import {
   toggleNodeVisibility,
   undoHistory,
 } from './engine/storeEngine';
+import { useAuth } from './contexts/AuthContext';
 import { TopBar } from './components/TopBar';
 import { HierarchyPanel } from './components/HierarchyPanel';
 import { AssetsPanel } from './components/AssetsPanel';
@@ -53,6 +66,7 @@ import { InspectorPanel } from './components/InspectorPanel';
 import { PublishModal } from './components/PublishModal';
 import { AiAuditModal } from './components/AiAuditModal';
 import { CsvImportModal } from './components/CsvImportModal';
+import { PluginIdeDrawer } from './components/PluginIdeDrawer';
 import { X } from 'lucide-react';
 import { tr } from './i18n/translations';
 
@@ -90,6 +104,7 @@ function loadInitialWorkspace(): WorkspaceState {
           activeSnapshotId: parsed.activeSnapshotId || migratedSnaps[0]?.id || 'snap-default',
           activePage: parsed.activePage || 'home',
           locale: parsed.locale === 'ru' ? 'ru' : 'en',
+          userPlugins: Array.isArray(parsed.userPlugins) ? parsed.userPlugins : [],
         };
       }
     }
@@ -107,6 +122,7 @@ function loadInitialWorkspace(): WorkspaceState {
           activeSnapshotId: 'snap-default',
           activePage: 'home',
           locale: 'en',
+          userPlugins: [],
         };
       }
     }
@@ -123,10 +139,12 @@ function loadInitialWorkspace(): WorkspaceState {
     activeSnapshotId: 'snap-default',
     activePage: 'home',
     locale: 'en',
+    userPlugins: [],
   };
 }
 
 export default function App() {
+  const { user, getIdToken, signInWithGoogle } = useAuth();
   const [initialWorkspace] = useState<WorkspaceState>(() => loadInitialWorkspace());
 
   const [history, setHistory] = useState(() => createHistory(initialWorkspace.doc));
@@ -176,10 +194,37 @@ export default function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<string | null>(null);
 
+  const [userPlugins, setUserPlugins] = useState<StorePlugin[]>(
+    initialWorkspace.userPlugins ?? [],
+  );
+  const [marketplacePlugins, setMarketplacePlugins] = useState<StorePlugin[]>(
+    COMMUNITY_SEED_PLUGINS,
+  );
+  const [marketplaceLoading, setMarketplaceLoading] = useState<boolean>(false);
+  const [ideState, setIdeState] = useState<{ pluginId: string; targetNodeId?: string } | null>(
+    null,
+  );
+
   const syncTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const doc = history.present;
+
+  const marketplaceMap = React.useMemo(() => {
+    const map: Record<string, StorePlugin> = {};
+    for (const p of marketplacePlugins) {
+      map[p.id] = p;
+    }
+    return map;
+  }, [marketplacePlugins]);
+
+  const pluginRegistry = React.useMemo(() => {
+    const map: Record<string, StorePlugin> = {};
+    for (const p of SYSTEM_PLUGINS) map[p.id] = p;
+    for (const p of marketplacePlugins) map[p.id] = p;
+    for (const p of userPlugins) map[p.id] = p;
+    return map;
+  }, [marketplacePlugins, userPlugins]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -194,6 +239,56 @@ export default function App() {
     syncTimerRef.current = window.setTimeout(() => setSyncStatus('saved'), 450);
   }, []);
 
+  // Fetch community marketplace plugins on mount
+  const refreshMarketplacePlugins = useCallback(async () => {
+    setMarketplaceLoading(true);
+    try {
+      const res = await fetch('/api/plugins');
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.plugins) && data.plugins.length > 0) {
+          setMarketplacePlugins(data.plugins);
+        }
+      }
+    } catch {
+      // keep fallback seed plugins if offline
+    } finally {
+      setMarketplaceLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshMarketplacePlugins();
+  }, [refreshMarketplacePlugins]);
+
+  // Sync Firebase authenticated user profile to backend database
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    (async () => {
+      try {
+        const token = await getIdToken();
+        if (!token || !active) return;
+        await fetch('/api/auth/sync', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            name: user.displayName || user.email || 'Creator',
+            avatarUrl: user.photoURL || undefined,
+          }),
+        });
+      } catch {
+        // non-fatal sync
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user, getIdToken]);
+
   // Unified v4 workspace persistence
   useEffect(() => {
     try {
@@ -206,12 +301,13 @@ export default function App() {
         activeSnapshotId,
         activePage,
         locale,
+        userPlugins,
       };
       localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
     } catch {
       // ignore storage quota errors
     }
-  }, [doc, catalog, customMedia, snapshots, activeSnapshotId, activePage, locale]);
+  }, [doc, catalog, customMedia, snapshots, activeSnapshotId, activePage, locale, userPlugins]);
 
   const handleUndo = useCallback(() => {
     setHistory((prev) => undoHistory(prev));
@@ -266,19 +362,21 @@ export default function App() {
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
-          target.isContentEditable);
+          target.isContentEditable ||
+          Boolean(target.closest('.monaco-editor')));
 
       if (e.key === 'Escape') {
         setPublishOpen(false);
         setAiAuditOpen(false);
         setCsvImportOpen(false);
         setShortcutsOpen(false);
+        setIdeState(null);
         setCartOpen(false);
         if (canvasMode === 'preview') setCanvasMode('design');
         return;
       }
 
-      if (isInput) return;
+      if (isInput || ideState) return;
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -329,6 +427,7 @@ export default function App() {
     handleMoveCard,
     handleRedo,
     handleUndo,
+    ideState,
     selectedId,
   ]);
 
@@ -842,6 +941,242 @@ export default function App() {
     }));
   };
 
+  const handleOpenPluginIde = (pluginId: string, targetNodeId?: string) => {
+    setIdeState({ pluginId, targetNodeId });
+  };
+
+  const handleCreateNewPlugin = () => {
+    const blank = createBlankPluginTemplate(user?.displayName || 'Creator', user?.uid);
+    setUserPlugins((prev) => [blank, ...prev]);
+    const inserted = insertCustomPluginSection(doc, blank);
+    commitDoc(() => inserted.doc);
+    setActivePage('home');
+    setSelectedId(inserted.nodeId);
+    setIdeState({ pluginId: blank.id, targetNodeId: inserted.nodeId });
+    showToast(locale === 'ru' ? 'Создан новый плагин и добавлен на холст' : 'Created new plugin & added to canvas');
+  };
+
+  const handleForkPlugin = (pluginOrId: StorePlugin | string, targetNodeId?: string) => {
+    const source =
+      typeof pluginOrId === 'string' ? pluginRegistry[pluginOrId] : pluginOrId;
+    if (!source) return;
+    const forked = forkPlugin(source, user?.displayName || 'Creator', user?.uid);
+    setUserPlugins((prev) => [forked, ...prev]);
+
+    const resolvedTarget = targetNodeId || (doc.nodes[selectedId]?.pluginId === source.id ? selectedId : undefined);
+    if (resolvedTarget && doc.cards[resolvedTarget]) {
+      commitDoc((prev) => bindPluginToCardNode(prev, resolvedTarget, forked));
+      setSelectedId(resolvedTarget);
+    } else if (resolvedTarget && doc.nodes[resolvedTarget]) {
+      commitDoc((prev) => ({
+        ...prev,
+        nodes: {
+          ...prev.nodes,
+          [resolvedTarget]: {
+            ...prev.nodes[resolvedTarget],
+            pluginId: forked.id,
+            pluginProps: {
+              ...extractDefaultPropsFromSchema(forked.propsSchema),
+              ...(prev.nodes[resolvedTarget].pluginProps ?? {}),
+            },
+          },
+        },
+      }));
+      setSelectedId(resolvedTarget);
+    }
+
+    setIdeState({ pluginId: forked.id, targetNodeId: resolvedTarget });
+    showToast(
+      locale === 'ru'
+        ? `Форк "${forked.name}" готов к редактированию`
+        : `Forked "${forked.name}" into My Plugins`,
+    );
+  };
+
+  const handleSavePlugin = (updated: StorePlugin) => {
+    setUserPlugins((prev) => {
+      const exists = prev.some((p) => p.id === updated.id);
+      return exists ? prev.map((p) => (p.id === updated.id ? updated : p)) : [updated, ...prev];
+    });
+    commitDoc((prev) => {
+      let changed = false;
+      const nextNodes = { ...prev.nodes };
+      const defaults = extractDefaultPropsFromSchema(updated.propsSchema);
+      for (const [nid, node] of Object.entries(nextNodes)) {
+        if (node.pluginId === updated.id) {
+          changed = true;
+          nextNodes[nid] = {
+            ...node,
+            pluginProps: {
+              ...defaults,
+              ...(node.pluginProps ?? {}),
+            },
+          };
+        }
+      }
+      if (!changed) return prev;
+      return { ...prev, nodes: nextNodes };
+    });
+    showToast(locale === 'ru' ? `Плагин "${updated.name}" обновлён` : `Saved plugin "${updated.name}"`);
+  };
+
+  const handlePublishToNetwork = async (
+    plugin: StorePlugin,
+  ): Promise<{ ok: boolean; error?: string; violations?: string[] }> => {
+    const token = await getIdToken();
+    if (!token) {
+      return {
+        ok: false,
+        error: locale === 'ru' ? 'Требуется вход через Google.' : 'Google Sign-In required.',
+      };
+    }
+    const res = await fetch('/api/plugins', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(plugin),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      return { ok: false, error: data.error, violations: data.violations };
+    }
+    setUserPlugins((prev) =>
+      prev.map((p) => (p.id === plugin.id ? { ...plugin, isPublic: true } : p)),
+    );
+    await refreshMarketplacePlugins();
+    showToast(
+      locale === 'ru'
+        ? `Плагин "${plugin.name}" опубликован в сеть`
+        : `Published "${plugin.name}" to Marketplace`,
+    );
+    return { ok: true };
+  };
+
+  const handleInstallMarketplacePlugin = (
+    plugin: StorePlugin,
+    insertIndex?: number,
+    targetCardId?: string,
+  ) => {
+    void fetch(`/api/plugins/${encodeURIComponent(plugin.id)}/install`, {
+      method: 'POST',
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.plugin) {
+          setMarketplacePlugins((prev) =>
+            prev.map((p) =>
+              p.id === plugin.id
+                ? { ...p, downloadsCount: data.plugin.downloadsCount ?? (p.downloadsCount ?? 0) + 1 }
+                : p,
+            ),
+          );
+        }
+      })
+      .catch(() => {});
+
+    setUserPlugins((prev) => {
+      if (prev.some((p) => p.id === plugin.id)) return prev;
+      return [{ ...plugin }, ...prev];
+    });
+
+    if (plugin.targetKind === 'card') {
+      const cardTarget = targetCardId || (doc.cards[selectedId] ? selectedId : undefined);
+      if (cardTarget) {
+        commitDoc((prev) => bindPluginToCardNode(prev, cardTarget, plugin));
+        setActivePage('home');
+        setSelectedId(cardTarget);
+      } else {
+        const res = addCardFromSku(doc, catalog[0], 'marketplace');
+        const boundDoc = bindPluginToCardNode(res.doc, res.newCardId, plugin);
+        commitDoc(() => boundDoc);
+        setActivePage('home');
+        setSelectedId(res.newCardId);
+      }
+      showToast(
+        locale === 'ru'
+          ? `Плагин карточки "${plugin.name}" применён`
+          : `Installed card plugin "${plugin.name}"`,
+      );
+      return;
+    }
+
+    const res = insertCustomPluginSection(doc, plugin, insertIndex);
+    commitDoc(() => res.doc);
+    setActivePage('home');
+    setSelectedId(res.nodeId);
+    showToast(
+      locale === 'ru'
+        ? `Плагин "${plugin.name}" добавлен на страницу`
+        : `Installed "${plugin.name}" onto page`,
+    );
+  };
+
+  const handleDropPluginAtSectionIndex = (pluginId: string, insertIndex: number) => {
+    const plugin = pluginRegistry[pluginId];
+    if (!plugin) return;
+    handleInstallMarketplacePlugin(plugin, insertIndex);
+  };
+
+  const handleDropPluginAtCard = (pluginId: string, targetCardId: string) => {
+    const plugin = pluginRegistry[pluginId];
+    if (!plugin) return;
+    if (plugin.targetKind === 'card') {
+      handleInstallMarketplacePlugin(plugin, undefined, targetCardId);
+    } else {
+      const res = insertCustomPluginSection(doc, plugin);
+      commitDoc(() => res.doc);
+      setActivePage('home');
+      setSelectedId(res.nodeId);
+      showToast(`Added "${plugin.name}" section`);
+    }
+  };
+
+  const handleUpgradeNodePlugin = (nodeId: string, latestPlugin: StorePlugin) => {
+    setUserPlugins((prev) => {
+      const existing = prev.find((p) => p.id === latestPlugin.id);
+      if (existing) {
+        return prev.map((p) => (p.id === latestPlugin.id ? { ...latestPlugin } : p));
+      }
+      return [{ ...latestPlugin }, ...prev];
+    });
+    commitDoc((prev) => {
+      const node = prev.nodes[nodeId];
+      if (!node) return prev;
+      const updatedDoc: StoreDocument = {
+        ...prev,
+        nodes: {
+          ...prev.nodes,
+          [nodeId]: {
+            ...node,
+            pluginId: latestPlugin.id,
+            pluginProps: {
+              ...extractDefaultPropsFromSchema(latestPlugin.propsSchema),
+              ...(node.pluginProps ?? {}),
+            },
+          },
+        },
+      };
+      if (updatedDoc.cards[nodeId]) {
+        updatedDoc.cards = {
+          ...updatedDoc.cards,
+          [nodeId]: {
+            ...updatedDoc.cards[nodeId],
+            pluginId: latestPlugin.id,
+            pluginProps: updatedDoc.nodes[nodeId].pluginProps,
+          },
+        };
+      }
+      return updatedDoc;
+    });
+    showToast(
+      locale === 'ru'
+        ? `Обновлено до v${latestPlugin.version}`
+        : `Updated plugin to v${latestPlugin.version}`,
+    );
+  };
+
   const handleResetWorkspace = () => {
     const fresh = createInitialStoreDocument();
     const freshSnaps = createDefaultCampaignSnapshots().map((s) => ({
@@ -850,6 +1185,8 @@ export default function App() {
     }));
     setCatalog(PRODUCT_CATALOG);
     setCustomMedia([]);
+    setUserPlugins([]);
+    setIdeState(null);
     setSnapshots(freshSnaps);
     setHistory(createHistory(fresh));
     setSelectedId('card-3');
@@ -945,6 +1282,9 @@ export default function App() {
             themeTokens={doc.themeTokens}
             customMedia={customMedia}
             locale={locale}
+            userPlugins={userPlugins}
+            marketplacePlugins={marketplacePlugins}
+            marketplaceLoading={marketplaceLoading}
             onInsertSkuCard={(sku) => handleInsertSkuCard(sku)}
             onBindSkuToSelected={handleBindSkuToSelected}
             onApplyBlockTemplate={handleApplyBlockTemplate}
@@ -954,6 +1294,10 @@ export default function App() {
             onApplyMediaToSelectedSku={handleApplyMediaToSelectedSku}
             onOpenCsvImport={() => setCsvImportOpen(true)}
             onHoverToken={setHoveredTokenType}
+            onCreateNewPlugin={handleCreateNewPlugin}
+            onOpenPluginIde={(pluginId) => handleOpenPluginIde(pluginId)}
+            onInstallMarketplacePlugin={(p) => handleInstallMarketplacePlugin(p)}
+            onInsertPluginBlock={(p) => handleInstallMarketplacePlugin(p)}
           />
         </aside>
 
@@ -981,6 +1325,7 @@ export default function App() {
           cart={cart}
           wishlist={wishlist}
           cartOpen={cartOpen}
+          pluginRegistry={pluginRegistry}
           onSelect={handleSelectNode}
           onPageChange={handlePageChange}
           onSelectPdpSku={(skuId) => {
@@ -1003,6 +1348,10 @@ export default function App() {
           onReorderSection={handleReorderSection}
           onMoveSection={handleMoveSection}
           onDropBlockAtSectionIndex={handleDropBlockAtSectionIndex}
+          onDropPluginAtSectionIndex={handleDropPluginAtSectionIndex}
+          onDropPluginAtCard={handleDropPluginAtCard}
+          onOpenPluginIde={handleOpenPluginIde}
+          onForkPlugin={handleForkPlugin}
           onDropSkuAtCard={handleDropSkuAtCard}
           onSwapCardSku={handleSwapCardSku}
           onQuickOptimizeCard={handleQuickOptimizeCard}
@@ -1028,9 +1377,14 @@ export default function App() {
           complexity={complexity}
           locale={locale}
           activeState={activeInspectorState}
+          pluginRegistry={pluginRegistry}
+          marketplaceMap={marketplaceMap}
           onActiveStateChange={setActiveInspectorState}
           onSelect={handleSelectNode}
           onUpdateDoc={commitDoc}
+          onOpenPluginIde={handleOpenPluginIde}
+          onForkNodePlugin={(pid, nid) => handleForkPlugin(pid, nid)}
+          onUpgradeNodePlugin={handleUpgradeNodePlugin}
         />
       </div>
 
@@ -1051,8 +1405,24 @@ export default function App() {
           doc={doc}
           catalog={catalog}
           locale={locale}
+          pluginRegistry={pluginRegistry}
+          getIdToken={getIdToken}
           onUpdateWebhooks={handleUpdateWebhooks}
           onClose={() => setPublishOpen(false)}
+        />
+      )}
+
+      {/* Built-in Monaco Plugin Code IDE */}
+      {ideState && pluginRegistry[ideState.pluginId] && (
+        <PluginIdeDrawer
+          plugin={pluginRegistry[ideState.pluginId]}
+          locale={locale}
+          isSignedIn={Boolean(user)}
+          onSignInAndContinue={async () => Boolean(await signInWithGoogle())}
+          onSavePlugin={handleSavePlugin}
+          onForkPlugin={(source) => handleForkPlugin(source, ideState.targetNodeId)}
+          onPublishToNetwork={handlePublishToNetwork}
+          onClose={() => setIdeState(null)}
         />
       )}
 

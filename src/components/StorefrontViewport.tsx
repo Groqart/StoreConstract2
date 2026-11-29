@@ -5,11 +5,13 @@ import {
   ArrowRight,
   ArrowUp,
   CheckCircle2,
+  Code2,
   Copy,
   CreditCard,
   EyeOff,
   FileText,
   Flame,
+  GitFork,
   GripVertical,
   Heart,
   Home,
@@ -44,6 +46,7 @@ import {
   SmartCardPreset,
   SplitViewMode,
   StoreDocument,
+  StorePlugin,
   TokenHighlightType,
 } from '../engine/types';
 import {
@@ -61,6 +64,8 @@ import {
   resolveHeroForBreakpoint,
   updateGridGap,
 } from '../engine/storeEngine';
+import { getEffectiveNodePluginProps } from '../engine/pluginEngine';
+import { PluginSandboxRenderer, StoreSdkProvider } from './PluginSandboxRenderer';
 import { HeroVisualArtwork, ProductIllustration } from './ProductIllustration';
 import { tr } from '../i18n/translations';
 
@@ -87,6 +92,7 @@ interface StorefrontViewportProps {
   cart: CartItem[];
   cartOpen: boolean;
   wishlist: string[];
+  pluginRegistry: Record<string, StorePlugin>;
   onSelect: (id: string) => void;
   onPageChange: (page: PageTemplateId) => void;
   onSelectPdpSku: (skuId: string) => void;
@@ -100,6 +106,10 @@ interface StorefrontViewportProps {
   onReorderSection: (sourceSectionId: string, targetSectionId: string) => void;
   onMoveSection: (sectionId: string, direction: 'up' | 'down') => void;
   onDropBlockAtSectionIndex: (blockId: string, insertIndex: number) => void;
+  onDropPluginAtSectionIndex: (pluginId: string, insertIndex: number) => void;
+  onDropPluginAtCard: (pluginId: string, targetCardId: string) => void;
+  onOpenPluginIde: (pluginId: string, targetNodeId?: string) => void;
+  onForkPlugin: (pluginId: string, targetNodeId?: string) => void;
   onSwapCardSku: (cardId: string, nextSkuId: string) => void;
   onDropSkuAtCard: (skuId: string, targetCardId?: string) => void;
   onQuickOptimizeCard: (cardId: string, action: 'pin-top' | 'quick-buy' | 'enable-badge') => void;
@@ -139,6 +149,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
   cart,
   cartOpen,
   wishlist,
+  pluginRegistry,
   onSelect,
   onPageChange,
   onSelectPdpSku,
@@ -152,6 +163,10 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
   onReorderSection,
   onMoveSection,
   onDropBlockAtSectionIndex,
+  onDropPluginAtSectionIndex,
+  onDropPluginAtCard,
+  onOpenPluginIde,
+  onForkPlugin,
   onSwapCardSku,
   onDropSkuAtCard,
   onQuickOptimizeCard,
@@ -366,7 +381,23 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
     const activePdpSize = pdpSelectedSize ?? pdpSku.sizes[0];
     const pdpPrice = pdpSku.price + (activePdpVariant?.priceDelta ?? 0);
 
+    const tickerPlugin = pluginRegistry[tickerNode?.pluginId || 'sys-promo-ticker'];
+    const trustPlugin = pluginRegistry[trustNode?.pluginId || 'sys-trust-badges'];
+
     return (
+      <StoreSdkProvider
+        value={{
+          catalog,
+          cart,
+          themeTokens: targetDoc.themeTokens,
+          getSkuById: (id?: string) => catalog.find((s) => s.id === id) ?? catalog[0],
+          addToCart: onAddToCart,
+          navigate: (page, skuId) => {
+            if (skuId) onSelectPdpSku(skuId);
+            onPageChange(page);
+          },
+        }}
+      >
       <div
         data-testid={isSecondaryFrame ? 'storefront-frame-secondary' : 'storefront-frame'}
         style={{
@@ -406,37 +437,56 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
         {/* 0. GLOBAL PROMO TICKER */}
         {tickerNode?.visible && (
           <div
+            data-testid="canvas-promo-ticker"
             onClick={(e) => handleSelectableClick('global-promo-ticker', e, targetDoc)}
             onDoubleClick={(e) =>
               allowInlineAndHandles && startInlineEdit('promo-ticker.text', targetDoc.promoTicker.text, e)
             }
-            style={{
-              backgroundColor: targetDoc.promoTicker.bgColor,
-              color: targetDoc.promoTicker.textColor,
-            }}
-            className={`px-4 py-1.5 text-[10px] font-semibold tracking-wider text-center uppercase cursor-pointer ${
+            className={`cursor-pointer ${
               !isPreview && selectedId === 'global-promo-ticker'
                 ? 'ring-2 ring-inset ring-violet-400'
                 : ''
             }`}
           >
             {editingInlineId === 'promo-ticker.text' && allowInlineAndHandles ? (
-              <input
-                type="text"
-                autoFocus
-                value={inlineDraft}
-                onChange={(e) => setInlineDraft(e.target.value)}
-                onClick={(e) => e.stopPropagation()}
-                onBlur={() => commitInlineEdit('promo-ticker.text', inlineDraft)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') commitInlineEdit('promo-ticker.text', inlineDraft);
-                  if (e.key === 'Escape') setEditingInlineId(null);
+              <div
+                style={{
+                  backgroundColor: targetDoc.promoTicker.bgColor,
+                  color: targetDoc.promoTicker.textColor,
                 }}
-                aria-label="Edit promo ticker text inline"
-                className="w-full max-w-lg mx-auto bg-black/30 border border-white/40 rounded px-2 py-0.5 text-center text-[10px] font-semibold uppercase text-white focus:outline-none"
+                className="px-4 py-1.5 text-center"
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  value={inlineDraft}
+                  onChange={(e) => setInlineDraft(e.target.value)}
+                  onClick={(e) => e.stopPropagation()}
+                  onBlur={() => commitInlineEdit('promo-ticker.text', inlineDraft)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitInlineEdit('promo-ticker.text', inlineDraft);
+                    if (e.key === 'Escape') setEditingInlineId(null);
+                  }}
+                  aria-label="Edit promo ticker text inline"
+                  className="w-full max-w-lg mx-auto bg-black/30 border border-white/40 rounded px-2 py-0.5 text-center text-[10px] font-semibold uppercase text-white focus:outline-none"
+                />
+              </div>
+            ) : tickerPlugin ? (
+              <PluginSandboxRenderer
+                plugin={tickerPlugin}
+                props={getEffectiveNodePluginProps(targetDoc, 'global-promo-ticker', tickerPlugin)}
+                onOpenIde={() => onOpenPluginIde(tickerPlugin.id, 'global-promo-ticker')}
               />
             ) : (
-              targetDoc.promoTicker.text
+              <div
+                style={{
+                  backgroundColor: targetDoc.promoTicker.bgColor,
+                  color: targetDoc.promoTicker.textColor,
+                }}
+                className="px-4 py-1.5 text-[10px] font-semibold tracking-wider text-center uppercase"
+              >
+                {targetDoc.promoTicker.text}
+              </div>
             )}
           </div>
         )}
@@ -1082,7 +1132,11 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
             onDragOver={(e) => {
               if (isPreview || !allowInlineAndHandles) return;
               const types = Array.from(e.dataTransfer.types);
-              if (types.includes('application/x-store-block') || types.includes('application/x-store-section')) {
+              if (
+                types.includes('application/x-store-block') ||
+                types.includes('application/x-store-plugin') ||
+                types.includes('application/x-store-section')
+              ) {
                 e.preventDefault();
               }
             }}
@@ -1090,12 +1144,36 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
             {(() => {
               const renderSectionToolbar = (sectionId: string, orderIdx: number) => {
                 if (isPreview || !allowInlineAndHandles || selectedId !== sectionId) return null;
+                const secPluginId = targetDoc.nodes[sectionId]?.pluginId;
                 return (
                   <div
                     data-testid={`section-toolbar-${sectionId}`}
                     onClick={(e) => e.stopPropagation()}
                     className="absolute top-2 right-5 z-30 flex items-center gap-0.5 rounded-md bg-[#14171D] text-zinc-100 border border-white/15 px-1.5 py-0.5 shadow-lg text-[10px]"
                   >
+                    {secPluginId && (
+                      <>
+                        <button
+                          type="button"
+                          title={tr(locale, 'viewSourceCode')}
+                          aria-label={`Edit ${sectionId} plugin source`}
+                          onClick={() => onOpenPluginIde(secPluginId, sectionId)}
+                          className="p-0.5 rounded hover:bg-white/10 text-blue-300 flex items-center gap-0.5 px-1"
+                        >
+                          <Code2 className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          title={tr(locale, 'forkPluginBtn')}
+                          aria-label={`Fork ${sectionId} plugin`}
+                          onClick={() => onForkPlugin(secPluginId, sectionId)}
+                          className="p-0.5 rounded hover:bg-violet-500/20 text-violet-300 flex items-center gap-0.5 px-1"
+                        >
+                          <GitFork className="w-3 h-3" />
+                        </button>
+                        <span className="w-px h-3 bg-white/15 mx-0.5" />
+                      </>
+                    )}
                     <span
                       className="inline-flex items-center px-1 text-zinc-400 cursor-grab"
                       title={tr(locale, 'dragSection')}
@@ -1138,6 +1216,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                       const types = Array.from(e.dataTransfer.types);
                       if (
                         types.includes('application/x-store-block') ||
+                        types.includes('application/x-store-plugin') ||
                         types.includes('application/x-store-section') ||
                         draggedSectionId
                       ) {
@@ -1153,6 +1232,12 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                       e.preventDefault();
                       e.stopPropagation();
                       setDragOverSectionSlot(null);
+                      const pluginId = e.dataTransfer.getData('application/x-store-plugin');
+                      if (pluginId) {
+                        onDropPluginAtSectionIndex(pluginId, slotIdx);
+                        setDraggedSectionId(null);
+                        return;
+                      }
                       const blockId = e.dataTransfer.getData('application/x-store-block');
                       if (blockId) {
                         onDropBlockAtSectionIndex(blockId, slotIdx);
@@ -1430,38 +1515,50 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                         setDragOverSectionSlot(null);
                       }}
                       onClick={(e) => handleSelectableClick('page-trust-badges', e, targetDoc)}
-                      className={`relative mx-5 my-2 rounded-lg border border-zinc-200 bg-zinc-50/80 px-4 py-3 grid gap-3 ${
-                        bp === 'mobile' ? 'grid-cols-1' : 'grid-cols-3'
-                      } ${
+                      className={`relative mx-5 my-2 rounded-lg ${
                         !isPreview && selectedId === 'page-trust-badges'
                           ? 'ring-2 ring-blue-500'
                           : !isPreview
-                            ? 'hover:border-blue-300 cursor-pointer'
+                            ? 'hover:ring-1 hover:ring-blue-400/50 cursor-pointer'
                             : ''
                       }`}
                     >
                       {renderSectionToolbar('page-trust-badges', orderIdx)}
-                      {targetDoc.trustBadges.items.map((item, idx) => (
-                        <div key={item.id} className="flex items-center gap-2.5">
-                          <div className="w-7 h-7 rounded-md bg-white border border-zinc-200 flex items-center justify-center text-zinc-700 shrink-0">
-                            {idx === 0 ? (
-                              <Truck className="w-3.5 h-3.5" />
-                            ) : idx === 1 ? (
-                              <RotateCcw className="w-3.5 h-3.5" />
-                            ) : (
-                              <ShieldCheck className="w-3.5 h-3.5" />
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-zinc-900 truncate">
-                              {item.title}
+                      {trustPlugin ? (
+                        <PluginSandboxRenderer
+                          plugin={trustPlugin}
+                          props={getEffectiveNodePluginProps(targetDoc, 'page-trust-badges', trustPlugin)}
+                          onOpenIde={() => onOpenPluginIde(trustPlugin.id, 'page-trust-badges')}
+                        />
+                      ) : (
+                        <div
+                          className={`rounded-lg border border-zinc-200 bg-zinc-50/80 px-4 py-3 grid gap-3 ${
+                            bp === 'mobile' ? 'grid-cols-1' : 'grid-cols-3'
+                          }`}
+                        >
+                          {targetDoc.trustBadges.items.map((item, idx) => (
+                            <div key={item.id} className="flex items-center gap-2.5">
+                              <div className="w-7 h-7 rounded-md bg-white border border-zinc-200 flex items-center justify-center text-zinc-700 shrink-0">
+                                {idx === 0 ? (
+                                  <Truck className="w-3.5 h-3.5" />
+                                ) : idx === 1 ? (
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                ) : (
+                                  <ShieldCheck className="w-3.5 h-3.5" />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-zinc-900 truncate">
+                                  {item.title}
+                                </div>
+                                <div className="text-[11px] text-zinc-500 truncate">
+                                  {item.subtitle}
+                                </div>
+                              </div>
                             </div>
-                            <div className="text-[11px] text-zinc-500 truncate">
-                              {item.subtitle}
-                            </div>
-                          </div>
+                          ))}
                         </div>
-                      ))}
+                      )}
                     </section>
                   );
                 }
@@ -1904,6 +2001,14 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                               }}
                               onDrop={(e) => {
                                 if (isPreview || isVirtual) return;
+                                const pluginId = e.dataTransfer.getData('application/x-store-plugin');
+                                if (pluginId) {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setDragOverCardId(null);
+                                  onDropPluginAtCard(pluginId, cardId);
+                                  return;
+                                }
                                 const blockId = e.dataTransfer.getData('application/x-store-block');
                                 if (blockId) {
                                   e.preventDefault();
@@ -2121,6 +2226,36 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                                   </button>
                                   <button
                                     type="button"
+                                    title={tr(locale, 'viewSourceCode')}
+                                    aria-label="Open plugin source code"
+                                    data-testid="card-toolbar-ide-btn"
+                                    onClick={() =>
+                                      onOpenPluginIde(
+                                        card.pluginId || targetDoc.nodes[cardId]?.pluginId || 'sys-product-card',
+                                        cardId,
+                                      )
+                                    }
+                                    className="p-1 rounded hover:bg-white/10 text-blue-300 hover:text-blue-200"
+                                  >
+                                    <Code2 className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title={tr(locale, 'forkPluginBtn')}
+                                    aria-label="Fork product card plugin"
+                                    data-testid="card-toolbar-fork-btn"
+                                    onClick={() =>
+                                      onForkPlugin(
+                                        card.pluginId || targetDoc.nodes[cardId]?.pluginId || 'sys-product-card',
+                                        cardId,
+                                      )
+                                    }
+                                    className="p-1 rounded hover:bg-violet-500/20 text-violet-300 hover:text-violet-200"
+                                  >
+                                    <GitFork className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
                                     title="Delete card (Del)"
                                     aria-label="Delete card"
                                     onClick={() => onDeleteCard(cardId)}
@@ -2131,6 +2266,29 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                                 </div>
                               )}
 
+                              {(() => {
+                                const cardPluginId =
+                                  card.pluginId || targetDoc.nodes[cardId]?.pluginId || 'sys-product-card';
+                                const customCardPlugin =
+                                  cardPluginId !== 'sys-product-card'
+                                    ? pluginRegistry[cardPluginId]
+                                    : undefined;
+                                if (customCardPlugin) {
+                                  return (
+                                    <PluginSandboxRenderer
+                                      plugin={customCardPlugin}
+                                      props={getEffectiveNodePluginProps(
+                                        targetDoc,
+                                        cardId,
+                                        customCardPlugin,
+                                      )}
+                                      sku={sku}
+                                      onOpenIde={() => onOpenPluginIde(customCardPlugin.id, cardId)}
+                                    />
+                                  );
+                                }
+                                return (
+                                  <>
                               {/* Product Image Container */}
                               <div
                                 className={`relative rounded-md bg-zinc-100 flex items-center justify-center p-2 overflow-hidden mb-2.5 ${
@@ -2477,6 +2635,9 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                                   {renderState.effectiveButtonLabel}
                                 </button>
                               )}
+                                  </>
+                                );
+                              })()}
                             </div>
                           );
                         })}
@@ -2484,6 +2645,51 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                     )}
                   </div>
                 )}
+                    </section>
+                  );
+                }
+
+                const customSecNode = targetDoc.nodes[sectionId];
+                if (customSecNode?.kind === 'custom-plugin' && customSecNode.visible) {
+                  const customPlugin = customSecNode.pluginId
+                    ? pluginRegistry[customSecNode.pluginId]
+                    : undefined;
+                  return (
+                    <section
+                      key={sectionId}
+                      data-testid={`canvas-section-${sectionId}`}
+                      draggable={!isPreview && allowInlineAndHandles && !customSecNode.locked}
+                      onDragStart={(e) => {
+                        if (isPreview || !allowInlineAndHandles) return;
+                        setDraggedSectionId(sectionId);
+                        e.dataTransfer.setData('application/x-store-section', sectionId);
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragEnd={() => {
+                        setDraggedSectionId(null);
+                        setDragOverSectionSlot(null);
+                      }}
+                      onClick={(e) => handleSelectableClick(sectionId, e, targetDoc)}
+                      className={`relative mx-5 my-2 rounded-lg ${
+                        !isPreview && selectedId === sectionId
+                          ? 'ring-2 ring-blue-500'
+                          : !isPreview
+                            ? 'hover:ring-1 hover:ring-blue-400/50 cursor-pointer'
+                            : ''
+                      }`}
+                    >
+                      {renderSectionToolbar(sectionId, orderIdx)}
+                      {customPlugin ? (
+                        <PluginSandboxRenderer
+                          plugin={customPlugin}
+                          props={getEffectiveNodePluginProps(targetDoc, sectionId, customPlugin)}
+                          onOpenIde={() => onOpenPluginIde(customPlugin.id, sectionId)}
+                        />
+                      ) : (
+                        <div className="p-4 rounded-lg border border-amber-400/40 bg-amber-50 text-xs text-amber-900">
+                          Plugin "{customSecNode.pluginId}" not installed.
+                        </div>
+                      )}
                     </section>
                   );
                 }
@@ -2786,6 +2992,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
           </div>
         )}
       </div>
+      </StoreSdkProvider>
     );
   };
 
