@@ -8,6 +8,7 @@ import {
   ThemeTokens,
 } from '../engine/types';
 import { compilePluginJsx, validatePluginCodeSecurity } from '../engine/pluginEngine';
+import { eventLogger } from '../engine/eventLogger';
 import { ProductIllustration } from './ProductIllustration';
 
 export interface StoreSdkValue {
@@ -55,6 +56,14 @@ class PluginErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBound
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return { error };
+  }
+
+  componentDidCatch(error: Error) {
+    eventLogger.error(
+      'PluginRuntime',
+      `Runtime error in "${this.props.pluginName}": ${error.message}`,
+      { pluginName: this.props.pluginName, stack: error.stack?.split('\n').slice(0, 4) },
+    );
   }
 
   componentDidUpdate(prevProps: ErrorBoundaryProps) {
@@ -223,6 +232,18 @@ export const PluginSandboxRenderer: React.FC<PluginSandboxRendererProps> = ({
       };
     }
   }, [plugin.id, plugin.sourceCode, sdk]);
+
+  const compileErrorMessage = compiled.compileError?.message;
+  const compileErrorLine = compiled.compileError?.line;
+
+  useEffect(() => {
+    if (!compileErrorMessage) return;
+    eventLogger.error(
+      'PluginSandbox',
+      `Compile error in "${plugin.name}"${compileErrorLine ? ` (L${compileErrorLine})` : ''}: ${compileErrorMessage}`,
+      { pluginId: plugin.id, line: compileErrorLine },
+    );
+  }, [compileErrorLine, compileErrorMessage, plugin.id, plugin.name]);
 
   if (compiled.compileError) {
     return (

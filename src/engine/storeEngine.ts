@@ -1,5 +1,7 @@
 import {
   AiMerchandisingAuditResult,
+  AutomationActionType,
+  AutomationTrigger,
   Breakpoint,
   CardBindingField,
   CardConfig,
@@ -12,6 +14,7 @@ import {
   InteractionState,
   ProductSku,
   SmartCardPreset,
+  StoreAutomationRule,
   StoreDocument,
   StoreNode,
   StorePlugin,
@@ -84,6 +87,9 @@ export function migrateStoreDocument(raw: Partial<StoreDocument> | null | undefi
     pdp: { ...base.pdp, ...(raw.pdp ?? {}) },
     checkout: { ...base.checkout, ...(raw.checkout ?? {}) },
     webhooks: { ...base.webhooks, ...(raw.webhooks ?? {}) },
+    automationRules: Array.isArray(raw.automationRules)
+      ? raw.automationRules
+      : base.automationRules,
   };
 }
 
@@ -1648,5 +1654,306 @@ export function generateStandaloneHtmlBundle(
 </body>
 </html>`;
 }
+
+export function exportCatalogToCsv(catalog: ProductSku[]): string {
+  const header = 'sku,title,category,price,compareAtPrice,stock,badge';
+  const escapeCell = (val: string | number | undefined): string => {
+    if (val === undefined || val === null) return '';
+    const str = String(val);
+    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+  const rows = catalog.map((item) =>
+    [
+      escapeCell(item.sku),
+      escapeCell(item.title),
+      escapeCell(item.category),
+      item.price.toFixed(2),
+      item.compareAtPrice !== undefined ? item.compareAtPrice.toFixed(2) : '',
+      String(item.stock),
+      escapeCell(item.badge ?? ''),
+    ].join(','),
+  );
+  return [header, ...rows].join('\n');
+}
+
+export interface AutomationEvalContext {
+  cartTotal: number;
+  cartItemCount: number;
+  appliedPromo?: string;
+  catalog: ProductSku[];
+}
+
+export interface AutomationTriggeredLog {
+  ruleId: string;
+  ruleName: string;
+  trigger: AutomationTrigger;
+  action: AutomationActionType;
+  detail: string;
+}
+
+export interface AutomationEvalResult {
+  effectiveDoc: StoreDocument;
+  triggeredRuleIds: string[];
+  highlightedSectionIds: string[];
+  triggeredLogs: AutomationTriggeredLog[];
+}
+
+function compareRuleCondition(
+  actual: number,
+  operator: StoreAutomationRule['operator'],
+  thresholdRaw: string,
+): boolean {
+  const threshold = Number(thresholdRaw);
+  if (Number.isNaN(threshold)) return false;
+  if (operator === 'gt') return actual > threshold;
+  if (operator === 'lt') return actual < threshold;
+  if (operator === 'eq') return actual === threshold;
+  return actual >= threshold;
+}
+
+export function evaluateAutomationRules(
+  doc: StoreDocument,
+  context: AutomationEvalContext,
+): AutomationEvalResult {
+  const rules = (doc.automationRules ?? []).filter((r) => r.enabled);
+  if (rules.length === 0) {
+    return {
+      effectiveDoc: doc,
+      triggeredRuleIds: [],
+      highlightedSectionIds: [],
+      triggeredLogs: [],
+    };
+  }
+
+  let nextDoc: StoreDocument | null = null;
+  const ensureMutable = (): StoreDocument => {
+    if (!nextDoc) nextDoc = cloneDoc(doc);
+    return nextDoc;
+  };
+
+  const triggeredRuleIds: string[] = [];
+  const highlightedSectionIds: string[] = [];
+  const triggeredLogs: AutomationTriggeredLog[] = [];
+
+  for (const rule of rules) {
+    let matched = false;
+    let lowStockSkuIds: Set<string> | null = null;
+
+    if (rule.trigger === 'onPageLoad') {
+      matched = true;
+    } else if (rule.trigger === 'onCartTotalChanged') {
+      matched = compareRuleCondition(context.cartTotal, rule.operator, rule.thresholdValue);
+    } else if (rule.trigger === 'onProductStockLow') {
+      const threshold = Number(rule.thresholdValue);
+      const limit = Number.isNaN(threshold) ? 10 : threshold;
+      const matchingSkus = context.catalog.filter((sku) => {
+        if (sku.stock <= 0) return false;
+        if (rule.operator === 'lt') return sku.stock < limit;
+        if (rule.operator === 'gt') return sku.stock > limit;
+        if (rule.operator === 'eq') return sku.stock === limit;
+        return sku.stock <= limit;
+      });
+      if (matchingSkus.length > 0) {
+        matched = true;
+        lowStockSkuIds = new Set(matchingSkus.map((s) => s.id));
+      }
+    } else if (rule.trigger === 'onPromoApplied') {
+      const code = (context.appliedPromo ?? '').trim().toUpperCase();
+      const target = rule.thresholdValue.trim().toUpperCase();
+      if (code) {
+        if (!target || target === '*') {
+          matched = true;
+        } else if (rule.operator === 'contains') {
+          matched = code.includes(target);
+        } else {
+          matched = code === target;
+        }
+      }
+    }
+
+    if (!matched) continue;
+
+    triggeredRuleIds.push(rule.id);
+    const mutable = ensureMutable();
+
+    if (rule.action === 'showPromoTicker') {
+      const tickerText = rule.actionPayload.trim() || mutable.promoTicker.text;
+      if (mutable.nodes['global-promo-ticker']) {
+        mutable.nodes['global-promo-ticker'] = {
+          ...mutable.nodes['global-promo-ticker'],
+          visible: true,
+          pluginProps: {
+            ...(mutable.nodes['global-promo-ticker'].pluginProps ?? {}),
+            text: tickerText,
+          },
+        };
+      }
+      mutable.promoTicker = {
+        ...mutable.promoTicker,
+        text: tickerText,
+      };
+      triggeredLogs.push({
+        ruleId: rule.id,
+        ruleName: rule.name,
+        trigger: rule.trigger,
+        action: rule.action,
+        detail: `Promo Ticker shown: "${tickerText}"`,
+      });
+    } else if (rule.action === 'switchCardPreset') {
+      const targetPreset: SmartCardPreset =
+        rule.actionPayload === 'minimal' ||
+        rule.actionPayload === 'marketplace' ||
+        rule.actionPayload === 'quick-order' ||
+        rule.actionPayload === 'editorial'
+          ? rule.actionPayload
+          : 'quick-order';
+      let updatedCount = 0;
+      for (const [cid, card] of Object.entries(mutable.cards)) {
+        if (!lowStockSkuIds || lowStockSkuIds.has(card.skuId)) {
+          mutable.cards[cid] = applySmartCardPreset(card, targetPreset);
+          updatedCount += 1;
+        }
+      }
+      triggeredLogs.push({
+        ruleId: rule.id,
+        ruleName: rule.name,
+        trigger: rule.trigger,
+        action: rule.action,
+        detail: `Switched ${updatedCount} card(s) to "${targetPreset}"`,
+      });
+    } else if (rule.action === 'applyFreeShipping') {
+      mutable.cartDrawer = {
+        ...mutable.cartDrawer,
+        freeShippingThreshold: 0,
+      };
+      triggeredLogs.push({
+        ruleId: rule.id,
+        ruleName: rule.name,
+        trigger: rule.trigger,
+        action: rule.action,
+        detail: 'Free shipping threshold set to $0',
+      });
+    } else if (rule.action === 'highlightSection') {
+      const secId = rule.actionPayload.trim() || 'page-catalog';
+      if (mutable.nodes[secId]) {
+        mutable.nodes[secId] = {
+          ...mutable.nodes[secId],
+          visible: true,
+        };
+      }
+      if (!highlightedSectionIds.includes(secId)) {
+        highlightedSectionIds.push(secId);
+      }
+      triggeredLogs.push({
+        ruleId: rule.id,
+        ruleName: rule.name,
+        trigger: rule.trigger,
+        action: rule.action,
+        detail: `Highlighted section "${secId}"`,
+      });
+    }
+  }
+
+  return {
+    effectiveDoc: nextDoc ?? doc,
+    triggeredRuleIds,
+    highlightedSectionIds,
+    triggeredLogs,
+  };
+}
+
+export function buildOrderWebhookPayload(
+  doc: StoreDocument,
+  items: CartItem[],
+  catalog: ProductSku[],
+  finalTotal: number,
+  orderId: string,
+  customer: { fullName: string; email: string; phone?: string; address?: string },
+  appliedPromo?: string,
+): Record<string, unknown> {
+  const lineItems = items.map((item) => {
+    const sku = getSkuById(item.skuId, catalog);
+    const variant = sku.variants?.find((v) => v.id === item.variantId);
+    const unitPrice = sku.price + (variant?.priceDelta ?? 0);
+    return {
+      sku: sku.sku,
+      title: sku.title,
+      size: item.size,
+      variant: variant?.name ?? 'Default',
+      quantity: item.quantity,
+      unitPrice,
+      lineTotal: Number((unitPrice * item.quantity).toFixed(2)),
+    };
+  });
+
+  const target = doc.webhooks.target;
+  if (target === 'telegram') {
+    return {
+      provider: 'telegram',
+      endpoint: doc.webhooks.endpointUrl,
+      chat_id: doc.webhooks.chatOrStoreId,
+      parse_mode: 'HTML',
+      text: `Order #${orderId} (${doc.header.brandName}) · $${finalTotal.toFixed(2)}\nCustomer: ${customer.fullName} (${customer.email})\nItems: ${lineItems
+        .map((i) => `${i.quantity}x ${i.title} [${i.variant}/${i.size}]`)
+        .join(', ')}`,
+      orderId,
+      promoCode: appliedPromo ?? null,
+      items: lineItems,
+    };
+  }
+
+  if (target === 'moysklad') {
+    return {
+      provider: 'moysklad',
+      endpoint: doc.webhooks.endpointUrl,
+      organizationId: doc.webhooks.chatOrStoreId,
+      name: orderId,
+      sum: Math.round(finalTotal * 100),
+      agent: { name: customer.fullName, email: customer.email, phone: customer.phone ?? '' },
+      positions: lineItems.map((i) => ({
+        quantity: i.quantity,
+        price: Math.round(i.unitPrice * 100),
+        assortment: { code: i.sku, name: i.title },
+      })),
+    };
+  }
+
+  if (target === 'retailcrm') {
+    return {
+      provider: 'retailcrm',
+      endpoint: doc.webhooks.endpointUrl,
+      site: doc.webhooks.chatOrStoreId,
+      order: {
+        externalId: orderId,
+        firstName: customer.fullName,
+        email: customer.email,
+        phone: customer.phone ?? '',
+        delivery: { address: { text: customer.address ?? '' } },
+        items: lineItems.map((i) => ({
+          offer: { xmlId: i.sku },
+          initialPrice: i.unitPrice,
+          quantity: i.quantity,
+        })),
+      },
+    };
+  }
+
+  return {
+    provider: 'stripe',
+    endpoint: doc.webhooks.endpointUrl,
+    account: doc.webhooks.chatOrStoreId,
+    mode: 'payment',
+    orderId,
+    customer_email: customer.email,
+    amount_total: Math.round(finalTotal * 100),
+    currency: 'usd',
+    promoCode: appliedPromo ?? null,
+    line_items: lineItems,
+  };
+}
+
 
 

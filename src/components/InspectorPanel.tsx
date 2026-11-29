@@ -66,6 +66,7 @@ interface InspectorPanelProps {
   onOpenPluginIde: (pluginId: string, targetNodeId?: string) => void;
   onForkNodePlugin: (pluginId: string, targetNodeId: string) => void;
   onUpgradeNodePlugin: (nodeId: string, latestPlugin: StorePlugin) => void;
+  widthClass?: string;
 }
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
@@ -84,6 +85,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onOpenPluginIde,
   onForkNodePlugin,
   onUpgradeNodePlugin,
+  widthClass = 'w-[288px]',
 }) => {
   const [newNavLink, setNewNavLink] = useState('');
   const selectedNode = doc.nodes[selectedId];
@@ -2150,7 +2152,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   return (
     <aside
       aria-label="Inspector panel"
-      className="w-[288px] bg-[#161920] border-l border-white/[0.08] flex flex-col shrink-0 overflow-hidden"
+      className={`${widthClass} bg-[#161920] border-l border-white/[0.08] flex flex-col shrink-0 overflow-hidden`}
     >
       <div className="px-3 py-2 border-b border-white/[0.07] flex items-center justify-between">
         <div className="flex items-center gap-1.5">

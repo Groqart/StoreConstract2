@@ -7,6 +7,8 @@ import {
   FileJson,
   GitFork,
   Globe,
+  Maximize2,
+  Minimize2,
   Plus,
   Play,
   ShieldAlert,
@@ -24,6 +26,7 @@ import {
   parsePropsSchemaJson,
   validatePluginCodeSecurity,
 } from '../engine/pluginEngine';
+import { eventLogger } from '../engine/eventLogger';
 
 let monacoConfigured = false;
 function configureMonacoForPlugins(monaco: Monaco) {
@@ -69,6 +72,8 @@ interface PluginIdeDrawerProps {
   plugin: StorePlugin;
   locale: Locale;
   isSignedIn: boolean;
+  mode?: 'docked' | 'fullscreen';
+  onToggleFullscreen?: () => void;
   onSignInAndContinue: () => Promise<boolean>;
   onSavePlugin: (updated: StorePlugin) => void;
   onForkPlugin: (source: StorePlugin) => void;
@@ -80,6 +85,8 @@ export const PluginIdeDrawer: React.FC<PluginIdeDrawerProps> = ({
   plugin,
   locale,
   isSignedIn,
+  mode = 'docked',
+  onToggleFullscreen,
   onSignInAndContinue,
   onSavePlugin,
   onForkPlugin,
@@ -154,6 +161,25 @@ export const PluginIdeDrawer: React.FC<PluginIdeDrawerProps> = ({
     }
     const nextPlugin = buildUpdatedPlugin();
     if (!nextPlugin) return;
+    if (liveCompile.error) {
+      eventLogger.error(
+        'PluginIDE',
+        `JSX compile error in "${nextPlugin.name}": ${liveCompile.error.message}`,
+        { pluginId: nextPlugin.id, line: liveCompile.error.line },
+      );
+    } else if (!liveSecurity.valid) {
+      eventLogger.warn(
+        'PluginIDE',
+        `Security policy warning in "${nextPlugin.name}": ${liveSecurity.violations.join('; ')}`,
+        { pluginId: nextPlugin.id },
+      );
+    } else {
+      eventLogger.info(
+        'PluginIDE',
+        `Saved & ran plugin "${nextPlugin.name}" (v${nextPlugin.version})`,
+        { pluginId: nextPlugin.id, propsCount: nextPlugin.propsSchema.length },
+      );
+    }
     onSavePlugin(nextPlugin);
     setStatusMessage({
       type: 'success',
@@ -237,21 +263,18 @@ export const PluginIdeDrawer: React.FC<PluginIdeDrawerProps> = ({
     setSchemaText(JSON.stringify(next, null, 2));
   };
 
-  return (
+  const ideShell = (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Plugin Code IDE"
       data-testid="plugin-ide-drawer"
-      className="fixed inset-0 z-50 bg-black/75 flex items-end sm:items-center justify-center p-0 sm:p-4"
-      onClick={onClose}
+      onClick={(e) => e.stopPropagation()}
+      className={
+        mode === 'fullscreen'
+          ? 'w-full max-w-6xl h-[90vh] bg-[#14171D] border border-white/12 sm:rounded-xl shadow-2xl flex flex-col overflow-hidden'
+          : 'w-full h-full bg-[#14171D] flex flex-col overflow-hidden'
+      }
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-5xl h-[86vh] bg-[#14171D] border border-white/12 sm:rounded-xl shadow-2xl flex flex-col overflow-hidden"
-      >
         {/* Header */}
-        <div className="px-4 py-2.5 border-b border-white/[0.08] bg-[#101318] flex items-center justify-between gap-3 shrink-0">
+        <div className="px-3 py-1.5 border-b border-white/[0.08] bg-[#101318] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-7 h-7 rounded-md bg-blue-600/20 border border-blue-500/35 flex items-center justify-center shrink-0">
               <Code2 className="w-4 h-4 text-blue-400" />
@@ -328,6 +351,23 @@ export const PluginIdeDrawer: React.FC<PluginIdeDrawerProps> = ({
                   </span>
                 </button>
               </>
+            )}
+
+            {onToggleFullscreen && (
+              <button
+                type="button"
+                data-testid="ide-toggle-fullscreen-btn"
+                aria-label={mode === 'fullscreen' ? 'Dock IDE to bottom' : 'Expand IDE fullscreen'}
+                title={mode === 'fullscreen' ? 'Dock to Bottom' : 'Fullscreen'}
+                onClick={onToggleFullscreen}
+                className="p-1.5 rounded text-zinc-400 hover:text-white hover:bg-white/10"
+              >
+                {mode === 'fullscreen' ? (
+                  <Minimize2 className="w-3.5 h-3.5" />
+                ) : (
+                  <Maximize2 className="w-3.5 h-3.5" />
+                )}
+              </button>
             )}
 
             <button
@@ -630,6 +670,21 @@ export const PluginIdeDrawer: React.FC<PluginIdeDrawerProps> = ({
           )}
         </div>
       </div>
-    </div>
   );
+
+  if (mode === 'fullscreen') {
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Plugin Code IDE"
+        className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-2 sm:p-4"
+        onClick={onToggleFullscreen ?? onClose}
+      >
+        {ideShell}
+      </div>
+    );
+  }
+
+  return ideShell;
 };

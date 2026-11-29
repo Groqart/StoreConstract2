@@ -5,6 +5,7 @@ import {
   addCardFromSku,
   applyAiRecommendationsToDoc,
   applySmartCardPreset,
+  buildOrderWebhookPayload,
   calculateCartSummary,
   classifyConversionTier,
   computeDiscountPercent,
@@ -15,6 +16,8 @@ import {
   deleteCardNode,
   duplicateCardNode,
   estimateMonthlyRevenueLift,
+  evaluateAutomationRules,
+  exportCatalogToCsv,
   formatUnitValue,
   generateReactStorefrontCode,
   generateStandaloneHtmlBundle,
@@ -40,6 +43,7 @@ import {
   undoHistory,
   updateGridGap,
 } from './storeEngine';
+import { eventLogger, filterLogEntries } from './eventLogger';
 
 test('hierarchy has unique Product Catalog and separates global vs page nodes', () => {
   const doc = createInitialStoreDocument();
@@ -402,5 +406,116 @@ test('upgraded code exports follow pageOrder, embed SVG artwork, sizes/variants,
   assert.ok(htmlBundle.includes('selectSize('));
   assert.ok(htmlBundle.includes('variantName'));
 });
+
+test('evaluateAutomationRules triggers promo ticker, card preset switch, free shipping, and section highlight cleanly', () => {
+  const baseDoc = createInitialStoreDocument();
+  baseDoc.nodes['global-promo-ticker'].visible = false;
+  baseDoc.automationRules = [
+    {
+      id: 'r-cart',
+      name: 'VIP Ticker',
+      enabled: true,
+      trigger: 'onCartTotalChanged',
+      operator: 'gt',
+      thresholdValue: '150',
+      action: 'showPromoTicker',
+      actionPayload: 'VIP GIFT UNLOCKED',
+    },
+    {
+      id: 'r-stock',
+      name: 'Low Stock Quick Buy',
+      enabled: true,
+      trigger: 'onProductStockLow',
+      operator: 'lt',
+      thresholdValue: '10',
+      action: 'switchCardPreset',
+      actionPayload: 'quick-order',
+    },
+    {
+      id: 'r-promo',
+      name: 'Promo Free Ship',
+      enabled: true,
+      trigger: 'onPromoApplied',
+      operator: 'eq',
+      thresholdValue: 'KINETIC15',
+      action: 'applyFreeShipping',
+      actionPayload: '',
+    },
+    {
+      id: 'r-load',
+      name: 'Highlight Hero',
+      enabled: true,
+      trigger: 'onPageLoad',
+      operator: 'eq',
+      thresholdValue: 'always',
+      action: 'highlightSection',
+      actionPayload: 'page-hero',
+    },
+  ];
+
+  const evalRes = evaluateAutomationRules(baseDoc, {
+    cartTotal: 190,
+    cartItemCount: 1,
+    appliedPromo: 'KINETIC15',
+    catalog: PRODUCT_CATALOG,
+  });
+
+  assert.deepEqual(evalRes.triggeredRuleIds, ['r-cart', 'r-stock', 'r-promo', 'r-load']);
+  assert.equal(evalRes.effectiveDoc.nodes['global-promo-ticker'].visible, true);
+  assert.equal(evalRes.effectiveDoc.promoTicker.text, 'VIP GIFT UNLOCKED');
+  assert.equal(
+    evalRes.effectiveDoc.nodes['global-promo-ticker'].pluginProps?.text,
+    'VIP GIFT UNLOCKED',
+  );
+  // card-2 and card-3 point to sku-02 (stock 9) and sku-03 (stock 7) -> switched to quick-order
+  assert.equal(evalRes.effectiveDoc.cards['card-2'].preset, 'quick-order');
+  assert.equal(evalRes.effectiveDoc.cards['card-3'].preset, 'quick-order');
+  assert.equal(evalRes.effectiveDoc.cartDrawer.freeShippingThreshold, 0);
+  assert.deepEqual(evalRes.highlightedSectionIds, ['page-hero']);
+  // Original doc remains untouched
+  assert.equal(baseDoc.nodes['global-promo-ticker'].visible, false);
+});
+
+test('exportCatalogToCsv and buildOrderWebhookPayload serialize catalog and webhook payloads accurately', () => {
+  const csv = exportCatalogToCsv(PRODUCT_CATALOG);
+  const parsedBack = parseCatalogCsv(csv);
+  assert.equal(parsedBack.length, PRODUCT_CATALOG.length);
+  assert.equal(parsedBack[0].sku, PRODUCT_CATALOG[0].sku);
+  assert.equal(parsedBack[0].price, PRODUCT_CATALOG[0].price);
+
+  const doc = createInitialStoreDocument();
+  doc.webhooks.target = 'telegram';
+  const tgPayload = buildOrderWebhookPayload(
+    doc,
+    [{ skuId: 'sku-03', variantId: 'v-dk-blue', size: '42', quantity: 1 }],
+    PRODUCT_CATALOG,
+    185,
+    '#ORD-9001',
+    { fullName: 'Alex Kim', email: 'alex@kinetic.studio' },
+    'KINETIC15',
+  ) as Record<string, unknown>;
+  assert.equal(tgPayload.provider, 'telegram');
+  assert.equal(tgPayload.orderId, '#ORD-9001');
+  assert.equal(tgPayload.promoCode, 'KINETIC15');
+  assert.ok(typeof tgPayload.text === 'string' && tgPayload.text.includes('#ORD-9001'));
+});
+
+test('EventLogger records, filters, and clears log entries cleanly', () => {
+  eventLogger.clear();
+  eventLogger.info('PreviewCart', 'Added Court High Cobalt', { skuId: 'sku-03' });
+  eventLogger.warn('PreviewPromo', 'Unknown promo code');
+  eventLogger.error('PluginSandbox', 'SyntaxError in JSX');
+  eventLogger.webhook('Webhook:telegram', 'Dispatched order #ORD-9001', { total: 185 });
+
+  const entries = eventLogger.getEntries();
+  assert.equal(entries.length, 4);
+  assert.equal(entries[3].level, 'webhook');
+  assert.equal(filterLogEntries(entries, 'error', '').length, 1);
+  assert.equal(filterLogEntries(entries, 'all', 'ORD-9001').length, 1);
+
+  eventLogger.clear();
+  assert.equal(eventLogger.getEntries().length, 0);
+});
+
 
 

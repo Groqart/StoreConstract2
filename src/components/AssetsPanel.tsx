@@ -12,6 +12,7 @@ import {
   Plus,
   Puzzle,
   Search,
+  Table2,
   Upload,
 } from 'lucide-react';
 import {
@@ -50,6 +51,7 @@ interface AssetsPanelProps {
   onOpenPluginIde: (pluginId: string) => void;
   onInstallMarketplacePlugin: (plugin: StorePlugin) => void;
   onInsertPluginBlock: (plugin: StorePlugin) => void;
+  onOpenDataTable: () => void;
 }
 
 export const AssetsPanel: React.FC<AssetsPanelProps> = ({
@@ -74,6 +76,7 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
   onOpenPluginIde,
   onInstallMarketplacePlugin,
   onInsertPluginBlock,
+  onOpenDataTable,
 }) => {
   const [activeTab, setActiveTab] = useState<AssetTab>('catalog');
   const [search, setSearch] = useState('');
@@ -173,16 +176,28 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
       <div className="flex-1 overflow-y-auto p-2.5">
         {activeTab === 'catalog' && (
           <div className="space-y-2">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={tr(locale, 'searchCatalogPlaceholder')}
-                aria-label="Search SKU or product"
-                className="w-full bg-[#0E1014] border border-white/[0.08] rounded-md pl-8 pr-2.5 py-1 text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500/60"
-              />
+            <div className="flex items-center gap-1.5">
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={tr(locale, 'searchCatalogPlaceholder')}
+                  aria-label="Search SKU or product"
+                  className="w-full bg-[#0E1014] border border-white/[0.08] rounded-md pl-8 pr-2.5 py-1 text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500/60"
+                />
+              </div>
+              <button
+                type="button"
+                data-testid="catalog-open-data-table-btn"
+                onClick={onOpenDataTable}
+                title={tr(locale, 'openDataTableBtn')}
+                className="px-2 py-1 rounded-md bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/35 text-sky-200 text-[11px] font-medium flex items-center gap-1 shrink-0 whitespace-nowrap"
+              >
+                <Table2 className="w-3 h-3" />
+                <span>{tr(locale, 'openDataTableBtn')}</span>
+              </button>
             </div>
 
             <div className="grid grid-cols-2 gap-2">

@@ -65,6 +65,8 @@ import {
   updateGridGap,
 } from '../engine/storeEngine';
 import { getEffectiveNodePluginProps } from '../engine/pluginEngine';
+import { eventLogger } from '../engine/eventLogger';
+import { PROMO_CODES } from '../engine/initialData';
 import { PluginSandboxRenderer, StoreSdkProvider } from './PluginSandboxRenderer';
 import { HeroVisualArtwork, ProductIllustration } from './ProductIllustration';
 import { tr } from '../i18n/translations';
@@ -124,6 +126,14 @@ interface StorefrontViewportProps {
   onSetCartOpen: (open: boolean) => void;
   onClearCart: () => void;
   onToggleWishlist: (skuId: string) => void;
+  highlightedSectionIds?: string[];
+  appliedPromo?: string;
+  onApplyPromo?: (code: string) => void;
+  onCompleteOrder?: (details: {
+    orderId: string;
+    customer: { fullName: string; email: string; phone?: string; address?: string };
+    appliedPromo?: string;
+  }) => void;
 }
 
 export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
@@ -181,6 +191,10 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
   onSetCartOpen,
   onClearCart,
   onToggleWishlist,
+  highlightedSectionIds = [],
+  appliedPromo: controlledAppliedPromo,
+  onApplyPromo,
+  onCompleteOrder,
 }) => {
   const [categoryFilter, setCategoryFilter] = useState<'All' | 'Sneakers' | 'Hoodies' | 'Sale'>('All');
   const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc' | 'atc'>('featured');
@@ -194,8 +208,30 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
   const [draggedSectionId, setDraggedSectionId] = useState<string | null>(null);
   const [dragOverSectionSlot, setDragOverSectionSlot] = useState<number | null>(null);
   const [promoCodeInput, setPromoCodeInput] = useState('');
-  const [appliedPromo, setAppliedPromo] = useState<string | undefined>(undefined);
+  const [localAppliedPromo, setLocalAppliedPromo] = useState<string | undefined>(undefined);
   const [checkoutDone, setCheckoutDone] = useState(false);
+
+  const appliedPromo = onApplyPromo ? controlledAppliedPromo : localAppliedPromo;
+  const applyPromoCode = (rawCode: string) => {
+    const code = rawCode.trim().toUpperCase();
+    if (!code) return;
+    if (onApplyPromo) {
+      onApplyPromo(code);
+    } else {
+      setLocalAppliedPromo(code);
+    }
+    const promoMeta = PROMO_CODES[code];
+    if (promoMeta) {
+      eventLogger.info('PreviewPromo', `Applied promo code "${code}" (${promoMeta.label})`, {
+        code,
+        discountType: promoMeta.type,
+        discountValue: promoMeta.value,
+        subtotal: cartSummary.subtotal,
+      });
+    } else {
+      eventLogger.warn('PreviewPromo', `Promo code "${code}" is not recognized`, { code });
+    }
+  };
 
   // Milestone 1.1 Inline Editing state
   const [editingInlineId, setEditingInlineId] = useState<string | null>(null);
@@ -772,6 +808,13 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                             onClick={(e) => {
                               e.stopPropagation();
                               setPdpSelectedVariantId(v.id);
+                              if (isPreview) {
+                                eventLogger.info('PreviewPDP', `Switched colorway to "${v.name}" on ${pdpSku.title}`, {
+                                  skuId: pdpSku.id,
+                                  variantId: v.id,
+                                  variantName: v.name,
+                                });
+                              }
                             }}
                             style={{ backgroundColor: v.colorHex }}
                             aria-label={`Select PDP variant ${v.name}`}
@@ -810,6 +853,12 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                           onClick={(e) => {
                             e.stopPropagation();
                             setPdpSelectedSize(sz);
+                            if (isPreview) {
+                              eventLogger.info('PreviewPDP', `Selected size ${sz} on ${pdpSku.title}`, {
+                                skuId: pdpSku.id,
+                                size: sz,
+                              });
+                            }
                           }}
                           className={`py-2 rounded border text-xs font-mono transition-colors ${
                             activePdpSize === sz
@@ -1088,7 +1137,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                       />
                       <button
                         type="button"
-                        onClick={() => setAppliedPromo(promoCodeInput.trim().toUpperCase())}
+                        onClick={() => applyPromoCode(promoCodeInput)}
                         className="shrink-0 px-2.5 py-1.5 rounded bg-zinc-200 hover:bg-zinc-300 text-xs font-medium text-zinc-900"
                       >
                         {locale === 'ru' ? 'Применить' : 'Apply'}
@@ -1110,10 +1159,17 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
 
                   <button
                     type="button"
+                    data-testid="checkout-complete-order-btn"
                     disabled={cart.length === 0}
                     style={{ backgroundColor: targetDoc.themeTokens.primaryAction }}
                     onClick={(e) => {
                       e.stopPropagation();
+                      const orderId = `ORD-${Math.floor(1050 + (Date.now() % 8900))}`;
+                      onCompleteOrder?.({
+                        orderId,
+                        customer: checkoutForm,
+                        appliedPromo,
+                      });
                       setCheckoutDone(true);
                       onClearCart();
                     }}
@@ -1292,11 +1348,13 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                       }}
                       onClick={(e) => handleSelectableClick('page-hero', e, targetDoc)}
                       className={`relative px-5 pt-5 pb-4 ${
-                        !isPreview && selectedId === 'page-hero'
-                          ? 'ring-2 ring-inset ring-blue-500'
-                          : !isPreview
-                            ? 'hover:ring-1 hover:ring-inset hover:ring-blue-400/50 cursor-pointer'
-                            : ''
+                        isPreview && highlightedSectionIds.includes('page-hero')
+                          ? 'ring-2 ring-inset ring-amber-400 bg-amber-50/30'
+                          : !isPreview && selectedId === 'page-hero'
+                            ? 'ring-2 ring-inset ring-blue-500'
+                            : !isPreview
+                              ? 'hover:ring-1 hover:ring-inset hover:ring-blue-400/50 cursor-pointer'
+                              : ''
                       }`}
                     >
                       {!isPreview && selectedId === 'page-hero' && (
@@ -1516,11 +1574,13 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                       }}
                       onClick={(e) => handleSelectableClick('page-trust-badges', e, targetDoc)}
                       className={`relative mx-5 my-2 rounded-lg ${
-                        !isPreview && selectedId === 'page-trust-badges'
-                          ? 'ring-2 ring-blue-500'
-                          : !isPreview
-                            ? 'hover:ring-1 hover:ring-blue-400/50 cursor-pointer'
-                            : ''
+                        isPreview && highlightedSectionIds.includes('page-trust-badges')
+                          ? 'ring-2 ring-amber-400'
+                          : !isPreview && selectedId === 'page-trust-badges'
+                            ? 'ring-2 ring-blue-500'
+                            : !isPreview
+                              ? 'hover:ring-1 hover:ring-blue-400/50 cursor-pointer'
+                              : ''
                       }`}
                     >
                       {renderSectionToolbar('page-trust-badges', orderIdx)}
@@ -1581,11 +1641,13 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                       }}
                       onClick={(e) => handleSelectableClick('page-featured-collection', e, targetDoc)}
                       className={`relative mx-5 my-2 rounded-lg border border-zinc-200 bg-zinc-50 p-4 ${
-                        !isPreview && selectedId === 'page-featured-collection'
-                          ? 'ring-2 ring-blue-500'
-                          : !isPreview
-                            ? 'hover:border-blue-300 cursor-pointer'
-                            : ''
+                        isPreview && highlightedSectionIds.includes('page-featured-collection')
+                          ? 'ring-2 ring-amber-400'
+                          : !isPreview && selectedId === 'page-featured-collection'
+                            ? 'ring-2 ring-blue-500'
+                            : !isPreview
+                              ? 'hover:border-blue-300 cursor-pointer'
+                              : ''
                       }`}
                     >
                       {renderSectionToolbar('page-featured-collection', orderIdx)}
@@ -1661,9 +1723,11 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                       }}
                       onClick={(e) => handleSelectableClick('page-catalog', e, targetDoc)}
                       className={`relative ${
-                        !isPreview && selectedId === 'page-catalog'
-                          ? 'ring-2 ring-inset ring-emerald-500'
-                          : ''
+                        isPreview && highlightedSectionIds.includes('page-catalog')
+                          ? 'ring-2 ring-inset ring-amber-400'
+                          : !isPreview && selectedId === 'page-catalog'
+                            ? 'ring-2 ring-inset ring-emerald-500'
+                            : ''
                       }`}
                     >
                       {renderSectionToolbar('page-catalog', orderIdx)}
@@ -2530,12 +2594,19 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                                           type="button"
                                           title={variant.name}
                                           aria-label={`Select colorway ${variant.name} for ${sku.title}`}
-                                          onClick={() =>
+                                          onClick={() => {
                                             setSelectedVariants((prev) => ({
                                               ...prev,
                                               [cardId]: variant.id,
-                                            }))
-                                          }
+                                            }));
+                                            if (isPreview) {
+                                              eventLogger.info(
+                                                'PreviewCard',
+                                                `Selected colorway "${variant.name}" for ${sku.title}`,
+                                                { skuId: sku.id, variantId: variant.id },
+                                              );
+                                            }
+                                          }}
                                           style={{ backgroundColor: variant.colorHex }}
                                           className={`w-4 h-4 rounded-full border transition-transform ${
                                             isVarSelected
@@ -2558,12 +2629,19 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                                       <button
                                         key={sz}
                                         type="button"
-                                        onClick={() =>
+                                        onClick={() => {
                                           setSelectedSizes((prev) => ({
                                             ...prev,
                                             [cardId]: sz,
-                                          }))
-                                        }
+                                          }));
+                                          if (isPreview) {
+                                            eventLogger.info(
+                                              'PreviewCard',
+                                              `Selected size ${sz} for ${sku.title}`,
+                                              { skuId: sku.id, size: sz },
+                                            );
+                                          }
+                                        }}
                                         className={`flex-1 min-w-[30px] py-1 text-[10px] font-mono rounded border transition-colors ${
                                           activeSize === sz
                                             ? 'bg-zinc-900 text-white border-zinc-900'
@@ -2671,11 +2749,13 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                       }}
                       onClick={(e) => handleSelectableClick(sectionId, e, targetDoc)}
                       className={`relative mx-5 my-2 rounded-lg ${
-                        !isPreview && selectedId === sectionId
-                          ? 'ring-2 ring-blue-500'
-                          : !isPreview
-                            ? 'hover:ring-1 hover:ring-blue-400/50 cursor-pointer'
-                            : ''
+                        isPreview && highlightedSectionIds.includes(sectionId)
+                          ? 'ring-2 ring-amber-400'
+                          : !isPreview && selectedId === sectionId
+                            ? 'ring-2 ring-blue-500'
+                            : !isPreview
+                              ? 'hover:ring-1 hover:ring-blue-400/50 cursor-pointer'
+                              : ''
                       }`}
                     >
                       {renderSectionToolbar(sectionId, orderIdx)}
@@ -2940,7 +3020,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
-                      setAppliedPromo(promoCodeInput.trim().toUpperCase());
+                      applyPromoCode(promoCodeInput);
                     }}
                     className="flex gap-1.5"
                   >

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AiAuditRecommendation,
   AiMerchandisingAuditResult,
+  BottomDockTab,
   Breakpoint,
   CampaignSnapshot,
   CanvasMode,
@@ -15,11 +16,13 @@ import {
   ProductSku,
   SmartCardPreset,
   SplitViewMode,
+  StoreAutomationRule,
   StoreDocument,
   StorePlugin,
   ThemeTokens,
   TokenHighlightType,
   WebhookConfig,
+  WorkspaceLayoutPreset,
   WorkspaceState,
 } from './engine/types';
 import {
@@ -42,9 +45,13 @@ import {
   addCardFromSku,
   applyAiRecommendationsToDoc,
   applySmartCardPreset,
+  AutomationTriggeredLog,
+  buildOrderWebhookPayload,
+  calculateCartSummary,
   createHistory,
   deleteCardNode,
   duplicateCardNode,
+  evaluateAutomationRules,
   insertSectionAt,
   migrateStoreDocument,
   moveCardNode,
@@ -57,6 +64,7 @@ import {
   toggleNodeVisibility,
   undoHistory,
 } from './engine/storeEngine';
+import { eventLogger } from './engine/eventLogger';
 import { useAuth } from './contexts/AuthContext';
 import { TopBar } from './components/TopBar';
 import { HierarchyPanel } from './components/HierarchyPanel';
@@ -66,7 +74,8 @@ import { InspectorPanel } from './components/InspectorPanel';
 import { PublishModal } from './components/PublishModal';
 import { AiAuditModal } from './components/AiAuditModal';
 import { CsvImportModal } from './components/CsvImportModal';
-import { PluginIdeDrawer } from './components/PluginIdeDrawer';
+import { BottomDockPanel } from './components/BottomDockPanel';
+import { ContentDrawerModal } from './components/ContentDrawerModal';
 import { X } from 'lucide-react';
 import { tr } from './i18n/translations';
 
@@ -105,6 +114,26 @@ function loadInitialWorkspace(): WorkspaceState {
           activePage: parsed.activePage || 'home',
           locale: parsed.locale === 'ru' ? 'ru' : 'en',
           userPlugins: Array.isArray(parsed.userPlugins) ? parsed.userPlugins : [],
+          workspaceLayout:
+            parsed.workspaceLayout === 'plugin-dev' || parsed.workspaceLayout === 'clean-canvas'
+              ? parsed.workspaceLayout
+              : 'default',
+          leftSidebarCollapsed: Boolean(parsed.leftSidebarCollapsed),
+          rightSidebarCollapsed: Boolean(parsed.rightSidebarCollapsed),
+          bottomDockOpen: Boolean(parsed.bottomDockOpen),
+          bottomDockTab:
+            parsed.bottomDockTab === 'ide' ||
+            parsed.bottomDockTab === 'output-log' ||
+            parsed.bottomDockTab === 'data-table' ||
+            parsed.bottomDockTab === 'event-logic'
+              ? parsed.bottomDockTab
+              : 'output-log',
+          bottomDockHeight:
+            typeof parsed.bottomDockHeight === 'number' &&
+            parsed.bottomDockHeight >= 180 &&
+            parsed.bottomDockHeight <= 680
+              ? parsed.bottomDockHeight
+              : 300,
         };
       }
     }
@@ -204,9 +233,32 @@ export default function App() {
   const [ideState, setIdeState] = useState<{ pluginId: string; targetNodeId?: string } | null>(
     null,
   );
+  const [ideFullscreen, setIdeFullscreen] = useState<boolean>(false);
+  const [contentDrawerOpen, setContentDrawerOpen] = useState<boolean>(false);
+  const [appliedPromo, setAppliedPromo] = useState<string | undefined>(undefined);
+
+  const [workspaceLayout, setWorkspaceLayout] = useState<WorkspaceLayoutPreset>(
+    initialWorkspace.workspaceLayout ?? 'default',
+  );
+  const [leftSidebarCollapsed, setLeftSidebarCollapsed] = useState<boolean>(
+    initialWorkspace.leftSidebarCollapsed ?? false,
+  );
+  const [rightSidebarCollapsed, setRightSidebarCollapsed] = useState<boolean>(
+    initialWorkspace.rightSidebarCollapsed ?? false,
+  );
+  const [bottomDockOpen, setBottomDockOpen] = useState<boolean>(
+    initialWorkspace.bottomDockOpen ?? false,
+  );
+  const [bottomDockTab, setBottomDockTab] = useState<BottomDockTab>(
+    initialWorkspace.bottomDockTab ?? 'output-log',
+  );
+  const [bottomDockHeight, setBottomDockHeight] = useState<number>(
+    initialWorkspace.bottomDockHeight ?? 300,
+  );
 
   const syncTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const prevTriggeredRulesRef = useRef<string[]>([]);
 
   const doc = history.present;
 
@@ -225,6 +277,60 @@ export default function App() {
     for (const p of userPlugins) map[p.id] = p;
     return map;
   }, [marketplacePlugins, userPlugins]);
+
+  const cartSummary = React.useMemo(
+    () =>
+      calculateCartSummary(
+        cart,
+        doc.cartDrawer.freeShippingThreshold,
+        catalog,
+        appliedPromo,
+      ),
+    [appliedPromo, cart, catalog, doc.cartDrawer.freeShippingThreshold],
+  );
+
+  const previewEvalResult = React.useMemo(() => {
+    if (canvasMode !== 'preview') {
+      return {
+        effectiveDoc: doc,
+        triggeredRuleIds: [] as string[],
+        highlightedSectionIds: [] as string[],
+        triggeredLogs: [] as AutomationTriggeredLog[],
+      };
+    }
+    return evaluateAutomationRules(doc, {
+      cartTotal: cartSummary.finalTotal,
+      cartItemCount: cartSummary.itemCount,
+      appliedPromo,
+      catalog,
+    });
+  }, [appliedPromo, canvasMode, cartSummary.finalTotal, cartSummary.itemCount, catalog, doc]);
+
+  useEffect(() => {
+    if (canvasMode !== 'preview') {
+      prevTriggeredRulesRef.current = [];
+      return;
+    }
+    const prevSet = new Set(prevTriggeredRulesRef.current);
+    previewEvalResult.triggeredRuleIds.forEach((ruleId, idx) => {
+      if (!prevSet.has(ruleId)) {
+        const logEntry = previewEvalResult.triggeredLogs[idx];
+        const message = logEntry ? `${logEntry.ruleName}: ${logEntry.detail}` : `Rule ${ruleId} triggered`;
+        eventLogger.info('EventLogic', message, {
+          ruleId,
+          cartTotal: cartSummary.finalTotal,
+          appliedPromo,
+        });
+      }
+    });
+    prevTriggeredRulesRef.current = previewEvalResult.triggeredRuleIds;
+  }, [
+    appliedPromo,
+    canvasMode,
+    cartSummary.finalTotal,
+    previewEvalResult.triggeredLogs,
+    previewEvalResult.triggeredRuleIds,
+  ]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -302,12 +408,33 @@ export default function App() {
         activePage,
         locale,
         userPlugins,
+        workspaceLayout,
+        leftSidebarCollapsed,
+        rightSidebarCollapsed,
+        bottomDockOpen,
+        bottomDockTab,
+        bottomDockHeight,
       };
       localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
     } catch {
       // ignore storage quota errors
     }
-  }, [doc, catalog, customMedia, snapshots, activeSnapshotId, activePage, locale, userPlugins]);
+  }, [
+    doc,
+    catalog,
+    customMedia,
+    snapshots,
+    activeSnapshotId,
+    activePage,
+    locale,
+    userPlugins,
+    workspaceLayout,
+    leftSidebarCollapsed,
+    rightSidebarCollapsed,
+    bottomDockOpen,
+    bottomDockTab,
+    bottomDockHeight,
+  ]);
 
   const handleUndo = useCallback(() => {
     setHistory((prev) => undoHistory(prev));
@@ -353,6 +480,41 @@ export default function App() {
     [commitDoc],
   );
 
+  const handleWorkspaceLayoutChange = useCallback(
+    (preset: WorkspaceLayoutPreset) => {
+      setWorkspaceLayout(preset);
+      if (preset === 'default') {
+        setLeftSidebarCollapsed(false);
+        setRightSidebarCollapsed(false);
+        setBottomDockOpen(false);
+        setIdeFullscreen(false);
+      } else if (preset === 'plugin-dev') {
+        setLeftSidebarCollapsed(false);
+        setRightSidebarCollapsed(false);
+        setBottomDockOpen(true);
+        setBottomDockTab('ide');
+        setBottomDockHeight((h) => Math.max(h, 340));
+        setIdeFullscreen(false);
+        setIdeState((prev) => {
+          if (prev) return prev;
+          const fallbackPlugin = userPlugins[0] ?? SYSTEM_PLUGINS[0];
+          return fallbackPlugin ? { pluginId: fallbackPlugin.id } : null;
+        });
+      } else if (preset === 'clean-canvas') {
+        setLeftSidebarCollapsed(true);
+        setRightSidebarCollapsed(true);
+        setBottomDockOpen(false);
+        setIdeFullscreen(false);
+      }
+      showToast(
+        locale === 'ru'
+          ? `Режим рабочего пространства: ${preset}`
+          : `Switched layout: ${preset}`,
+      );
+    },
+    [locale, showToast, userPlugins],
+  );
+
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -370,13 +532,54 @@ export default function App() {
         setAiAuditOpen(false);
         setCsvImportOpen(false);
         setShortcutsOpen(false);
-        setIdeState(null);
+        setContentDrawerOpen(false);
+        setIdeFullscreen(false);
         setCartOpen(false);
         if (canvasMode === 'preview') setCanvasMode('design');
         return;
       }
 
-      if (isInput || ideState) return;
+      if ((e.ctrlKey || e.metaKey) && e.code === 'Space') {
+        e.preventDefault();
+        setContentDrawerOpen((v) => !v);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.code === 'Backquote') {
+        e.preventDefault();
+        setBottomDockOpen((wasOpen) => {
+          if (!wasOpen) {
+            setBottomDockTab('output-log');
+            return true;
+          }
+          if (bottomDockTab !== 'output-log') {
+            setBottomDockTab('output-log');
+            return true;
+          }
+          return false;
+        });
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'b' && !isInput) {
+        e.preventDefault();
+        setLeftSidebarCollapsed((v) => !v);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'i' && !isInput) {
+        e.preventDefault();
+        setRightSidebarCollapsed((v) => !v);
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        handleWorkspaceLayoutChange(workspaceLayout === 'clean-canvas' ? 'default' : 'clean-canvas');
+        return;
+      }
+
+      if (isInput || ideFullscreen || contentDrawerOpen) return;
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -420,15 +623,19 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    bottomDockTab,
     canvasMode,
+    contentDrawerOpen,
     doc.cards,
     handleDeleteCard,
     handleDuplicateCard,
     handleMoveCard,
     handleRedo,
     handleUndo,
-    ideState,
+    handleWorkspaceLayoutChange,
+    ideFullscreen,
     selectedId,
+    workspaceLayout,
   ]);
 
   const handlePageChange = (nextPage: PageTemplateId) => {
@@ -779,10 +986,50 @@ export default function App() {
       }
       return [...prev, { skuId: sku.id, variantId, size: resolvedSize, quantity: 1 }];
     });
+    eventLogger.info('PreviewCart', `Added ${sku.title} (${resolvedSize}) to bag`, {
+      skuId: sku.id,
+      skuCode: sku.sku,
+      size: resolvedSize,
+      variantId: variantId ?? null,
+      price: sku.price,
+    });
     showToast(
       locale === 'ru'
         ? `Добавлено в корзину: ${sku.title} (${resolvedSize})`
         : `Added ${sku.title} (${resolvedSize}) to bag`,
+    );
+  };
+
+  const handleCompleteOrder = (details: {
+    orderId: string;
+    customer: { fullName: string; email: string; phone?: string; address?: string };
+    appliedPromo?: string;
+  }) => {
+    const summary = calculateCartSummary(
+      cart,
+      doc.cartDrawer.freeShippingThreshold,
+      catalog,
+      details.appliedPromo ?? appliedPromo,
+    );
+    const payload = buildOrderWebhookPayload(
+      doc,
+      cart,
+      catalog,
+      summary.finalTotal,
+      details.orderId,
+      details.customer,
+      details.appliedPromo ?? appliedPromo,
+    );
+    eventLogger.webhook(
+      `Webhook:${doc.webhooks.target}`,
+      `Dispatched order ${details.orderId} ($${summary.finalTotal.toFixed(2)}) -> ${doc.webhooks.target.toUpperCase()}`,
+      payload,
+    );
+    setAppliedPromo(undefined);
+    showToast(
+      locale === 'ru'
+        ? `Заказ ${details.orderId} отправлен в ${doc.webhooks.target.toUpperCase()}`
+        : `Order ${details.orderId} dispatched to ${doc.webhooks.target.toUpperCase()}`,
     );
   };
 
@@ -943,6 +1190,8 @@ export default function App() {
 
   const handleOpenPluginIde = (pluginId: string, targetNodeId?: string) => {
     setIdeState({ pluginId, targetNodeId });
+    setBottomDockTab('ide');
+    setBottomDockOpen(true);
   };
 
   const handleCreateNewPlugin = () => {
@@ -953,6 +1202,12 @@ export default function App() {
     setActivePage('home');
     setSelectedId(inserted.nodeId);
     setIdeState({ pluginId: blank.id, targetNodeId: inserted.nodeId });
+    setBottomDockTab('ide');
+    setBottomDockOpen(true);
+    eventLogger.info('PluginIDE', `Created new plugin "${blank.name}"`, {
+      pluginId: blank.id,
+      nodeId: inserted.nodeId,
+    });
     showToast(locale === 'ru' ? 'Создан новый плагин и добавлен на холст' : 'Created new plugin & added to canvas');
   };
 
@@ -986,11 +1241,102 @@ export default function App() {
     }
 
     setIdeState({ pluginId: forked.id, targetNodeId: resolvedTarget });
+    setBottomDockTab('ide');
+    setBottomDockOpen(true);
+    eventLogger.info('PluginIDE', `Forked "${source.name}" -> "${forked.name}"`, {
+      sourceId: source.id,
+      forkedId: forked.id,
+    });
     showToast(
       locale === 'ru'
         ? `Форк "${forked.name}" готов к редактированию`
         : `Forked "${forked.name}" into My Plugins`,
     );
+  };
+
+  // Milestone 3: Data Table CRUD
+  const handleUpdateSku = (skuId: string, patch: Partial<ProductSku>) => {
+    setCatalog((prev) =>
+      prev.map((sku) => (sku.id === skuId ? { ...sku, ...patch } : sku)),
+    );
+  };
+
+  const handleAddSku = () => {
+    const idx = catalog.length + 1;
+    const newSku: ProductSku = {
+      id: `sku-custom-${Date.now().toString(36)}`,
+      sku: `KIN-NEW-${String(idx).padStart(2, '0')}`,
+      title: locale === 'ru' ? `Новый товар ${idx}` : `New Capsule SKU ${idx}`,
+      category: 'Sneakers',
+      price: 140,
+      stock: 15,
+      badge: 'New Drop',
+      artworkId: 'sneaker-air-grey',
+      sizes: ['40', '41', '42', '43', '44'],
+      analytics: { views: 100, addToCartRate: 10.0, revenue: 0 },
+    };
+    setCatalog((prev) => [newSku, ...prev]);
+    eventLogger.info('DataTable', `Added new SKU ${newSku.sku}`, { skuId: newSku.id });
+    showToast(locale === 'ru' ? `Добавлен SKU ${newSku.sku}` : `Added ${newSku.sku}`);
+  };
+
+  const handleDuplicateSku = (skuId: string) => {
+    const src = catalog.find((s) => s.id === skuId);
+    if (!src) return;
+    const copy: ProductSku = {
+      ...structuredClone(src),
+      id: `sku-copy-${Date.now().toString(36)}`,
+      sku: `${src.sku}-COPY`,
+      title: `${src.title} Copy`,
+    };
+    setCatalog((prev) => [copy, ...prev]);
+    eventLogger.info('DataTable', `Duplicated SKU ${src.sku} -> ${copy.sku}`);
+  };
+
+  const handleDeleteSku = (skuId: string) => {
+    if (catalog.length <= 1) return;
+    const removed = catalog.find((s) => s.id === skuId);
+    setCatalog((prev) => prev.filter((s) => s.id !== skuId));
+    if (removed) {
+      eventLogger.warn('DataTable', `Deleted SKU ${removed.sku} (${removed.title})`);
+    }
+  };
+
+  // Milestone 4: Visual Automation Rules CRUD
+  const handleAddRule = (preset?: Omit<StoreAutomationRule, 'id'>) => {
+    const newRule: StoreAutomationRule = preset
+      ? { ...preset, id: `rule-${Date.now().toString(36)}` }
+      : {
+          id: `rule-${Date.now().toString(36)}`,
+          name: locale === 'ru' ? 'Новое правило триггера' : 'New Store Automation Rule',
+          enabled: true,
+          trigger: 'onCartTotalChanged',
+          operator: 'gt',
+          thresholdValue: '150',
+          action: 'showPromoTicker',
+          actionPayload: 'VIP GIFT UNLOCKED · FREE EXPRESS SHIPPING',
+        };
+    commitDoc((prev) => ({
+      ...prev,
+      automationRules: [newRule, ...(prev.automationRules ?? [])],
+    }));
+    eventLogger.info('EventLogic', `Created rule "${newRule.name}"`, newRule);
+  };
+
+  const handleUpdateRule = (ruleId: string, patch: Partial<StoreAutomationRule>) => {
+    commitDoc((prev) => ({
+      ...prev,
+      automationRules: (prev.automationRules ?? []).map((r) =>
+        r.id === ruleId ? { ...r, ...patch } : r,
+      ),
+    }));
+  };
+
+  const handleDeleteRule = (ruleId: string) => {
+    commitDoc((prev) => ({
+      ...prev,
+      automationRules: (prev.automationRules ?? []).filter((r) => r.id !== ruleId),
+    }));
   };
 
   const handleSavePlugin = (updated: StorePlugin) => {
@@ -1216,6 +1562,10 @@ export default function App() {
   };
 
   const selectedCard = doc.cards[selectedId];
+  const effectiveViewportDoc = canvasMode === 'preview' ? previewEvalResult.effectiveDoc : doc;
+  const activeIdePlugin = ideState ? pluginRegistry[ideState.pluginId] ?? null : null;
+  const leftWidthClass = workspaceLayout === 'plugin-dev' ? 'w-[228px]' : 'w-[252px]';
+  const rightWidthClass = workspaceLayout === 'plugin-dev' ? 'w-[236px]' : 'w-[288px]';
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#0E1014] text-zinc-100 overflow-hidden">
@@ -1255,55 +1605,70 @@ export default function App() {
         activeSnapshotId={activeSnapshotId}
         onLoadSnapshot={handleLoadSnapshot}
         onSaveNewSnapshot={handleSaveNewSnapshot}
+        workspaceLayout={workspaceLayout}
+        onWorkspaceLayoutChange={handleWorkspaceLayoutChange}
+        leftSidebarCollapsed={leftSidebarCollapsed}
+        rightSidebarCollapsed={rightSidebarCollapsed}
+        bottomDockOpen={bottomDockOpen}
+        onToggleLeftSidebar={() => setLeftSidebarCollapsed((v) => !v)}
+        onToggleRightSidebar={() => setRightSidebarCollapsed((v) => !v)}
+        onToggleBottomDock={() => setBottomDockOpen((v) => !v)}
+        onOpenContentDrawer={() => setContentDrawerOpen(true)}
       />
 
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* Left Sidebar: Structure + Store Library */}
-        <aside className="w-[252px] border-r border-white/[0.08] flex flex-col shrink-0 min-h-0 bg-[#161920]">
-          <HierarchyPanel
-            doc={doc}
-            selectedId={selectedId}
-            activePage={activePage}
-            locale={locale}
-            onSelect={handleSelectNode}
-            onPageChange={handlePageChange}
-            onToggleVisibility={(id) => {
-              commitDoc((prev) => toggleNodeVisibility(prev, id));
-            }}
-            onToggleLock={(id) => {
-              commitDoc((prev) => toggleNodeLock(prev, id));
-            }}
-            onAddQuickCard={() => handleInsertSkuCard(catalog[0])}
-            onReorderSection={handleReorderSection}
-          />
-          <AssetsPanel
-            catalog={catalog}
-            selectedCardSkuId={selectedCard?.skuId}
-            themeTokens={doc.themeTokens}
-            customMedia={customMedia}
-            locale={locale}
-            userPlugins={userPlugins}
-            marketplacePlugins={marketplacePlugins}
-            marketplaceLoading={marketplaceLoading}
-            onInsertSkuCard={(sku) => handleInsertSkuCard(sku)}
-            onBindSkuToSelected={handleBindSkuToSelected}
-            onApplyBlockTemplate={handleApplyBlockTemplate}
-            onApplyGlobalTokenColor={handleApplyGlobalTokenColor}
-            onUpdateThemeTokens={handleUpdateThemeTokens}
-            onAddCustomMedia={handleAddCustomMedia}
-            onApplyMediaToSelectedSku={handleApplyMediaToSelectedSku}
-            onOpenCsvImport={() => setCsvImportOpen(true)}
-            onHoverToken={setHoveredTokenType}
-            onCreateNewPlugin={handleCreateNewPlugin}
-            onOpenPluginIde={(pluginId) => handleOpenPluginIde(pluginId)}
-            onInstallMarketplacePlugin={(p) => handleInstallMarketplacePlugin(p)}
-            onInsertPluginBlock={(p) => handleInstallMarketplacePlugin(p)}
-          />
-        </aside>
+        {!leftSidebarCollapsed && (
+          <aside className={`${leftWidthClass} border-r border-white/[0.08] flex flex-col shrink-0 min-h-0 bg-[#161920]`}>
+            <HierarchyPanel
+              doc={doc}
+              selectedId={selectedId}
+              activePage={activePage}
+              locale={locale}
+              onSelect={handleSelectNode}
+              onPageChange={handlePageChange}
+              onToggleVisibility={(id) => {
+                commitDoc((prev) => toggleNodeVisibility(prev, id));
+              }}
+              onToggleLock={(id) => {
+                commitDoc((prev) => toggleNodeLock(prev, id));
+              }}
+              onAddQuickCard={() => handleInsertSkuCard(catalog[0])}
+              onReorderSection={handleReorderSection}
+            />
+            <AssetsPanel
+              catalog={catalog}
+              selectedCardSkuId={selectedCard?.skuId}
+              themeTokens={doc.themeTokens}
+              customMedia={customMedia}
+              locale={locale}
+              userPlugins={userPlugins}
+              marketplacePlugins={marketplacePlugins}
+              marketplaceLoading={marketplaceLoading}
+              onInsertSkuCard={(sku) => handleInsertSkuCard(sku)}
+              onBindSkuToSelected={handleBindSkuToSelected}
+              onApplyBlockTemplate={handleApplyBlockTemplate}
+              onApplyGlobalTokenColor={handleApplyGlobalTokenColor}
+              onUpdateThemeTokens={handleUpdateThemeTokens}
+              onAddCustomMedia={handleAddCustomMedia}
+              onApplyMediaToSelectedSku={handleApplyMediaToSelectedSku}
+              onOpenCsvImport={() => setCsvImportOpen(true)}
+              onHoverToken={setHoveredTokenType}
+              onCreateNewPlugin={handleCreateNewPlugin}
+              onOpenPluginIde={(pluginId) => handleOpenPluginIde(pluginId)}
+              onInstallMarketplacePlugin={(p) => handleInstallMarketplacePlugin(p)}
+              onInsertPluginBlock={(p) => handleInstallMarketplacePlugin(p)}
+              onOpenDataTable={() => {
+                setBottomDockTab('data-table');
+                setBottomDockOpen(true);
+              }}
+            />
+          </aside>
+        )}
 
         {/* Central Storefront Viewport */}
         <StorefrontViewport
-          doc={doc}
+          doc={effectiveViewportDoc}
           catalog={catalog}
           selectedId={selectedId}
           breakpoint={breakpoint}
@@ -1326,6 +1691,12 @@ export default function App() {
           wishlist={wishlist}
           cartOpen={cartOpen}
           pluginRegistry={pluginRegistry}
+          highlightedSectionIds={
+            canvasMode === 'preview' ? previewEvalResult.highlightedSectionIds : []
+          }
+          appliedPromo={appliedPromo}
+          onApplyPromo={(code) => setAppliedPromo(code)}
+          onCompleteOrder={handleCompleteOrder}
           onSelect={handleSelectNode}
           onPageChange={handlePageChange}
           onSelectPdpSku={(skuId) => {
@@ -1369,24 +1740,64 @@ export default function App() {
         />
 
         {/* Right Panel: Inspector */}
-        <InspectorPanel
-          doc={doc}
-          catalog={catalog}
-          selectedId={selectedId}
-          breakpoint={breakpoint}
-          complexity={complexity}
-          locale={locale}
-          activeState={activeInspectorState}
-          pluginRegistry={pluginRegistry}
-          marketplaceMap={marketplaceMap}
-          onActiveStateChange={setActiveInspectorState}
-          onSelect={handleSelectNode}
-          onUpdateDoc={commitDoc}
-          onOpenPluginIde={handleOpenPluginIde}
-          onForkNodePlugin={(pid, nid) => handleForkPlugin(pid, nid)}
-          onUpgradeNodePlugin={handleUpgradeNodePlugin}
-        />
+        {!rightSidebarCollapsed && (
+          <InspectorPanel
+            doc={doc}
+            catalog={catalog}
+            selectedId={selectedId}
+            breakpoint={breakpoint}
+            complexity={complexity}
+            locale={locale}
+            activeState={activeInspectorState}
+            pluginRegistry={pluginRegistry}
+            marketplaceMap={marketplaceMap}
+            widthClass={rightWidthClass}
+            onActiveStateChange={setActiveInspectorState}
+            onSelect={handleSelectNode}
+            onUpdateDoc={commitDoc}
+            onOpenPluginIde={handleOpenPluginIde}
+            onForkNodePlugin={(pid, nid) => handleForkPlugin(pid, nid)}
+            onUpgradeNodePlugin={handleUpgradeNodePlugin}
+          />
+        )}
       </div>
+
+      {/* UE5-style Bottom Dock Drawer (Plugin IDE, Output Log, Data Table, Event Logic) */}
+      <BottomDockPanel
+        open={bottomDockOpen}
+        activeTab={bottomDockTab}
+        height={bottomDockHeight}
+        locale={locale}
+        activePlugin={activeIdePlugin}
+        availablePlugins={Object.values(pluginRegistry)}
+        ideFullscreen={ideFullscreen}
+        isSignedIn={Boolean(user)}
+        onToggleOpen={() => setBottomDockOpen((v) => !v)}
+        onSelectTab={(tab) => setBottomDockTab(tab)}
+        onHeightChange={setBottomDockHeight}
+        onToggleIdeFullscreen={() => setIdeFullscreen((v) => !v)}
+        onOpenPluginIde={(pluginId) => handleOpenPluginIde(pluginId)}
+        onCreateNewPlugin={handleCreateNewPlugin}
+        onCloseIdePlugin={() => {
+          setIdeFullscreen(false);
+          setIdeState(null);
+        }}
+        onSignInAndContinue={async () => Boolean(await signInWithGoogle())}
+        onSavePlugin={handleSavePlugin}
+        onForkPlugin={(source) => handleForkPlugin(source, ideState?.targetNodeId)}
+        onPublishToNetwork={handlePublishToNetwork}
+        catalog={catalog}
+        onUpdateSku={handleUpdateSku}
+        onAddSku={handleAddSku}
+        onDuplicateSku={handleDuplicateSku}
+        onDeleteSku={handleDeleteSku}
+        onOpenCsvImport={() => setCsvImportOpen(true)}
+        automationRules={doc.automationRules ?? []}
+        triggeredRuleIds={previewEvalResult.triggeredRuleIds}
+        onAddRule={handleAddRule}
+        onUpdateRule={handleUpdateRule}
+        onDeleteRule={handleDeleteRule}
+      />
 
       {/* Subtle Action Toast */}
       {toast && (
@@ -1399,6 +1810,25 @@ export default function App() {
         </div>
       )}
 
+      {/* Floating Content Drawer (Ctrl+Space) */}
+      <ContentDrawerModal
+        open={contentDrawerOpen}
+        locale={locale}
+        catalog={catalog}
+        customMedia={customMedia}
+        userPlugins={userPlugins}
+        marketplacePlugins={marketplacePlugins}
+        onClose={() => setContentDrawerOpen(false)}
+        onInsertSkuCard={handleInsertSkuCard}
+        onInstallPlugin={(plugin) => handleInstallMarketplacePlugin(plugin)}
+        onOpenPluginIde={(pluginId) => handleOpenPluginIde(pluginId)}
+        onOpenDataTable={() => {
+          setBottomDockTab('data-table');
+          setBottomDockOpen(true);
+        }}
+        onApplyMediaToSelectedSku={handleApplyMediaToSelectedSku}
+      />
+
       {/* Publish & Code Export Modal */}
       {publishOpen && (
         <PublishModal
@@ -1409,20 +1839,6 @@ export default function App() {
           getIdToken={getIdToken}
           onUpdateWebhooks={handleUpdateWebhooks}
           onClose={() => setPublishOpen(false)}
-        />
-      )}
-
-      {/* Built-in Monaco Plugin Code IDE */}
-      {ideState && pluginRegistry[ideState.pluginId] && (
-        <PluginIdeDrawer
-          plugin={pluginRegistry[ideState.pluginId]}
-          locale={locale}
-          isSignedIn={Boolean(user)}
-          onSignInAndContinue={async () => Boolean(await signInWithGoogle())}
-          onSavePlugin={handleSavePlugin}
-          onForkPlugin={(source) => handleForkPlugin(source, ideState.targetNodeId)}
-          onPublishToNetwork={handlePublishToNetwork}
-          onClose={() => setIdeState(null)}
         />
       )}
 
@@ -1478,6 +1894,11 @@ export default function App() {
             <div className="p-4 space-y-2 text-xs">
               {(locale === 'ru'
                 ? [
+                    ['Контент-дравер', 'Ctrl+Space'],
+                    ['Лог событий (Output Log)', 'Ctrl+~'],
+                    ['Левая панель', 'Ctrl+B'],
+                    ['Инспектор', 'Ctrl+I'],
+                    ['Чистый холст', 'Ctrl+Shift+F'],
                     ['Отменить правку', '⌘Z / Ctrl+Z'],
                     ['Повторить правку', '⇧⌘Z / Ctrl+Shift+Z'],
                     ['Дублировать карточку', '⌘D / Ctrl+D'],
@@ -1488,6 +1909,11 @@ export default function App() {
                     ['Выйти из превью / окна', 'Esc'],
                   ]
                 : [
+                    ['Content Drawer', 'Ctrl+Space'],
+                    ['Output Log Dock', 'Ctrl+~'],
+                    ['Toggle Left Panel', 'Ctrl+B'],
+                    ['Toggle Inspector', 'Ctrl+I'],
+                    ['Clean Canvas Mode', 'Ctrl+Shift+F'],
                     ['Undo last edit', '⌘Z / Ctrl+Z'],
                     ['Redo edit', '⇧⌘Z / Ctrl+Shift+Z'],
                     ['Duplicate selected card', '⌘D / Ctrl+D'],

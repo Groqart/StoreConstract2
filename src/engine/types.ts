@@ -12,6 +12,33 @@ export type PageTemplateId = 'home' | 'pdp' | 'checkout';
 export type SplitViewMode = 'responsive' | 'ab';
 export type TokenHighlightType = 'color' | 'radius' | null;
 export type WebhookTarget = 'telegram' | 'moysklad' | 'retailcrm' | 'stripe';
+export type WorkspaceLayoutPreset = 'default' | 'plugin-dev' | 'clean-canvas';
+export type BottomDockTab = 'ide' | 'output-log' | 'data-table' | 'event-logic';
+
+export type AutomationTrigger =
+  | 'onCartTotalChanged'
+  | 'onProductStockLow'
+  | 'onPromoApplied'
+  | 'onPageLoad';
+
+export type AutomationOperator = 'gt' | 'lt' | 'eq' | 'contains';
+
+export type AutomationActionType =
+  | 'showPromoTicker'
+  | 'switchCardPreset'
+  | 'applyFreeShipping'
+  | 'highlightSection';
+
+export interface StoreAutomationRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  trigger: AutomationTrigger;
+  operator: AutomationOperator;
+  thresholdValue: string;
+  action: AutomationActionType;
+  actionPayload: string;
+}
 
 export type PluginPropType =
   | 'text'
@@ -356,6 +383,7 @@ export interface StoreDocument {
   pdp: PdpConfig;
   checkout: CheckoutPageConfig;
   webhooks: WebhookConfig;
+  automationRules: StoreAutomationRule[];
 }
 
 export interface CartItem {
@@ -417,4 +445,10 @@ export interface WorkspaceState {
   locale: Locale;
   userPlugins?: StorePlugin[];
   installedPlugins?: StorePlugin[];
+  workspaceLayout?: WorkspaceLayoutPreset;
+  leftSidebarCollapsed?: boolean;
+  rightSidebarCollapsed?: boolean;
+  bottomDockOpen?: boolean;
+  bottomDockTab?: BottomDockTab;
+  bottomDockHeight?: number;
 }

@@ -575,6 +575,28 @@ export function createInitialStoreDocument(): StoreDocument {
       chatOrStoreId: '@kinetic_orders',
       includeSchemaOrg: true,
     },
+    automationRules: [
+      {
+        id: 'rule-vip-gift',
+        name: 'VIP Gift Ticker over $150',
+        enabled: true,
+        trigger: 'onCartTotalChanged',
+        operator: 'gt',
+        thresholdValue: '150',
+        action: 'showPromoTicker',
+        actionPayload: 'VIP UNLOCKED · FREE EXPRESS SHIPPING + PRIORITY GIFT INCLUDED',
+      },
+      {
+        id: 'rule-low-stock-fomo',
+        name: 'Low Stock Quick-Buy Switch',
+        enabled: false,
+        trigger: 'onProductStockLow',
+        operator: 'lt',
+        thresholdValue: '10',
+        action: 'switchCardPreset',
+        actionPayload: 'quick-order',
+      },
+    ],
   };
 }
 

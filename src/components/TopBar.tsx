@@ -11,8 +11,12 @@ import {
   Keyboard,
   Laptop,
   Layers,
+  LayoutGrid,
   LogIn,
   LogOut,
+  PanelBottom,
+  PanelLeft,
+  PanelRight,
   Play,
   Plus,
   Redo2,
@@ -33,6 +37,7 @@ import {
   EditorComplexity,
   Locale,
   SplitViewMode,
+  WorkspaceLayoutPreset,
 } from '../engine/types';
 import { tr } from '../i18n/translations';
 
@@ -66,6 +71,15 @@ interface TopBarProps {
   activeSnapshotId: string;
   onLoadSnapshot: (id: string) => void;
   onSaveNewSnapshot: (name: string) => void;
+  workspaceLayout: WorkspaceLayoutPreset;
+  onWorkspaceLayoutChange: (preset: WorkspaceLayoutPreset) => void;
+  leftSidebarCollapsed: boolean;
+  rightSidebarCollapsed: boolean;
+  bottomDockOpen: boolean;
+  onToggleLeftSidebar: () => void;
+  onToggleRightSidebar: () => void;
+  onToggleBottomDock: () => void;
+  onOpenContentDrawer: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -98,6 +112,15 @@ export const TopBar: React.FC<TopBarProps> = ({
   activeSnapshotId,
   onLoadSnapshot,
   onSaveNewSnapshot,
+  workspaceLayout,
+  onWorkspaceLayoutChange,
+  leftSidebarCollapsed,
+  rightSidebarCollapsed,
+  bottomDockOpen,
+  onToggleLeftSidebar,
+  onToggleRightSidebar,
+  onToggleBottomDock,
+  onOpenContentDrawer,
 }) => {
   const { user, loading: authLoading, signInWithGoogle, signOut } = useAuth();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
@@ -210,18 +233,18 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header
       ref={menuRef}
-      className="h-12 bg-[#14171D] border-b border-white/[0.08] px-3 flex items-center justify-between gap-2 select-none shrink-0 z-30"
+      className="h-12 bg-[#14171D] border-b border-white/[0.08] px-2.5 flex items-center justify-between gap-2 select-none shrink-0 z-30"
     >
       {/* Zone 1: Brand + Clean Menu Bar + Campaign Snapshot Switcher */}
-      <div className="flex items-center gap-2.5 min-w-0">
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="w-7 h-7 rounded-md bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-inner border border-white/15">
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="w-6 h-6 rounded-md bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-inner border border-white/15">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M2.5 5.5L8 2.5L13.5 5.5V10.5L8 13.5L2.5 10.5V5.5Z" stroke="white" strokeWidth="1.5" />
               <path d="M8 2.5V8M8 8L13.5 5.5M8 8L2.5 5.5" stroke="white" strokeWidth="1.3" />
             </svg>
           </div>
-          <span className="font-display font-bold tracking-tight text-sm text-white whitespace-nowrap">
+          <span className="font-display font-bold tracking-tight text-[13px] text-white whitespace-nowrap">
             STORE ENGINE <span className="text-blue-400">2.0</span>
           </span>
         </div>
@@ -232,7 +255,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <button
                 type="button"
                 onClick={() => setOpenMenu(openMenu === menu.id ? null : menu.id)}
-                className={`px-2 py-1 text-xs rounded transition-colors whitespace-nowrap ${
+                className={`px-1.5 py-1 text-xs rounded transition-colors whitespace-nowrap ${
                   openMenu === menu.id
                     ? 'bg-white/10 text-white'
                     : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/5'
@@ -276,8 +299,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             aria-label={tr(locale, 'snapshotsTitle')}
             className="px-2 py-1 rounded bg-[#0D0F13] border border-white/[0.08] hover:border-white/20 text-[11px] text-zinc-300 flex items-center gap-1.5 whitespace-nowrap"
           >
-            <Bookmark className="w-3 h-3 text-blue-400" />
-            <span className="max-w-[100px] truncate">{activeSnap?.name ?? 'Core Storefront'}</span>
+            <Bookmark className="w-3 h-3 text-blue-400 shrink-0" />
+            <span className="max-w-[104px] truncate">{activeSnap?.name ?? 'Core Storefront'}</span>
           </button>
 
           {openMenu === 'snapshots' && (
@@ -381,7 +404,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             }`}
           >
             <Columns2 className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">
+            <span className="hidden 2xl:inline">
               {splitView && splitMode === 'ab'
                 ? 'A/B'
                 : tr(locale, 'splitViewLabel')}
@@ -465,11 +488,118 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onOpenAiAudit}
-          className="px-2.5 py-1.5 rounded-md bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/35 text-violet-200 text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
+          className="px-2 py-1.5 rounded-md bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/35 text-violet-200 text-xs font-medium flex items-center gap-1 transition-colors whitespace-nowrap"
         >
           <Sparkles className="w-3.5 h-3.5 text-violet-300" />
           <span>{tr(locale, 'aiAudit')}</span>
         </button>
+
+        {/* UE5 Workspace Layouts & Panel Toggles */}
+        <div className="relative flex items-center bg-[#0D0F13] border border-white/[0.08] rounded-md p-0.5">
+          <button
+            type="button"
+            data-testid="toggle-left-sidebar-btn"
+            aria-label={tr(locale, 'toggleLeftSidebar')}
+            aria-pressed={!leftSidebarCollapsed}
+            title={`${tr(locale, 'toggleLeftSidebar')} (Ctrl+B)`}
+            onClick={onToggleLeftSidebar}
+            className={`p-1 rounded transition-colors ${
+              !leftSidebarCollapsed ? 'text-zinc-200 bg-white/[0.07]' : 'text-zinc-500 hover:text-zinc-200'
+            }`}
+          >
+            <PanelLeft className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            data-testid="toggle-bottom-dock-btn"
+            aria-label={tr(locale, 'toggleBottomDock')}
+            aria-pressed={bottomDockOpen}
+            title={`${tr(locale, 'toggleBottomDock')} (Ctrl+~)`}
+            onClick={onToggleBottomDock}
+            className={`p-1 rounded transition-colors ${
+              bottomDockOpen ? 'text-blue-300 bg-blue-600/20' : 'text-zinc-500 hover:text-zinc-200'
+            }`}
+          >
+            <PanelBottom className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            data-testid="toggle-right-sidebar-btn"
+            aria-label={tr(locale, 'toggleRightSidebar')}
+            aria-pressed={!rightSidebarCollapsed}
+            title={`${tr(locale, 'toggleRightSidebar')} (Ctrl+I)`}
+            onClick={onToggleRightSidebar}
+            className={`p-1 rounded transition-colors ${
+              !rightSidebarCollapsed ? 'text-zinc-200 bg-white/[0.07]' : 'text-zinc-500 hover:text-zinc-200'
+            }`}
+          >
+            <PanelRight className="w-3.5 h-3.5" />
+          </button>
+          <span className="w-px h-3.5 bg-white/10 mx-0.5" />
+          <button
+            type="button"
+            data-testid="workspace-layout-btn"
+            aria-label="Workspace layout preset"
+            onClick={() => setOpenMenu(openMenu === 'layouts' ? null : 'layouts')}
+            className="px-2 py-1 rounded text-[11px] font-medium text-zinc-200 hover:bg-white/[0.06] flex items-center gap-1 whitespace-nowrap"
+          >
+            <LayoutGrid className="w-3 h-3 text-sky-400" />
+            <span className="hidden 2xl:inline">
+              {workspaceLayout === 'plugin-dev'
+                ? tr(locale, 'layoutPluginDev')
+                : workspaceLayout === 'clean-canvas'
+                  ? tr(locale, 'layoutCleanCanvas')
+                  : tr(locale, 'layoutDefault')}
+            </span>
+            <ChevronDown className="w-3 h-3 text-zinc-400" />
+          </button>
+
+          {openMenu === 'layouts' && (
+            <div
+              data-testid="workspace-layout-menu"
+              className="absolute right-0 top-full mt-1 w-48 bg-[#1A1E26] border border-white/12 rounded-lg shadow-xl py-1 z-50"
+            >
+              {(
+                [
+                  { id: 'default', label: tr(locale, 'layoutDefault'), desc: 'All panels open' },
+                  { id: 'plugin-dev', label: tr(locale, 'layoutPluginDev'), desc: 'IDE + Output Log dock' },
+                  { id: 'clean-canvas', label: tr(locale, 'layoutCleanCanvas'), desc: 'Focus Viewport' },
+                ] as const
+              ).map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  data-testid={`layout-preset-${preset.id}`}
+                  onClick={() => {
+                    onWorkspaceLayoutChange(preset.id);
+                    setOpenMenu(null);
+                  }}
+                  className={`w-full px-3 py-1.5 text-left text-xs flex flex-col transition-colors ${
+                    workspaceLayout === preset.id
+                      ? 'bg-blue-600/25 text-white'
+                      : 'text-zinc-300 hover:bg-white/[0.06]'
+                  }`}
+                >
+                  <span className="font-medium">{preset.label}</span>
+                  <span className="text-[10px] text-zinc-400">{preset.desc}</span>
+                </button>
+              ))}
+              <div className="my-1 border-t border-white/[0.08]" />
+              <button
+                type="button"
+                data-testid="menu-open-content-drawer-btn"
+                onClick={() => {
+                  onOpenContentDrawer();
+                  setOpenMenu(null);
+                }}
+                className="w-full px-3 py-1.5 text-left text-xs flex items-center justify-between text-sky-300 hover:bg-white/[0.06]"
+              >
+                <span>{tr(locale, 'contentDrawerBtn')}</span>
+                <span className="text-[10px] font-mono text-zinc-400">Ctrl+Space</span>
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Zone 3: Cloud Sync + Locale RU/EN + Preview + Lite/Pro + Publish + Profile */}
