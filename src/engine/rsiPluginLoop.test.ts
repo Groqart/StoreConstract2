@@ -36,6 +36,16 @@ export default function Bad({ props }) { return <div>{props.title}</div>; }`,
   });
   assert.equal(badJsx.ok, false);
   assert.ok(typeof badJsx.compileErrorLine === 'number');
+
+  const badInstantiation = verifyPluginCandidate({
+    propsSchema: [],
+    sourceCode: `const crash = undeclaredTopLevelRef.value;
+export default function BadInit() {
+  return <div>{crash}</div>;
+}`,
+  });
+  assert.equal(badInstantiation.ok, false);
+  assert.ok(badInstantiation.errors.some((e) => e.includes('Sandbox instantiation error')));
 });
 
 test('runRsiPluginGeneration self-heals compiler & security errors across iterations and learns RSI anti-patterns', async () => {

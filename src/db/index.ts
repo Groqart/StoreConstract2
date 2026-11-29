@@ -6,7 +6,14 @@ declare global {
   var _postgresPool: Pool | undefined;
 }
 
+export const isDatabaseConfigured = Boolean(
+  process.env.SQL_HOST && process.env.SQL_DB_NAME && process.env.SQL_USER,
+);
+
 export const createPool = () => {
+  if (!isDatabaseConfigured) {
+    return null;
+  }
   if (!global._postgresPool) {
     global._postgresPool = new Pool({
       host: process.env.SQL_HOST,
@@ -24,5 +31,31 @@ export const createPool = () => {
   return global._postgresPool;
 };
 
-const pool = createPool();
-export const db = drizzle(pool, { schema });
+type DrizzleDb = ReturnType<typeof drizzle<typeof schema>>;
+let db: DrizzleDb;
+try {
+  const pool = createPool();
+  if (!pool) {
+    throw new Error('Database environment variables are not configured');
+  }
+  db = drizzle(pool, { schema });
+} catch {
+  console.warn('[AI Studio] Database not connected — using mock');
+  const noOp = {
+    findMany: async () => [],
+    findFirst: async () => null,
+    findUnique: async () => null,
+    create: async (d: { data?: Record<string, unknown> }) => d?.data ?? {},
+    update: async (d: { data?: Record<string, unknown> }) => d?.data ?? {},
+    delete: async () => ({}),
+  };
+  db = new Proxy(
+    {},
+    {
+      get: (_, prop) =>
+        prop === 'query' ? new Proxy({}, { get: () => noOp }) : async () => [],
+    },
+  ) as unknown as DrizzleDb;
+}
+
+export { db };

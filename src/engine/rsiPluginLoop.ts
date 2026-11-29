@@ -159,6 +159,50 @@ export function verifyPluginCandidate(candidate: {
     );
   } else if (!compileRes.compiledCode.includes('__PluginDefaultExport__')) {
     errors.push('Plugin must declare `export default function ComponentName({ props, sku }) { ... }`.');
+  } else {
+    try {
+      const factory = new Function(
+        'React',
+        'useState',
+        'useEffect',
+        'useMemo',
+        'useCatalog',
+        'useCart',
+        'useThemeTokens',
+        'navigate',
+        'ProductArtwork',
+        'document',
+        'window',
+        'localStorage',
+        'sessionStorage',
+        'globalThis',
+        compileRes.compiledCode,
+      );
+      const dummyHook = () => ({});
+      const comp = factory(
+        { createElement: () => null, Fragment: Symbol('Fragment') },
+        (v: unknown) => [v, () => {}],
+        () => {},
+        (fn: () => unknown) => fn(),
+        () => ({ catalog: [], getSkuById: () => undefined }),
+        () => ({ cart: [], itemCount: 0, addToCart: () => {} }),
+        dummyHook,
+        () => {},
+        () => null,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
+      if (typeof comp !== 'function') {
+        errors.push('Plugin must export a default React component function.');
+      }
+    } catch (err) {
+      errors.push(
+        `Sandbox instantiation error: ${err instanceof Error ? err.message : 'Failed to instantiate plugin'}`,
+      );
+    }
   }
 
   return {

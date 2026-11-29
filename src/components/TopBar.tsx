@@ -15,6 +15,7 @@ import {
   LayoutGrid,
   LogIn,
   LogOut,
+  Menu,
   PanelBottom,
   PanelLeft,
   PanelRight,
@@ -134,6 +135,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 }) => {
   const { user, loading: authLoading, signInWithGoogle, signOut } = useAuth();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [compactMenuTab, setCompactMenuTab] = useState<string>('File');
   const [snapshotDraft, setSnapshotDraft] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -253,10 +255,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header
       ref={menuRef}
-      className="h-12 bg-[#14171D] border-b border-white/[0.08] px-2.5 flex items-center justify-between gap-2 select-none shrink-0 z-30"
+      className="h-12 bg-[#14171D] border-b border-white/[0.08] px-2 flex items-center justify-between gap-1.5 select-none shrink-0 z-30"
     >
       {/* Zone 1: Brand + Clean Menu Bar + Campaign Snapshot Switcher */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1 shrink-0">
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="w-6 h-6 rounded-md bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-inner border border-white/15">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -264,12 +266,72 @@ export const TopBar: React.FC<TopBarProps> = ({
               <path d="M8 2.5V8M8 8L13.5 5.5M8 8L2.5 5.5" stroke="white" strokeWidth="1.3" />
             </svg>
           </div>
-          <span className="font-display font-bold tracking-tight text-[13px] text-white whitespace-nowrap">
+          <span className="font-display font-bold tracking-tight text-[12px] 2xl:text-[13px] text-white whitespace-nowrap">
             STORE ENGINE <span className="text-blue-400">2.0</span>
           </span>
         </div>
 
-        <nav aria-label="Editor menus" className="hidden xl:flex items-center gap-0.5 relative">
+        {/* Compact Menu trigger for < 2xl (<= 1535px) viewports */}
+        <div className="relative flex 2xl:hidden">
+          <button
+            type="button"
+            data-testid="compact-editor-menu-btn"
+            aria-label="Editor menus"
+            aria-expanded={openMenu === 'compact-menu'}
+            onClick={() => setOpenMenu(openMenu === 'compact-menu' ? null : 'compact-menu')}
+            className={`p-1.5 rounded transition-colors ${
+              openMenu === 'compact-menu'
+                ? 'bg-white/10 text-white'
+                : 'text-zinc-400 hover:text-zinc-100 hover:bg-white/5'
+            }`}
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+          {openMenu === 'compact-menu' && (
+            <div className="absolute left-0 top-full mt-1 w-80 bg-[#1A1E26] border border-white/12 rounded-lg shadow-xl p-1.5 z-50">
+              <div className="flex items-center gap-0.5 pb-1.5 mb-1 border-b border-white/[0.08] overflow-x-auto">
+                {menuItems.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setCompactMenuTab(m.id)}
+                    className={`px-2 py-1 rounded text-[11px] font-medium whitespace-nowrap transition-colors ${
+                      compactMenuTab === m.id
+                        ? 'bg-blue-600/25 text-white'
+                        : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/5'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <div className="space-y-0.5">
+                {(menuItems.find((m) => m.id === compactMenuTab) ?? menuItems[0]).items.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    disabled={item.disabled}
+                    onClick={() => {
+                      item.action();
+                      setOpenMenu(null);
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded text-left text-xs flex items-center justify-between gap-2 text-zinc-200 hover:bg-blue-600/20 hover:text-white disabled:opacity-40 disabled:pointer-events-none"
+                  >
+                    <span className="flex items-center gap-2">
+                      <span className="text-zinc-400">{item.icon}</span>
+                      <span>{item.label}</span>
+                    </span>
+                    {item.shortcut && (
+                      <span className="text-[10px] font-mono text-zinc-500">{item.shortcut}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <nav aria-label="Editor menus" className="hidden 2xl:flex items-center gap-0.5 relative">
           {menuItems.map((menu) => (
             <div key={menu.id} className="relative">
               <button
@@ -317,10 +379,10 @@ export const TopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={() => setOpenMenu(openMenu === 'snapshots' ? null : 'snapshots')}
             aria-label={tr(locale, 'snapshotsTitle')}
-            className="px-2 py-1 rounded bg-[#0D0F13] border border-white/[0.08] hover:border-white/20 text-[11px] text-zinc-300 flex items-center gap-1.5 whitespace-nowrap"
+            className="px-2 py-1 rounded bg-[#0D0F13] border border-white/[0.08] hover:border-white/20 text-[11px] text-zinc-300 flex items-center gap-1 whitespace-nowrap"
           >
             <Bookmark className="w-3 h-3 text-blue-400 shrink-0" />
-            <span className="max-w-[104px] truncate">{activeSnap?.name ?? 'Core Storefront'}</span>
+            <span className="max-w-[82px] 2xl:max-w-[108px] truncate">{activeSnap?.name ?? 'Core Storefront'}</span>
           </button>
 
           {openMenu === 'snapshots' && (
@@ -379,7 +441,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Zone 2: Breakpoints + Split View (Responsive / A/B) + Canvas Mode + AI Audit */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1 shrink-0">
         <div
           role="group"
           aria-label="Responsive breakpoint"
@@ -659,7 +721,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Zone 3: Cloud Sync + Locale RU/EN + Preview + Lite/Pro + Publish + Profile */}
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-1 shrink-0">
         <div
           className="hidden 2xl:flex items-center gap-1.5 text-xs text-zinc-400 px-1.5 py-1"
           aria-live="polite"

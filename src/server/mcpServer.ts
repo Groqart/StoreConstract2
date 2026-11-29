@@ -289,7 +289,10 @@ export function createStoreMcpServer(bridge: WorkspaceBridge, projectId: string)
       },
     },
     async (args) => {
-      const rule = bridge.addAutomationRule(projectId, args);
+      const rule = bridge.addAutomationRule(projectId, {
+        ...args,
+        enabled: args.enabled ?? true,
+      });
       return {
         content: [
           {

@@ -157,10 +157,14 @@ export const AiProviderSettingsModal: React.FC<AiProviderSettingsModalProps> = (
 
           {/* Model Selector + Custom Model ID */}
           <div className="space-y-1.5">
-            <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            <label
+              htmlFor="byok-model-select"
+              className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400"
+            >
               {locale === 'ru' ? 'Модель' : 'Model'}
             </label>
             <select
+              id="byok-model-select"
               data-testid="byok-model-select"
               value={isCustomModel ? '__custom__' : draft.model}
               onChange={(e) => {
@@ -181,6 +185,7 @@ export const AiProviderSettingsModal: React.FC<AiProviderSettingsModalProps> = (
             </select>
             <input
               type="text"
+              aria-label="Custom model ID"
               data-testid="byok-model-input"
               value={draft.model}
               onChange={(e) => setDraft({ ...draft, model: e.target.value })}
@@ -192,7 +197,10 @@ export const AiProviderSettingsModal: React.FC<AiProviderSettingsModalProps> = (
           {/* API Key Input */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <label className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              <label
+                htmlFor="byok-apikey-input"
+                className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400"
+              >
                 {locale === 'ru' ? 'Ваш API-ключ (BYOK)' : 'Your API Key (BYOK)'}
               </label>
               {draft.apiKey && (
@@ -209,6 +217,7 @@ export const AiProviderSettingsModal: React.FC<AiProviderSettingsModalProps> = (
             </div>
             <div className="relative flex items-center">
               <input
+                id="byok-apikey-input"
                 type={showKey ? 'text' : 'password'}
                 data-testid="byok-apikey-input"
                 value={draft.apiKey}

@@ -355,6 +355,12 @@ export async function callUnifiedAi(
   const active = config ?? loadByokConfig();
   const allowServerFallback = options?.allowServerFallback ?? true;
 
+  if (!active.apiKey.trim() && (!allowServerFallback || active.provider !== 'gemini')) {
+    throw new Error(
+      `API key is required for ${AI_PROVIDER_CATALOG[active.provider].label}. Enter your BYOK key first.`,
+    );
+  }
+
   const res = await fetch('/api/ai/complete', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

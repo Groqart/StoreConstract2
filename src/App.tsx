@@ -535,6 +535,10 @@ export default function App() {
           return;
         }
         if (evt.type === 'workspace:patch') {
+          if (bridgeSyncTimerRef.current) {
+            window.clearTimeout(bridgeSyncTimerRef.current);
+            bridgeSyncTimerRef.current = null;
+          }
           skipNextBridgeSyncRef.current = true;
           if (evt.doc) {
             const migrated = migrateStoreDocument(evt.doc);
