@@ -53,3 +53,42 @@
   background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
   background-size: 20px 20px;
 }
+
+/* Storefront Motion Presets */
+@keyframes storeMotionSubtle {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes storeMotionEditorial {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.motion-reveal-subtle {
+  animation: storeMotionSubtle 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.motion-reveal-editorial {
+  animation: storeMotionEditorial 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-reveal-subtle,
+  .motion-reveal-editorial {
+    animation: none !important;
+  }
+}
+

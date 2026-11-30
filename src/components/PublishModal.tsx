@@ -28,6 +28,7 @@ import {
   resolveGridCards,
 } from '../engine/storeEngine';
 import { tr } from '../i18n/translations';
+import { generateQrMatrix } from '../utils/qrCodeSvg';
 
 interface PublishModalProps {
   doc: StoreDocument;
@@ -36,6 +37,7 @@ interface PublishModalProps {
   pluginRegistry: Record<string, StorePlugin>;
   getIdToken?: () => Promise<string | null>;
   onUpdateWebhooks: (patch: Partial<WebhookConfig>) => void;
+  onUpdateOgMeta?: (patch: { ogTitle?: string; ogDescription?: string }) => void;
   onClose: () => void;
 }
 
@@ -76,6 +78,7 @@ export const PublishModal: React.FC<PublishModalProps> = ({
   pluginRegistry,
   getIdToken,
   onUpdateWebhooks,
+  onUpdateOgMeta,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<'summary' | 'webhooks' | 'react' | 'html' | 'json'>('summary');
@@ -310,6 +313,96 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                   </button>
                 </div>
               )}
+
+              {/* Mobile QR Code + OpenGraph Share Preview */}
+              <div className="grid grid-cols-1 md:grid-cols-[170px_1fr] gap-3">
+                <div className="p-3 rounded-lg bg-[#0D0F13] border border-white/[0.08] flex flex-col items-center justify-center text-center gap-2">
+                  {(() => {
+                    const matrix = generateQrMatrix(resolvedLiveUrl);
+                    const quiet = 2;
+                    const dim = matrix.length + quiet * 2;
+                    let d = '';
+                    for (let r = 0; r < matrix.length; r++) {
+                      for (let c = 0; c < matrix.length; c++) {
+                        if (matrix[r][c]) {
+                          d += `M${c + quiet},${r + quiet}h1v1h-1z`;
+                        }
+                      }
+                    }
+                    return (
+                      <div className="p-2 rounded-lg bg-white">
+                        <svg
+                          data-testid="publish-qr-code"
+                          viewBox={`0 0 ${dim} ${dim}`}
+                          width={120}
+                          height={120}
+                          shapeRendering="crispEdges"
+                          role="img"
+                          aria-label={`QR Code for ${resolvedLiveUrl}`}
+                        >
+                          <rect width={dim} height={dim} fill="#FFFFFF" />
+                          <path d={d} fill="#09090B" />
+                        </svg>
+                      </div>
+                    );
+                  })()}
+                  <span className="text-[10px] text-zinc-400 leading-tight">
+                    {tr(locale, 'qrMobilePreview')}
+                  </span>
+                </div>
+
+                <div className="p-3 rounded-lg bg-[#0D0F13] border border-white/[0.08] space-y-2.5">
+                  <div className="grid grid-cols-1 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-medium text-zinc-400 mb-1">
+                        {tr(locale, 'ogTitleLabel')}
+                      </label>
+                      <input
+                        type="text"
+                        data-testid="publish-og-title-input"
+                        value={doc.ogTitle ?? `${doc.header.brandName} — ${doc.hero.headline}`}
+                        onChange={(e) => onUpdateOgMeta?.({ ogTitle: e.target.value })}
+                        className="w-full bg-[#141820] border border-white/10 rounded px-2.5 py-1 text-xs text-zinc-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-medium text-zinc-400 mb-1">
+                        {tr(locale, 'ogDescriptionLabel')}
+                      </label>
+                      <input
+                        type="text"
+                        data-testid="publish-og-desc-input"
+                        value={doc.ogDescription ?? doc.hero.subtitle}
+                        onChange={(e) => onUpdateOgMeta?.({ ogDescription: e.target.value })}
+                        className="w-full bg-[#141820] border border-white/10 rounded px-2.5 py-1 text-xs text-zinc-100"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Messenger / Telegram Card Preview */}
+                  <div
+                    data-testid="publish-og-preview"
+                    className="rounded-lg border-l-4 border-emerald-500 bg-[#151A23] border border-white/[0.08] p-2.5 flex items-center gap-3"
+                  >
+                    <img
+                      src={doc.hero.heroImageUrl || '/assets/stock/lookbook-editorial.jpg'}
+                      alt={doc.header.brandName}
+                      className="w-12 h-12 rounded object-cover shrink-0 bg-zinc-800"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[9px] font-mono uppercase tracking-wider text-emerald-400">
+                        {tr(locale, 'sharePreviewTitle')} · {window.location.host}
+                      </div>
+                      <div className="text-xs font-semibold text-white truncate">
+                        {doc.ogTitle || `${doc.header.brandName} — ${doc.hero.headline}`}
+                      </div>
+                      <div className="text-[11px] text-zinc-400 truncate">
+                        {doc.ogDescription || doc.hero.subtitle}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
 
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="p-3 rounded-lg bg-[#0D0F13] border border-white/[0.06]">

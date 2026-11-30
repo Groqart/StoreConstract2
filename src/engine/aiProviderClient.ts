@@ -116,9 +116,15 @@ export interface UnifiedToolDefinition {
   parameters: Record<string, unknown>;
 }
 
+export interface UnifiedImageAttachment {
+  mimeType: string;
+  dataBase64: string;
+}
+
 export interface UnifiedChatMessage {
   role: 'user' | 'assistant' | 'tool';
   content: string;
+  images?: UnifiedImageAttachment[];
   toolCallId?: string;
   toolName?: string;
 }
@@ -195,6 +201,17 @@ export function buildOpenAiCompatiblePayload(
         role: 'tool',
         tool_call_id: m.toolCallId || 'call_1',
         content: m.content,
+      });
+    } else if (m.images && m.images.length > 0) {
+      messages.push({
+        role: m.role,
+        content: [
+          { type: 'text', text: m.content },
+          ...m.images.map((img) => ({
+            type: 'image_url',
+            image_url: { url: `data:${img.mimeType};base64,${img.dataBase64}` },
+          })),
+        ],
       });
     } else {
       messages.push({ role: m.role, content: m.content });
@@ -280,7 +297,20 @@ export function buildAnthropicPayload(
 ): Record<string, unknown> {
   const messages = req.messages.map((m) => ({
     role: m.role === 'assistant' ? 'assistant' : 'user',
-    content: m.content,
+    content:
+      m.images && m.images.length > 0
+        ? [
+            ...m.images.map((img) => ({
+              type: 'image',
+              source: {
+                type: 'base64',
+                media_type: img.mimeType,
+                data: img.dataBase64,
+              },
+            })),
+            { type: 'text', text: m.content },
+          ]
+        : m.content,
   }));
 
   const payload: Record<string, unknown> = {

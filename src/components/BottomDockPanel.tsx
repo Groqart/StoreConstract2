@@ -75,6 +75,9 @@ interface BottomDockPanelProps {
   onSnapshotCroOptimization: (proposal: RsiAutoOptimizeProposal) => void;
   onOpenByokSettings: () => void;
   onOpenMcpModal: () => void;
+  onQuickAiCopy?: () => Promise<void> | void;
+  onQuickAiPalette?: () => Promise<void> | void;
+  onQuickAiStyleBlock?: () => Promise<void> | void;
 }
 
 export const BottomDockPanel: React.FC<BottomDockPanelProps> = ({
@@ -118,6 +121,9 @@ export const BottomDockPanel: React.FC<BottomDockPanelProps> = ({
   onSnapshotCroOptimization,
   onOpenByokSettings,
   onOpenMcpModal,
+  onQuickAiCopy,
+  onQuickAiPalette,
+  onQuickAiStyleBlock,
 }) => {
   const entries = useSyncExternalStore(
     eventLogger.subscribe,
@@ -370,6 +376,9 @@ export const BottomDockPanel: React.FC<BottomDockPanelProps> = ({
                 onSnapshotCroOptimization={onSnapshotCroOptimization}
                 onOpenByokSettings={onOpenByokSettings}
                 onOpenMcpModal={onOpenMcpModal}
+                onQuickAiCopy={onQuickAiCopy}
+                onQuickAiPalette={onQuickAiPalette}
+                onQuickAiStyleBlock={onQuickAiStyleBlock}
               />
             )}
           </div>

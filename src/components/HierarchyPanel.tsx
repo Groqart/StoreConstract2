@@ -151,8 +151,13 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
           setDraggedSectionId(null);
           setDragOverSectionId(null);
         }}
-        className={isDropTarget ? 'border-t-2 border-blue-500 pt-0.5' : ''}
+        className={isDropTarget ? 'relative border-t-2 border-blue-500 pt-1 mt-1' : ''}
       >
+        {isDropTarget && (
+          <span className="absolute -top-2.5 right-2 px-1.5 py-0.2 rounded bg-blue-600 text-white text-[9px] font-semibold shadow z-10 pointer-events-none">
+            {tr(locale, 'moveHereBadge')}
+          </span>
+        )}
         <div
           className={`group flex items-center justify-between pr-2 py-1 rounded text-xs cursor-pointer transition-colors ${
             isSelected

@@ -27,6 +27,7 @@ import {
   MERCHANDISING_AUDIT_JSON_SCHEMA,
   UnifiedAiRequest,
   UnifiedAiResponse,
+  UnifiedImageAttachment,
 } from './aiProviderClient';
 import type { LogEntry } from './eventLogger';
 
@@ -966,6 +967,7 @@ export async function runRsiPluginGeneration(params: {
   runtimeLogs?: LogEntry[];
   maxHealingIterations?: number;
   mode?: RsiGenerationMode;
+  referenceImage?: UnifiedImageAttachment;
   aiCaller?: UnifiedAiCaller;
   onStep?: (step: RsiStepLog) => void;
 }): Promise<RsiGenerationResult> {
@@ -978,6 +980,7 @@ export async function runRsiPluginGeneration(params: {
     runtimeLogs,
     maxHealingIterations = 3,
     mode = 'fast',
+    referenceImage,
     aiCaller = (req, cfg) => callUnifiedAi(req, cfg, { allowServerFallback: true }),
     onStep,
   } = params;
@@ -1018,7 +1021,15 @@ export async function runRsiPluginGeneration(params: {
             {
               systemPrompt:
                 'You are an expert React/TypeScript storefront plugin architect. Output strictly valid JSON matching the schema without extra prose.',
-              messages: [{ role: 'user', content: prompt }],
+              messages: [
+                {
+                  role: 'user',
+                  content: referenceImage
+                    ? `${prompt}\n\n[Attached UI Screenshot Reference: Recreate the visual layout, spacing, hierarchy, and typography from the attached image while styling colors via useThemeTokens().]`
+                    : prompt,
+                  images: referenceImage ? [referenceImage] : undefined,
+                },
+              ],
               jsonSchema: {
                 name: 'store_plugin_artifact',
                 schema: GENERATED_PLUGIN_JSON_SCHEMA,
@@ -1209,7 +1220,13 @@ export async function runRsiPluginGeneration(params: {
   });
 
   const conversation: UnifiedAiRequest['messages'] = [
-    { role: 'user', content: basePrompt },
+    {
+      role: 'user',
+      content: referenceImage
+        ? `${basePrompt}\n\n[Attached UI Screenshot Reference: Recreate the visual layout, spacing, hierarchy, and typography from the attached image while styling colors via useThemeTokens().]`
+        : basePrompt,
+      images: referenceImage ? [referenceImage] : undefined,
+    },
   ];
 
   if (healSeedCandidate) {

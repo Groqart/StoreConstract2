@@ -434,6 +434,28 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </select>
           </div>
 
+          {(card.titleOverride || card.categoryOverride || card.priceOverride !== undefined) && (
+            <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-blue-500/10 border border-blue-500/25 text-[11px]">
+              <span className="text-blue-200 truncate">
+                {locale === 'ru' ? 'Есть ручные inline-правки' : 'Inline text overrides active'}
+              </span>
+              <button
+                type="button"
+                data-testid="card-reset-inline-overrides"
+                onClick={() =>
+                  patchCard({
+                    titleOverride: undefined,
+                    categoryOverride: undefined,
+                    priceOverride: undefined,
+                  })
+                }
+                className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] text-white shrink-0"
+              >
+                {locale === 'ru' ? 'Сбросить' : 'Reset'}
+              </button>
+            </div>
+          )}
+
           <div className="space-y-1.5 pt-1">
             <div className="flex items-center justify-between text-xs">
               <span className="text-zinc-300">{tr(locale, 'titleSource')}</span>
@@ -1479,6 +1501,39 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               {doc.hero.accentCardBg}
             </span>
           </div>
+        </div>
+
+        <div className="space-y-1 pt-1 border-t border-white/[0.06]">
+          <div className="flex items-center justify-between text-[11px] text-zinc-400">
+            <span>{locale === 'ru' ? 'URL фото в Hero' : 'Hero Image URL'}</span>
+            {doc.hero.heroImageUrl && (
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateDoc((prev) => ({
+                    ...prev,
+                    hero: { ...prev.hero, heroImageUrl: undefined },
+                  }))
+                }
+                className="text-[10px] text-rose-300 hover:text-rose-200"
+              >
+                {locale === 'ru' ? 'Очистить' : 'Clear'}
+              </button>
+            )}
+          </div>
+          <input
+            type="text"
+            data-testid="inspector-hero-image-input"
+            value={doc.hero.heroImageUrl ?? ''}
+            placeholder="/assets/stock/lookbook-editorial.jpg"
+            onChange={(e) =>
+              onUpdateDoc((prev) => ({
+                ...prev,
+                hero: { ...prev.hero, heroImageUrl: e.target.value || undefined },
+              }))
+            }
+            className="w-full bg-[#0E1014] border border-white/[0.1] rounded px-2.5 py-1 text-[11px] font-mono text-zinc-100 placeholder:text-zinc-600"
+          />
         </div>
       </div>
     );

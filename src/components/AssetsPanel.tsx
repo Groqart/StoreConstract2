@@ -20,12 +20,20 @@ import {
   ColorSwatch,
   CustomMediaAsset,
   Locale,
+  MotionPreset,
   ProductSku,
   StorePlugin,
+  ThemePresetId,
   ThemeTokens,
   TokenHighlightType,
 } from '../engine/types';
 import { COLOR_SWATCHES, UI_BLOCK_TEMPLATES } from '../engine/initialData';
+import {
+  STOCK_MEDIA_LIBRARY,
+  STOCK_MEDIA_TAGS,
+  StockMediaTag,
+  THEME_PRESETS,
+} from '../engine/presets';
 import { ProductIllustration } from './ProductIllustration';
 import { tr } from '../i18n/translations';
 
@@ -52,6 +60,9 @@ interface AssetsPanelProps {
   onInstallMarketplacePlugin: (plugin: StorePlugin) => void;
   onInsertPluginBlock: (plugin: StorePlugin) => void;
   onOpenDataTable: () => void;
+  onApplyHeroImage?: (url: string) => void;
+  onApplyLookbookImage?: (url: string) => void;
+  onApplyThemePreset?: (presetId: ThemePresetId) => void;
 }
 
 export const AssetsPanel: React.FC<AssetsPanelProps> = ({
@@ -77,12 +88,17 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
   onInstallMarketplacePlugin,
   onInsertPluginBlock,
   onOpenDataTable,
+  onApplyHeroImage,
+  onApplyLookbookImage,
+  onApplyThemePreset,
 }) => {
   const [activeTab, setActiveTab] = useState<AssetTab>('catalog');
   const [search, setSearch] = useState('');
   const [pluginSearch, setPluginSearch] = useState('');
   const [pluginCategory, setPluginCategory] = useState<string>('All');
-  const [mediaSubTab, setMediaSubTab] = useState<'presets' | 'uploads'>('presets');
+  const [mediaSubTab, setMediaSubTab] = useState<'presets' | 'photobank' | 'uploads'>('photobank');
+  const [photoTag, setPhotoTag] = useState<'All' | StockMediaTag>('All');
+  const [photoQuery, setPhotoQuery] = useState('');
   const [customUrlInput, setCustomUrlInput] = useState('');
 
   const tabs: { id: AssetTab; label: string; icon: React.ReactNode }[] = [
@@ -339,6 +355,10 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
                   'blk-promo-ticker': { name: 'Промо-строка', sub: 'Бегущая строка акций' },
                   'blk-trust-badges': { name: 'Преимущества', sub: 'Доставка и гарантия (3 кол.)' },
                   'blk-featured-collection': { name: 'Избранная капсула', sub: 'Закрепленные хиты продаж' },
+                  'blk-testimonials': { name: 'Отзывы покупателей', sub: 'Сетка 3 карточек с рейтингом' },
+                  'blk-faq': { name: 'FAQ Аккордеон', sub: 'Интерактивные вопросы/ответы' },
+                  'blk-flash-banner': { name: 'Таймер акции', sub: 'Обратный отсчёт + кнопка CTA' },
+                  'blk-lookbook': { name: 'Лукбук / Галерея', sub: 'Имиджевый блок с фото' },
                 };
                 const displayName = locale === 'ru' ? blockNameRu[blk.id]?.name ?? blk.name : blk.name;
                 const displaySub = locale === 'ru' ? blockNameRu[blk.id]?.sub ?? blk.subtitle : blk.subtitle;
@@ -368,6 +388,41 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
                         <rect x="3" y="8" width="12" height="18" rx="2" fill="#F59E0B" fillOpacity="0.2" stroke="#F59E0B" strokeWidth="0.9" />
                         <rect x="18" y="8" width="12" height="18" rx="2" fill="#F59E0B" fillOpacity="0.2" stroke="#F59E0B" strokeWidth="0.9" />
                         <rect x="33" y="8" width="12" height="18" rx="2" fill="#F59E0B" fillOpacity="0.2" stroke="#F59E0B" strokeWidth="0.9" />
+                      </svg>
+                    );
+                  }
+                  if (id === 'blk-testimonials') {
+                    return (
+                      <svg viewBox="0 0 48 32" className="w-10 h-6 shrink-0" aria-hidden="true">
+                        <rect x="2" y="5" width="13" height="22" rx="2" fill="#8B5CF6" fillOpacity="0.16" stroke="#8B5CF6" strokeWidth="0.9" />
+                        <rect x="17.5" y="5" width="13" height="22" rx="2" fill="#8B5CF6" fillOpacity="0.16" stroke="#8B5CF6" strokeWidth="0.9" />
+                        <rect x="33" y="5" width="13" height="22" rx="2" fill="#8B5CF6" fillOpacity="0.16" stroke="#8B5CF6" strokeWidth="0.9" />
+                      </svg>
+                    );
+                  }
+                  if (id === 'blk-faq') {
+                    return (
+                      <svg viewBox="0 0 48 32" className="w-10 h-6 shrink-0" aria-hidden="true">
+                        <rect x="3" y="4" width="42" height="6" rx="1.5" fill="#38BDF8" fillOpacity="0.2" stroke="#38BDF8" strokeWidth="0.8" />
+                        <rect x="3" y="13" width="42" height="6" rx="1.5" fill="#334155" />
+                        <rect x="3" y="22" width="42" height="6" rx="1.5" fill="#334155" />
+                      </svg>
+                    );
+                  }
+                  if (id === 'blk-flash-banner') {
+                    return (
+                      <svg viewBox="0 0 48 32" className="w-10 h-6 shrink-0" aria-hidden="true">
+                        <rect x="2" y="6" width="44" height="20" rx="3" fill="#EF4444" fillOpacity="0.2" stroke="#EF4444" strokeWidth="1" />
+                        <rect x="25" y="11" width="16" height="10" rx="1.5" fill="#EF4444" />
+                      </svg>
+                    );
+                  }
+                  if (id === 'blk-lookbook') {
+                    return (
+                      <svg viewBox="0 0 48 32" className="w-10 h-6 shrink-0" aria-hidden="true">
+                        <rect x="2" y="4" width="44" height="24" rx="3" fill="#0F172A" stroke="#64748B" strokeWidth="1" />
+                        <line x1="8" y1="18" x2="26" y2="18" stroke="#F8FAFC" strokeWidth="2.2" strokeLinecap="round" />
+                        <rect x="8" y="21" width="12" height="4" rx="1" fill="#3B82F6" />
                       </svg>
                     );
                   }
@@ -553,11 +608,22 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
 
         {activeTab === 'media' && (
           <div className="space-y-2.5">
-            <div className="grid grid-cols-2 bg-[#0E1014] border border-white/[0.08] rounded p-0.5 text-[11px]">
+            <div className="grid grid-cols-3 bg-[#0E1014] border border-white/[0.08] rounded p-0.5 text-[10px]">
               <button
                 type="button"
+                data-testid="media-subtab-photobank"
+                onClick={() => setMediaSubTab('photobank')}
+                className={`py-1 px-1 rounded font-medium truncate ${
+                  mediaSubTab === 'photobank' ? 'bg-zinc-800 text-white' : 'text-zinc-400'
+                }`}
+              >
+                {tr(locale, 'photoBankTab')}
+              </button>
+              <button
+                type="button"
+                data-testid="media-subtab-presets"
                 onClick={() => setMediaSubTab('presets')}
-                className={`py-1 rounded font-medium ${
+                className={`py-1 px-1 rounded font-medium truncate ${
                   mediaSubTab === 'presets' ? 'bg-zinc-800 text-white' : 'text-zinc-400'
                 }`}
               >
@@ -565,8 +631,9 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
               </button>
               <button
                 type="button"
+                data-testid="media-subtab-uploads"
                 onClick={() => setMediaSubTab('uploads')}
-                className={`py-1 rounded font-medium ${
+                className={`py-1 px-1 rounded font-medium truncate ${
                   mediaSubTab === 'uploads' ? 'bg-zinc-800 text-white' : 'text-zinc-400'
                 }`}
               >
@@ -574,7 +641,96 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
               </button>
             </div>
 
-            {mediaSubTab === 'presets' ? (
+            {mediaSubTab === 'photobank' ? (
+              <div className="space-y-2">
+                <div className="relative">
+                  <Search className="w-3 h-3 text-zinc-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    data-testid="photobank-search-input"
+                    value={photoQuery}
+                    onChange={(e) => setPhotoQuery(e.target.value)}
+                    placeholder={locale === 'ru' ? 'Поиск студийных фото...' : 'Search studio photos...'}
+                    className="w-full bg-[#0E1014] border border-white/[0.08] rounded pl-7 pr-2 py-1 text-[11px] text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500/60"
+                  />
+                </div>
+                <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                  {(['All', ...STOCK_MEDIA_TAGS] as const).map((tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      data-testid={`photobank-tag-${tag}`}
+                      onClick={() => setPhotoTag(tag)}
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-medium whitespace-nowrap transition-colors ${
+                        photoTag === tag
+                          ? 'bg-blue-600/25 text-blue-300 border border-blue-500/35'
+                          : 'bg-[#0E1014] text-zinc-400 border border-white/[0.06] hover:text-zinc-200'
+                      }`}
+                    >
+                      {tag}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 gap-2">
+                  {STOCK_MEDIA_LIBRARY.filter(
+                    (item) =>
+                      (photoTag === 'All' || item.tags.includes(photoTag)) &&
+                      (!photoQuery.trim() ||
+                        item.title.toLowerCase().includes(photoQuery.toLowerCase()) ||
+                        item.titleRu.toLowerCase().includes(photoQuery.toLowerCase()) ||
+                        item.tags.some((t) => t.toLowerCase().includes(photoQuery.toLowerCase()))),
+                  ).map((item) => (
+                    <div
+                      key={item.id}
+                      data-testid={`photobank-item-${item.id}`}
+                      className="rounded-lg border border-white/[0.08] bg-[#0F1217] overflow-hidden"
+                    >
+                      <div className="h-20 w-full bg-zinc-900 overflow-hidden">
+                        <img
+                          src={item.url}
+                          alt={locale === 'ru' ? item.titleRu : item.title}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="p-1.5 space-y-1.5">
+                        <div className="text-[11px] font-medium text-zinc-200 truncate">
+                          {locale === 'ru' ? item.titleRu : item.title}
+                        </div>
+                        <div className="flex items-center gap-1">
+                          {onApplyHeroImage && (
+                            <button
+                              type="button"
+                              data-testid={`photobank-apply-hero-${item.id}`}
+                              onClick={() => onApplyHeroImage(item.url)}
+                              className="flex-1 py-1 rounded bg-blue-600/20 hover:bg-blue-600/35 border border-blue-500/30 text-[10px] font-medium text-blue-200"
+                            >
+                              {tr(locale, 'applyToHeroBtn')}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            data-testid={`photobank-apply-card-${item.id}`}
+                            onClick={() => onApplyMediaToSelectedSku(item.url)}
+                            className="flex-1 py-1 rounded bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[10px] font-medium text-zinc-200"
+                          >
+                            {tr(locale, 'applyToCardBtn')}
+                          </button>
+                          {onApplyLookbookImage && (
+                            <button
+                              type="button"
+                              onClick={() => onApplyLookbookImage(item.url)}
+                              className="flex-1 py-1 rounded bg-violet-600/20 hover:bg-violet-600/35 border border-violet-500/30 text-[10px] font-medium text-violet-200"
+                            >
+                              {tr(locale, 'applyToLookbookBtn')}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : mediaSubTab === 'presets' ? (
               <div className="grid grid-cols-2 gap-2">
                 {catalog.slice(0, 6).map((sku) => (
                   <button
@@ -670,6 +826,79 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
 
         {activeTab === 'styles' && (
           <div className="space-y-3">
+            {/* 1-Click Theme Presets Gallery */}
+            {onApplyThemePreset && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium text-zinc-300">
+                  {tr(locale, 'themePresetsTitle')}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {THEME_PRESETS.map((preset) => {
+                    const active = themeTokens.themePresetId === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        data-testid={`theme-preset-${preset.id}`}
+                        onClick={() => onApplyThemePreset(preset.id)}
+                        className={`p-2 rounded-lg border text-left transition-all ${
+                          active
+                            ? 'bg-blue-600/15 border-blue-500 ring-1 ring-blue-500/40'
+                            : 'bg-[#0E1014] border-white/[0.08] hover:border-white/25'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1 mb-1">
+                          {preset.previewSwatches.map((hex, i) => (
+                            <span
+                              key={i}
+                              style={{ backgroundColor: hex }}
+                              className="w-3.5 h-3.5 rounded-sm border border-white/20"
+                            />
+                          ))}
+                        </div>
+                        <div className="text-[11px] font-semibold text-white truncate">
+                          {locale === 'ru' ? preset.nameRu : preset.name}
+                        </div>
+                        <div className="text-[9px] text-zinc-400 truncate mt-0.5">
+                          {preset.tokens.radiusScale}px · {preset.tokens.fontBody === 'JetBrains Mono' ? 'Mono' : 'Sans'}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Motion Presets */}
+            <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
+              <div className="text-[11px] font-medium text-zinc-300">
+                {tr(locale, 'motionPresetTitle')}
+              </div>
+              <div className="grid grid-cols-3 bg-[#0E1014] border border-white/[0.08] rounded p-0.5 text-[10px]">
+                {(
+                  [
+                    { id: 'none', label: tr(locale, 'motionNone') },
+                    { id: 'subtle', label: tr(locale, 'motionSubtle') },
+                    { id: 'editorial', label: tr(locale, 'motionEditorial') },
+                  ] as { id: MotionPreset; label: string }[]
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    data-testid={`motion-preset-${m.id}`}
+                    onClick={() => onUpdateThemeTokens({ motionPreset: m.id })}
+                    className={`py-1 rounded font-medium transition-colors ${
+                      (themeTokens.motionPreset ?? 'subtle') === m.id
+                        ? 'bg-blue-600 text-white'
+                        : 'text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="px-2 py-1 rounded bg-blue-500/10 border border-blue-500/20 text-[10px] text-blue-300">
               {tr(locale, 'tokenHoverHint')}
             </div>

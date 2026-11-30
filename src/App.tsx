@@ -9,10 +9,12 @@ import {
   CanvasMode,
   CartItem,
   ColorSwatch,
+  CopiedCardStyle,
   CustomMediaAsset,
   EditorComplexity,
   InteractionState,
   Locale,
+  NichePresetId,
   PageTemplateId,
   ProductSku,
   RsiMemory,
@@ -21,6 +23,7 @@ import {
   StoreAutomationRule,
   StoreDocument,
   StorePlugin,
+  ThemePresetId,
   ThemeTokens,
   TokenHighlightType,
   WebhookConfig,
@@ -34,9 +37,21 @@ import {
 } from './engine/initialData';
 import {
   COMMUNITY_SEED_PLUGINS,
+  SYSTEM_FAQ_ACCORDION_PLUGIN,
+  SYSTEM_FLASH_BANNER_PLUGIN,
+  SYSTEM_LOOKBOOK_BANNER_PLUGIN,
   SYSTEM_PLUGINS,
+  SYSTEM_TESTIMONIALS_GRID_PLUGIN,
   createBlankPluginTemplate,
 } from './engine/systemPlugins';
+import {
+  applyAiCopyUpgradeFallback,
+  applyAiPaletteHarmonizeFallback,
+  applyThemePresetToDocument,
+  createNicheStarterWorkspace,
+  generateStyleMatchedFallbackPlugin,
+  getThemePresetById,
+} from './engine/presets';
 import {
   bindPluginToCardNode,
   extractDefaultPropsFromSchema,
@@ -46,6 +61,7 @@ import {
 import {
   addCardFromSku,
   applyAiRecommendationsToDoc,
+  applyCardStyleSnapshot,
   applySmartCardPreset,
   AutomationTriggeredLog,
   buildOrderWebhookPayload,
@@ -54,6 +70,7 @@ import {
   deleteCardNode,
   duplicateCardNode,
   evaluateAutomationRules,
+  extractCardStyleSnapshot,
   insertSectionAt,
   migrateStoreDocument,
   moveCardNode,
@@ -67,7 +84,11 @@ import {
   undoHistory,
 } from './engine/storeEngine';
 import { eventLogger } from './engine/eventLogger';
-import { loadByokConfig } from './engine/aiProviderClient';
+import {
+  callUnifiedAi,
+  extractJsonFromText,
+  loadByokConfig,
+} from './engine/aiProviderClient';
 import {
   createDefaultRsiMemory,
   normalizeRsiMemory,
@@ -88,11 +109,31 @@ import { BottomDockPanel } from './components/BottomDockPanel';
 import { ContentDrawerModal } from './components/ContentDrawerModal';
 import { AiProviderSettingsModal } from './components/AiProviderSettingsModal';
 import { McpConnectModal } from './components/McpConnectModal';
+import { NewStoreWizardModal } from './components/NewStoreWizardModal';
 import { X } from 'lucide-react';
 import { tr } from './i18n/translations';
 
 const WORKSPACE_STORAGE_KEY = 'store-engine-workspace-v4';
 const LEGACY_STORAGE_KEY = 'store-engine-doc-v3';
+
+function hasSavedWorkspaceInStorage(): boolean {
+  try {
+    return Boolean(
+      localStorage.getItem(WORKSPACE_STORAGE_KEY) ||
+        localStorage.getItem(LEGACY_STORAGE_KEY),
+    );
+  } catch {
+    return false;
+  }
+}
+
+function hasAutostartParam(): boolean {
+  try {
+    return new URLSearchParams(window.location.search).get('autostart') === '1';
+  } catch {
+    return false;
+  }
+}
 
 function loadInitialWorkspace(): WorkspaceState {
   const defaultSnapshots = createDefaultCampaignSnapshots().map((s) => ({
@@ -155,6 +196,14 @@ function loadInitialWorkspace(): WorkspaceState {
             typeof parsed.projectId === 'string' && parsed.projectId.trim()
               ? parsed.projectId.trim()
               : 'default-studio',
+          complexity:
+            parsed.complexity === 'lite' || parsed.complexity === 'pro'
+              ? parsed.complexity
+              : undefined,
+          onboardingCompleted:
+            typeof parsed.onboardingCompleted === 'boolean'
+              ? parsed.onboardingCompleted
+              : true,
         };
       }
     }
@@ -199,6 +248,8 @@ function loadInitialWorkspace(): WorkspaceState {
 
 export default function App() {
   const { user, getIdToken, signInWithGoogle } = useAuth();
+  const [isFreshLaunch] = useState<boolean>(() => !hasSavedWorkspaceInStorage());
+  const [autostartSkipped] = useState<boolean>(() => hasAutostartParam());
   const [initialWorkspace] = useState<WorkspaceState>(() => loadInitialWorkspace());
 
   const [history, setHistory] = useState(() => createHistory(initialWorkspace.doc));
@@ -231,7 +282,16 @@ export default function App() {
   const [hoveredTokenType, setHoveredTokenType] = useState<TokenHighlightType>(null);
 
   const [canvasMode, setCanvasMode] = useState<CanvasMode>('design');
-  const [complexity, setComplexity] = useState<EditorComplexity>('pro');
+  const [complexity, setComplexity] = useState<EditorComplexity>(
+    () => initialWorkspace.complexity ?? (isFreshLaunch ? 'lite' : 'pro'),
+  );
+  const [onboardingCompleted, setOnboardingCompleted] = useState<boolean>(
+    () => Boolean(initialWorkspace.onboardingCompleted || !isFreshLaunch || autostartSkipped),
+  );
+  const [wizardOpen, setWizardOpen] = useState<boolean>(
+    () => Boolean(isFreshLaunch && !autostartSkipped && !initialWorkspace.onboardingCompleted),
+  );
+  const [copiedCardStyle, setCopiedCardStyle] = useState<CopiedCardStyle | null>(null);
   const [activeInspectorState, setActiveInspectorState] =
     useState<InteractionState>('normal');
   const [zoom, setZoom] = useState<number>(1);
@@ -271,8 +331,8 @@ export default function App() {
   const [rightSidebarCollapsed, setRightSidebarCollapsed] = useState<boolean>(
     initialWorkspace.rightSidebarCollapsed ?? false,
   );
-  const [bottomDockOpen, setBottomDockOpen] = useState<boolean>(
-    initialWorkspace.bottomDockOpen ?? false,
+  const [bottomDockOpen, setBottomDockOpen] = useState<boolean>(() =>
+    isFreshLaunch ? false : Boolean(initialWorkspace.bottomDockOpen),
   );
   const [bottomDockTab, setBottomDockTab] = useState<BottomDockTab>(
     initialWorkspace.bottomDockTab ?? 'output-log',
@@ -471,6 +531,8 @@ export default function App() {
         bottomDockHeight,
         rsiMemory,
         projectId,
+        complexity,
+        onboardingCompleted,
       };
       localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
     } catch {
@@ -493,6 +555,8 @@ export default function App() {
     bottomDockHeight,
     rsiMemory,
     projectId,
+    complexity,
+    onboardingCompleted,
   ]);
 
   // Bidirectional Workspace <-> Server MCP Bridge Sync (POST /api/workspace/sync)
@@ -780,6 +844,7 @@ export default function App() {
           Boolean(target.closest('.monaco-editor')));
 
       if (e.key === 'Escape') {
+        setWizardOpen(false);
         setPublishOpen(false);
         setAiAuditOpen(false);
         setAiSettingsOpen(false);
@@ -1083,6 +1148,26 @@ export default function App() {
       showToast(
         locale === 'ru' ? 'Избранная коллекция включена' : 'Featured Collection enabled',
       );
+      return;
+    }
+
+    const sectionPluginMap: Record<string, StorePlugin> = {
+      'blk-testimonials': SYSTEM_TESTIMONIALS_GRID_PLUGIN,
+      'blk-faq': SYSTEM_FAQ_ACCORDION_PLUGIN,
+      'blk-flash-banner': SYSTEM_FLASH_BANNER_PLUGIN,
+      'blk-lookbook': SYSTEM_LOOKBOOK_BANNER_PLUGIN,
+    };
+    const matchedSysPlugin = sectionPluginMap[templateId];
+    if (matchedSysPlugin) {
+      const res = insertCustomPluginSection(doc, matchedSysPlugin);
+      commitDoc(() => res.doc);
+      setActivePage('home');
+      setSelectedId(res.nodeId);
+      showToast(
+        locale === 'ru'
+          ? `Блок «${matchedSysPlugin.name}» добавлен на страницу`
+          : `Added ${matchedSysPlugin.name} section`,
+      );
     }
   };
 
@@ -1123,6 +1208,26 @@ export default function App() {
           ? 'Избранная коллекция добавлена'
           : 'Featured Collection inserted',
       );
+      return;
+    }
+
+    const sectionPluginMap: Record<string, StorePlugin> = {
+      'blk-testimonials': SYSTEM_TESTIMONIALS_GRID_PLUGIN,
+      'blk-faq': SYSTEM_FAQ_ACCORDION_PLUGIN,
+      'blk-flash-banner': SYSTEM_FLASH_BANNER_PLUGIN,
+      'blk-lookbook': SYSTEM_LOOKBOOK_BANNER_PLUGIN,
+    };
+    const matchedSysPlugin = sectionPluginMap[blockId];
+    if (matchedSysPlugin) {
+      const res = insertCustomPluginSection(doc, matchedSysPlugin, insertIndex);
+      commitDoc(() => res.doc);
+      setActivePage('home');
+      setSelectedId(res.nodeId);
+      showToast(
+        locale === 'ru'
+          ? `Блок «${matchedSysPlugin.name}» добавлен на страницу`
+          : `Inserted ${matchedSysPlugin.name}`,
+      );
     }
   };
 
@@ -1148,6 +1253,277 @@ export default function App() {
       ...prev,
       themeTokens: { ...prev.themeTokens, ...patch },
     }));
+  };
+
+  const handleApplyThemePreset = (presetId: ThemePresetId) => {
+    const preset = getThemePresetById(presetId);
+    commitDoc((prev) => applyThemePresetToDocument(prev, presetId));
+    showToast(
+      locale === 'ru'
+        ? `Дизайн-система «${preset.nameRu}» применена`
+        : `Applied "${preset.name}" design system`,
+    );
+  };
+
+  const handleApplyHeroImage = (imageUrl: string) => {
+    commitDoc((prev) => ({
+      ...prev,
+      hero: {
+        ...prev.hero,
+        heroImageUrl: imageUrl,
+      },
+    }));
+    setActivePage('home');
+    setSelectedId('page-hero');
+    showToast(locale === 'ru' ? 'Фото добавлено в Hero' : 'Updated Hero banner image');
+  };
+
+  const handleApplyLookbookImage = (imageUrl: string) => {
+    const existingLookbook = Object.values(doc.nodes).find(
+      (n) => n.pluginId === 'sys-lookbook-banner',
+    );
+    if (existingLookbook) {
+      commitDoc((prev) => ({
+        ...prev,
+        nodes: {
+          ...prev.nodes,
+          [existingLookbook.id]: {
+            ...prev.nodes[existingLookbook.id],
+            visible: true,
+            pluginProps: {
+              ...(prev.nodes[existingLookbook.id].pluginProps ?? {}),
+              imageUrl,
+            },
+          },
+        },
+      }));
+      setActivePage('home');
+      setSelectedId(existingLookbook.id);
+    } else {
+      const inserted = insertCustomPluginSection(doc, SYSTEM_LOOKBOOK_BANNER_PLUGIN);
+      const patchedNode = {
+        ...inserted.doc.nodes[inserted.nodeId],
+        pluginProps: {
+          ...(inserted.doc.nodes[inserted.nodeId].pluginProps ?? {}),
+          imageUrl,
+        },
+      };
+      commitDoc(() => ({
+        ...inserted.doc,
+        nodes: {
+          ...inserted.doc.nodes,
+          [inserted.nodeId]: patchedNode,
+        },
+      }));
+      setActivePage('home');
+      setSelectedId(inserted.nodeId);
+    }
+    showToast(locale === 'ru' ? 'Фото добавлено в Лукбук' : 'Applied image to Lookbook banner');
+  };
+
+  const handleCopyCardStyle = (cardId: string) => {
+    const card = doc.cards[cardId];
+    if (!card) return;
+    setCopiedCardStyle(extractCardStyleSnapshot(card));
+    showToast(locale === 'ru' ? 'Стиль карточки скопирован' : 'Copied card style');
+  };
+
+  const handlePasteCardStyle = (cardId: string) => {
+    const card = doc.cards[cardId];
+    if (!card || !copiedCardStyle) return;
+    commitDoc((prev) => ({
+      ...prev,
+      cards: {
+        ...prev.cards,
+        [cardId]: applyCardStyleSnapshot(prev.cards[cardId], copiedCardStyle),
+      },
+    }));
+    showToast(locale === 'ru' ? 'Стиль карточки применён' : 'Pasted card style');
+  };
+
+  const handleUpdateOgMeta = (patch: { ogTitle?: string; ogDescription?: string }) => {
+    commitDoc((prev) => ({ ...prev, ...patch }));
+  };
+
+  const handleSelectNiche = (nicheId: NichePresetId) => {
+    const built = createNicheStarterWorkspace(nicheId, locale);
+    setCatalog(built.catalog);
+    setHistory(createHistory(built.doc));
+    const firstCard = built.doc.nodes['page-grid']?.childrenIds[0] ?? 'card-1';
+    setSelectedId(firstCard);
+    setActivePage('home');
+    setCart(
+      built.catalog[0]
+        ? [{ skuId: built.catalog[0].id, size: built.catalog[0].sizes[0] ?? 'One Size', quantity: 1 }]
+        : [],
+    );
+    setWishlist(built.catalog[0] ? [built.catalog[0].id] : []);
+    setOnboardingCompleted(true);
+    setWizardOpen(false);
+    showToast(
+      locale === 'ru'
+        ? `Запущена витрина «${built.doc.header.brandName}»`
+        : `Launched "${built.doc.header.brandName}" starter store`,
+    );
+  };
+
+  const handleApplyGeneratedStore = (
+    nextDoc: StoreDocument,
+    nextCatalog: ProductSku[],
+    label: string,
+  ) => {
+    setCatalog(nextCatalog);
+    setHistory(createHistory(nextDoc));
+    const firstCard = nextDoc.nodes['page-grid']?.childrenIds[0] ?? 'card-1';
+    setSelectedId(firstCard);
+    setActivePage('home');
+    setCart(
+      nextCatalog[0]
+        ? [{ skuId: nextCatalog[0].id, size: nextCatalog[0].sizes[0] ?? 'One Size', quantity: 1 }]
+        : [],
+    );
+    setWishlist(nextCatalog[0] ? [nextCatalog[0].id] : []);
+    setOnboardingCompleted(true);
+    setWizardOpen(false);
+    showToast(
+      locale === 'ru'
+        ? `Витрина «${label}» готова к работе`
+        : `Storefront "${label}" generated`,
+    );
+  };
+
+  const handleQuickAiCopy = async () => {
+    showToast(locale === 'ru' ? 'Улучшаем тексты и офферы...' : 'Upgrading copy & offers...');
+    try {
+      const response = await callUnifiedAi(
+        {
+          systemPrompt:
+            'You are a conversion copywriter. Return strictly JSON with keys: headline, subtitle, ctaLabel, buttonLabel.',
+          maxTokens: 600,
+          messages: [
+            {
+              role: 'user',
+              content: `Language: ${locale === 'ru' ? 'Russian' : 'English'}. Brand: ${doc.header.brandName}. Current headline: "${doc.hero.headline}". Subtitle: "${doc.hero.subtitle}". Improve conversion clarity and urgency.`,
+            },
+          ],
+        },
+        byokConfig,
+        { allowServerFallback: true },
+      );
+      const parsed = (response.json ?? extractJsonFromText(response.text)) as
+        | { headline?: string; subtitle?: string; ctaLabel?: string; buttonLabel?: string }
+        | undefined;
+      if (parsed?.headline) {
+        commitDoc((prev) => {
+          const next = structuredClone(prev);
+          next.hero.headline = parsed.headline || next.hero.headline;
+          next.hero.subtitle = parsed.subtitle || next.hero.subtitle;
+          next.hero.ctaLabel = parsed.ctaLabel || next.hero.ctaLabel;
+          if (parsed.buttonLabel) {
+            for (const cid of Object.keys(next.cards)) {
+              next.cards[cid].buttonLabel = parsed.buttonLabel;
+            }
+          }
+          return next;
+        });
+        showToast(locale === 'ru' ? 'AI обновил тексты и CTA' : 'AI upgraded Hero & CTA copy');
+        return;
+      }
+      throw new Error('Invalid AI response');
+    } catch {
+      commitDoc((prev) => applyAiCopyUpgradeFallback(prev, locale));
+      showToast(
+        locale === 'ru'
+          ? 'Тексты и офферы улучшены (умный локальный режим)'
+          : 'Upgraded copy & offers (Smart Local Engine)',
+      );
+    }
+  };
+
+  const handleQuickAiPalette = async () => {
+    showToast(locale === 'ru' ? 'Подбираем гармоничную палитру...' : 'Harmonizing palette...');
+    try {
+      const response = await callUnifiedAi(
+        {
+          systemPrompt:
+            'Pick the best fitting design system preset ID from: "swiss-minimal", "dark-tech", "soft-luxury", "high-contrast-brutalism". Return strictly JSON: {"themePresetId": "..."}.',
+          maxTokens: 200,
+          messages: [
+            {
+              role: 'user',
+              content: `Brand: ${doc.header.brandName}. Current preset: ${doc.themeTokens.themePresetId ?? 'swiss-minimal'}. Headline: ${doc.hero.headline}. Pick a complementary next preset.`,
+            },
+          ],
+        },
+        byokConfig,
+        { allowServerFallback: true },
+      );
+      const parsed = (response.json ?? extractJsonFromText(response.text)) as
+        | { themePresetId?: ThemePresetId }
+        | undefined;
+      if (parsed?.themePresetId) {
+        handleApplyThemePreset(parsed.themePresetId);
+        return;
+      }
+      throw new Error('Invalid palette response');
+    } catch {
+      commitDoc((prev) => applyAiPaletteHarmonizeFallback(prev));
+      showToast(
+        locale === 'ru'
+          ? 'Гармоничная палитра применена'
+          : 'Applied harmonized color palette',
+      );
+    }
+  };
+
+  const handleQuickAiStyleBlock = async () => {
+    showToast(
+      locale === 'ru'
+        ? 'Собираем блок под ваш стиль...'
+        : 'Assembling block to match your style...',
+    );
+    try {
+      const response = await callUnifiedAi(
+        {
+          systemPrompt:
+            'Return strictly JSON for a clean Store Engine React plugin: {"name": string, "description": string, "sourceCode": string}. sourceCode must export default function Block({ props }) using useThemeTokens() and Tailwind classes, zero external imports.',
+          maxTokens: 1600,
+          messages: [
+            {
+              role: 'user',
+              content: `Language: ${locale === 'ru' ? 'Russian' : 'English'}. Brand: ${doc.header.brandName}. Palette primary: ${doc.themeTokens.primaryAction}, surface: ${doc.themeTokens.surface}. Generate a stylish studio guarantee / value prop banner.`,
+            },
+          ],
+        },
+        byokConfig,
+        { allowServerFallback: true },
+      );
+      const parsed = (response.json ?? extractJsonFromText(response.text)) as
+        | { name?: string; description?: string; sourceCode?: string }
+        | undefined;
+      if (parsed?.sourceCode && parsed.sourceCode.includes('export default')) {
+        const plugin: StorePlugin = {
+          id: `ai-style-block-${Date.now().toString(36)}`,
+          name: parsed.name || (locale === 'ru' ? 'AI Стиль-блок' : 'AI Style Block'),
+          version: '1.0.0',
+          author: 'AI Designer',
+          description: parsed.description || 'Generated style-matched section.',
+          category: 'Marketing',
+          targetKind: 'section',
+          basePluginId: null,
+          isSystem: false,
+          isPublic: false,
+          propsSchema: [],
+          sourceCode: parsed.sourceCode,
+        };
+        handleInstallGeneratedPlugin(plugin, false);
+        return;
+      }
+      throw new Error('Invalid plugin payload');
+    } catch {
+      const fallbackPlugin = generateStyleMatchedFallbackPlugin(doc, locale);
+      handleInstallGeneratedPlugin(fallbackPlugin, false);
+    }
   };
 
   const handleAddCustomMedia = (asset: CustomMediaAsset) => {
@@ -1926,6 +2302,14 @@ export default function App() {
         onOpenContentDrawer={() => setContentDrawerOpen(true)}
         onOpenByokSettings={() => setAiSettingsOpen(true)}
         onOpenMcpModal={() => setMcpModalOpen(true)}
+        onOpenNewProject={() => setWizardOpen(true)}
+        onQuickAiCopy={() => void handleQuickAiCopy()}
+        onQuickAiPalette={() => void handleQuickAiPalette()}
+        onQuickAiStyleBlock={() => void handleQuickAiStyleBlock()}
+        onOpenAiArchitectTab={() => {
+          setBottomDockTab('ai-architect');
+          setBottomDockOpen(true);
+        }}
         hasByokKey={Boolean(byokConfig.apiKey.trim())}
         sseConnected={sseConnected}
       />
@@ -1976,6 +2360,9 @@ export default function App() {
                 setBottomDockTab('data-table');
                 setBottomDockOpen(true);
               }}
+              onApplyHeroImage={handleApplyHeroImage}
+              onApplyLookbookImage={handleApplyLookbookImage}
+              onApplyThemePreset={handleApplyThemePreset}
             />
           </aside>
         )}
@@ -2009,6 +2396,9 @@ export default function App() {
             canvasMode === 'preview' ? previewEvalResult.highlightedSectionIds : []
           }
           appliedPromo={appliedPromo}
+          copiedCardStyle={copiedCardStyle}
+          onCopyCardStyle={handleCopyCardStyle}
+          onPasteCardStyle={handlePasteCardStyle}
           onApplyPromo={(code) => setAppliedPromo(code)}
           onCompleteOrder={handleCompleteOrder}
           onSelect={handleSelectNode}
@@ -2121,6 +2511,9 @@ export default function App() {
         onSnapshotCroOptimization={handleSnapshotCroOptimization}
         onOpenByokSettings={() => setAiSettingsOpen(true)}
         onOpenMcpModal={() => setMcpModalOpen(true)}
+        onQuickAiCopy={handleQuickAiCopy}
+        onQuickAiPalette={handleQuickAiPalette}
+        onQuickAiStyleBlock={handleQuickAiStyleBlock}
       />
 
       {/* Subtle Action Toast */}
@@ -2153,6 +2546,24 @@ export default function App() {
         onApplyMediaToSelectedSku={handleApplyMediaToSelectedSku}
       />
 
+      {/* First-Launch / New Project Quick-Start Wizard */}
+      <NewStoreWizardModal
+        open={wizardOpen}
+        locale={locale}
+        byokConfig={byokConfig}
+        hasByokKey={Boolean(byokConfig.apiKey.trim())}
+        onSelectNiche={handleSelectNiche}
+        onApplyGeneratedStore={handleApplyGeneratedStore}
+        onOpenByokSettings={() => {
+          setWizardOpen(false);
+          setAiSettingsOpen(true);
+        }}
+        onClose={() => {
+          setOnboardingCompleted(true);
+          setWizardOpen(false);
+        }}
+      />
+
       {/* Publish & Code Export Modal */}
       {publishOpen && (
         <PublishModal
@@ -2162,6 +2573,7 @@ export default function App() {
           pluginRegistry={pluginRegistry}
           getIdToken={getIdToken}
           onUpdateWebhooks={handleUpdateWebhooks}
+          onUpdateOgMeta={handleUpdateOgMeta}
           onClose={() => setPublishOpen(false)}
         />
       )}

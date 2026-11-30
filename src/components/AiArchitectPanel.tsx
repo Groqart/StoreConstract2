@@ -4,16 +4,20 @@ import {
   Brain,
   CheckCircle2,
   Columns2,
+  ImagePlus,
   KeyRound,
   Loader2,
+  Palette,
   PlugZap,
   Scissors,
   Sparkles,
   Trash2,
   TrendingUp,
   Trophy,
+  Type,
   Wand2,
   Wrench,
+  X,
 } from 'lucide-react';
 import {
   AiProviderConfig,
@@ -24,6 +28,8 @@ import {
   StoreDocument,
   StorePlugin,
 } from '../engine/types';
+import type { UnifiedImageAttachment } from '../engine/aiProviderClient';
+import { generateStyleMatchedFallbackPlugin } from '../engine/presets';
 import {
   estimateRsiMemoryTokens,
   normalizeRsiMemory,
@@ -54,6 +60,9 @@ interface AiArchitectPanelProps {
   onSnapshotCroOptimization: (proposal: RsiAutoOptimizeProposal) => void;
   onOpenByokSettings: () => void;
   onOpenMcpModal: () => void;
+  onQuickAiCopy?: () => Promise<void> | void;
+  onQuickAiPalette?: () => Promise<void> | void;
+  onQuickAiStyleBlock?: () => Promise<void> | void;
 }
 
 const PROMPT_PRESETS_RU = [
@@ -83,6 +92,9 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
   onSnapshotCroOptimization,
   onOpenByokSettings,
   onOpenMcpModal,
+  onQuickAiCopy,
+  onQuickAiPalette,
+  onQuickAiStyleBlock,
 }) => {
   const [prompt, setPrompt] = useState('');
   const [generationMode, setGenerationMode] = useState<RsiGenerationMode>('rrsi-tournament');
@@ -90,6 +102,12 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
     activePlugin?.id || userPlugins[0]?.id || '',
   );
   const [generating, setGenerating] = useState(false);
+  const [designBusy, setDesignBusy] = useState<'copy' | 'palette' | 'block' | null>(null);
+  const [screenshotAttachment, setScreenshotAttachment] = useState<{
+    name: string;
+    dataUrl: string;
+    attachment: UnifiedImageAttachment;
+  } | null>(null);
   const [steps, setSteps] = useState<RsiStepLog[]>([]);
   const [genError, setGenError] = useState<string | null>(null);
   const [lastBuiltPlugin, setLastBuiltPlugin] = useState<StorePlugin | null>(null);
@@ -104,9 +122,58 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
   const normalizedMemory = normalizeRsiMemory(rsiMemory);
   const memoryTokens = estimateRsiMemoryTokens(normalizedMemory);
 
+  const handleScreenshotUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+      if (match) {
+        setScreenshotAttachment({
+          name: file.name,
+          dataUrl,
+          attachment: {
+            mimeType: match[1],
+            dataBase64: match[2],
+          },
+        });
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleApplySmartLocalBlock = () => {
+    const fallbackPlugin = generateStyleMatchedFallbackPlugin(doc, locale);
+    setLastBuiltPlugin(fallbackPlugin);
+    setSelectedPluginId(fallbackPlugin.id);
+    setGenError(null);
+    onInstallGeneratedPlugin(fallbackPlugin, false);
+    eventLogger.info('AIArchitect', `Applied Smart Local Generator block: "${fallbackPlugin.name}"`);
+  };
+
+  const handleQuickAction = async (kind: 'copy' | 'palette' | 'block') => {
+    if (designBusy) return;
+    setDesignBusy(kind);
+    try {
+      if (kind === 'copy') await onQuickAiCopy?.();
+      if (kind === 'palette') await onQuickAiPalette?.();
+      if (kind === 'block') await onQuickAiStyleBlock?.();
+    } finally {
+      setDesignBusy(null);
+    }
+  };
+
   const handleGenerate = async () => {
-    const clean = prompt.trim();
-    if (!clean || generating) return;
+    const clean =
+      prompt.trim() ||
+      (screenshotAttachment
+        ? locale === 'ru'
+          ? 'Воссоздай секцию витрины по приложенному скриншоту-референсу с сохранением токенов темы.'
+          : 'Recreate this storefront section from the attached reference screenshot using active themeTokens.'
+        : '');
+    if ((!clean && !screenshotAttachment) || generating) return;
     setGenerating(true);
     setGenError(null);
     setSteps([]);
@@ -124,6 +191,7 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
       rsiMemory: normalizedMemory,
       byokConfig,
       mode: generationMode,
+      referenceImage: screenshotAttachment?.attachment,
       onStep: (step) => setSteps((prev) => [...prev, step]),
     });
 
@@ -308,7 +376,88 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
           </div>
         </div>
 
+        {/* 1-Click AI Designer Toolbar */}
+        {(onQuickAiCopy || onQuickAiPalette || onQuickAiStyleBlock) && (
+          <div className="flex items-center flex-wrap gap-1.5 p-1.5 rounded-lg bg-[#14171D] border border-white/[0.08]">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-violet-300 px-1 flex items-center gap-1">
+              <Sparkles className="w-3 h-3" />
+              <span>{tr(locale, 'aiDesignerTitle')}</span>
+            </span>
+            {onQuickAiCopy && (
+              <button
+                type="button"
+                data-testid="ai-designer-copy-btn"
+                disabled={designBusy !== null}
+                onClick={() => void handleQuickAction('copy')}
+                className="px-2 py-1 rounded bg-[#1B2029] hover:bg-violet-600/25 border border-white/10 text-[10px] text-zinc-100 flex items-center gap-1 disabled:opacity-50"
+              >
+                {designBusy === 'copy' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Type className="w-3 h-3 text-sky-400" />}
+                <span>{tr(locale, 'aiDesignCopyBtn')}</span>
+              </button>
+            )}
+            {onQuickAiPalette && (
+              <button
+                type="button"
+                data-testid="ai-designer-palette-btn"
+                disabled={designBusy !== null}
+                onClick={() => void handleQuickAction('palette')}
+                className="px-2 py-1 rounded bg-[#1B2029] hover:bg-violet-600/25 border border-white/10 text-[10px] text-zinc-100 flex items-center gap-1 disabled:opacity-50"
+              >
+                {designBusy === 'palette' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Palette className="w-3 h-3 text-amber-400" />}
+                <span>{tr(locale, 'aiDesignPaletteBtn')}</span>
+              </button>
+            )}
+            {onQuickAiStyleBlock && (
+              <button
+                type="button"
+                data-testid="ai-designer-block-btn"
+                disabled={designBusy !== null}
+                onClick={() => void handleQuickAction('block')}
+                className="px-2 py-1 rounded bg-[#1B2029] hover:bg-violet-600/25 border border-white/10 text-[10px] text-zinc-100 flex items-center gap-1 disabled:opacity-50"
+              >
+                {designBusy === 'block' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Wand2 className="w-3 h-3 text-emerald-400" />}
+                <span>{tr(locale, 'aiDesignBlockBtn')}</span>
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <label
+            data-testid="screenshot-upload-label"
+            className="px-2 py-0.5 rounded bg-violet-600/20 hover:bg-violet-600/35 border border-violet-500/40 text-[10px] text-violet-200 flex items-center gap-1 shrink-0 cursor-pointer"
+          >
+            <ImagePlus className="w-3 h-3" />
+            <span>{tr(locale, 'attachScreenshotBtn')}</span>
+            <input
+              type="file"
+              data-testid="ai-architect-screenshot-input"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={handleScreenshotUpload}
+              className="sr-only"
+            />
+          </label>
+          {screenshotAttachment && (
+            <div
+              data-testid="ai-screenshot-preview-pill"
+              className="flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[10px] text-emerald-200 shrink-0"
+            >
+              <img
+                src={screenshotAttachment.dataUrl}
+                alt={screenshotAttachment.name}
+                className="w-4 h-4 rounded object-cover"
+              />
+              <span className="max-w-[110px] truncate">{screenshotAttachment.name}</span>
+              <button
+                type="button"
+                aria-label="Remove reference screenshot"
+                onClick={() => setScreenshotAttachment(null)}
+                className="text-emerald-200 hover:text-white"
+              >
+                <X className="w-2.5 h-2.5" />
+              </button>
+            </div>
+          )}
           {presets.map((preset, idx) => (
             <button
               key={idx}
@@ -321,6 +470,13 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
             </button>
           ))}
         </div>
+
+        {(generating || designBusy) && (
+          <div className="px-2.5 py-1.5 rounded bg-violet-500/15 border border-violet-500/30 text-[11px] text-violet-200 flex items-center gap-2">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-300 shrink-0" />
+            <span>{tr(locale, 'aiDesignWorking')}</span>
+          </div>
+        )}
 
         <div className="flex gap-2">
           <textarea
@@ -335,7 +491,7 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
             <button
               type="button"
               data-testid="ai-architect-generate-btn"
-              disabled={generating || !prompt.trim()}
+              disabled={generating || (!prompt.trim() && !screenshotAttachment)}
               onClick={handleGenerate}
               className="px-3 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-45 text-white font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
@@ -483,7 +639,35 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
                 )}
               </div>
             ))}
-            {genError && <div className="text-[11px] text-rose-300">{genError}</div>}
+            {genError && (
+              <div
+                data-testid="ai-architect-fallback-bar"
+                className="p-2 rounded bg-amber-500/10 border border-amber-500/30 space-y-2 text-[11px] text-amber-100"
+              >
+                <div className="text-rose-300">{genError}</div>
+                <div className="text-amber-200/90">{tr(locale, 'noKeyFallbackHint')}</div>
+                <div className="flex items-center flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="ai-fallback-byok-btn"
+                    onClick={onOpenByokSettings}
+                    className="px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-white font-medium flex items-center gap-1"
+                  >
+                    <KeyRound className="w-3 h-3 text-emerald-400" />
+                    <span>{locale === 'ru' ? 'Ввести ключ BYOK' : 'Enter BYOK Key'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="ai-fallback-smart-local-btn"
+                    onClick={handleApplySmartLocalBlock}
+                    className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold flex items-center gap-1"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>{tr(locale, 'useSmartLocalBtn')}</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -518,8 +702,24 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
         </p>
 
         {croError && (
-          <div className="p-2 rounded bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-200">
-            {croError}
+          <div className="p-2 rounded bg-amber-500/10 border border-amber-500/30 space-y-1.5 text-[11px] text-amber-100">
+            <div className="text-rose-300">{croError}</div>
+            <div className="flex items-center flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={onOpenByokSettings}
+                className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-white"
+              >
+                {locale === 'ru' ? 'Ключ BYOK' : 'Enter BYOK Key'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleQuickAction('copy')}
+                className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
+              >
+                {tr(locale, 'useSmartLocalBtn')}
+              </button>
+            </div>
           </div>
         )}
 

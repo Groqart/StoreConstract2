@@ -7,6 +7,7 @@ import {
   CardConfig,
   CardStateStyle,
   CartItem,
+  CopiedCardStyle,
   CssUnit,
   GridConfig,
   HeroConfig,
@@ -63,6 +64,9 @@ export function migrateStoreDocument(raw: Partial<StoreDocument> | null | undefi
   return {
     ...base,
     ...raw,
+    ogTitle: raw.ogTitle ?? base.ogTitle,
+    ogDescription: raw.ogDescription ?? base.ogDescription,
+    themeTokens: { ...base.themeTokens, ...(raw.themeTokens ?? {}) },
     nodes: mergedNodes,
     promoTicker: { ...base.promoTicker, ...(raw.promoTicker ?? {}) },
     header: { ...base.header, ...(raw.header ?? {}) },
@@ -83,7 +87,11 @@ export function migrateStoreDocument(raw: Partial<StoreDocument> | null | undefi
       },
     },
     cartDrawer: { ...base.cartDrawer, ...(raw.cartDrawer ?? {}) },
-    footer: { ...base.footer, ...(raw.footer ?? {}) },
+    footer: {
+      ...base.footer,
+      ...(raw.footer ?? {}),
+      colHeadings: raw.footer?.colHeadings ?? base.footer.colHeadings,
+    },
     pdp: { ...base.pdp, ...(raw.pdp ?? {}) },
     checkout: { ...base.checkout, ...(raw.checkout ?? {}) },
     webhooks: { ...base.webhooks, ...(raw.webhooks ?? {}) },
@@ -610,6 +618,75 @@ export function resolveCardRenderState(
   };
 }
 
+export function resolveCardDisplayFields(
+  card: CardConfig,
+  sku: ProductSku,
+): {
+  title: string;
+  category: string;
+  price: number;
+  compareAtPrice?: number;
+} {
+  const title =
+    typeof card.titleOverride === 'string' && card.titleOverride.trim().length > 0
+      ? card.titleOverride.trim()
+      : sku.title;
+  const category =
+    typeof card.categoryOverride === 'string' && card.categoryOverride.trim().length > 0
+      ? card.categoryOverride.trim()
+      : sku.category;
+  const price =
+    typeof card.priceOverride === 'number' && Number.isFinite(card.priceOverride) && card.priceOverride >= 0
+      ? card.priceOverride
+      : sku.price;
+  return {
+    title,
+    category,
+    price,
+    compareAtPrice: sku.compareAtPrice,
+  };
+}
+
+export function extractCardStyleSnapshot(card: CardConfig): CopiedCardStyle {
+  return {
+    preset: card.preset,
+    useGlobalTokens: card.useGlobalTokens,
+    imageFit: card.imageFit,
+    textAlign: card.textAlign,
+    showOriginalPrice: card.showOriginalPrice,
+    showSaleBadge: card.showSaleBadge,
+    priceTypography: card.priceTypography,
+    buttonLabel: card.buttonLabel,
+    buttonRadius: structuredClone(card.buttonRadius),
+    cardRadius: structuredClone(card.cardRadius),
+    cardPadding: card.cardPadding,
+    conditionalRules: structuredClone(card.conditionalRules),
+    states: structuredClone(card.states),
+  };
+}
+
+export function applyCardStyleSnapshot(
+  card: CardConfig,
+  snapshot: CopiedCardStyle,
+): CardConfig {
+  return {
+    ...card,
+    preset: snapshot.preset,
+    useGlobalTokens: snapshot.useGlobalTokens,
+    imageFit: snapshot.imageFit,
+    textAlign: snapshot.textAlign,
+    showOriginalPrice: snapshot.showOriginalPrice,
+    showSaleBadge: snapshot.showSaleBadge,
+    priceTypography: snapshot.priceTypography,
+    buttonLabel: snapshot.buttonLabel,
+    buttonRadius: structuredClone(snapshot.buttonRadius),
+    cardRadius: structuredClone(snapshot.cardRadius),
+    cardPadding: snapshot.cardPadding,
+    conditionalRules: structuredClone(snapshot.conditionalRules),
+    states: structuredClone(snapshot.states),
+  };
+}
+
 export function resolveCardEffectiveStyles(
   doc: StoreDocument,
   card: CardConfig,
@@ -636,7 +713,7 @@ export function resolveCardEffectiveStyles(
     borderColor: state === 'normal' ? tokens.border : baseState.borderColor,
   };
   const cardRadius = `${tokens.radiusScale}px`;
-  const buttonRadius = `${Math.max(4, Math.round(tokens.radiusScale * 0.6))}px`;
+  const buttonRadius = `${Math.max(0, Math.round(tokens.radiusScale * 0.6))}px`;
   return { stateStyle, cardRadius, buttonRadius };
 }
 
@@ -1100,26 +1177,29 @@ export function generateReactStorefrontCode(
       };
     });
   const resolvedItems = resolveGridCards(doc, catalog);
-  const gridItems = resolvedItems.map(({ cardId, card, sku }) => ({
-    id: cardId,
-    title: sku.title,
-    sku: sku.sku,
-    category: sku.category,
-    price: sku.price,
-    compareAtPrice: sku.compareAtPrice ?? null,
-    stock: sku.stock,
-    preset: card.preset,
-    sizes: sku.sizes,
-    imageUrl: sku.customImageUrl ?? null,
-    svg: sku.customImageUrl ? null : getArtworkSvgString(sku.artworkId),
-    variants: (sku.variants ?? []).map((v) => ({
-      id: v.id,
-      name: v.name,
-      colorHex: v.colorHex,
-      priceDelta: v.priceDelta ?? 0,
-      svg: getArtworkSvgString(v.artworkId),
-    })),
-  }));
+  const gridItems = resolvedItems.map(({ cardId, card, sku }) => {
+    const display = resolveCardDisplayFields(card, sku);
+    return {
+      id: cardId,
+      title: display.title,
+      sku: sku.sku,
+      category: display.category,
+      price: display.price,
+      compareAtPrice: display.compareAtPrice ?? null,
+      stock: sku.stock,
+      preset: card.preset,
+      sizes: sku.sizes,
+      imageUrl: sku.customImageUrl ?? null,
+      svg: sku.customImageUrl ? null : getArtworkSvgString(sku.artworkId),
+      variants: (sku.variants ?? []).map((v) => ({
+        id: v.id,
+        name: v.name,
+        colorHex: v.colorHex,
+        priceDelta: v.priceDelta ?? 0,
+        svg: getArtworkSvgString(v.artworkId),
+      })),
+    };
+  });
 
   const featuredSkus = doc.featuredCollection.pinnedSkuIds
     .map((id) => catalog.find((s) => s.id === id))
@@ -1243,27 +1323,48 @@ export function ${componentName}() {
   const renderSection = (sectionId: string) => {
     if (sectionId === 'page-hero') {
       return (
-        <section key={sectionId} className="rounded-xl bg-zinc-100 border border-zinc-200 p-8">
-          <h1 className="text-3xl font-bold tracking-tight">${doc.hero.headline}</h1>
-          <p className="mt-2 text-zinc-600 max-w-xl">${doc.hero.subtitle}</p>
-          <button
-            type="button"
-            style={{ backgroundColor: '${doc.hero.ctaBg}' }}
-            className="mt-5 px-5 py-2.5 rounded-md text-sm font-semibold text-white"
-          >
-            ${doc.hero.ctaLabel}
-          </button>
+        <section
+          key={sectionId}
+          style={{
+            backgroundColor: '${doc.hero.accentCardBg || '#f4f4f5'}',
+            borderColor: '${doc.themeTokens.border}',
+            borderRadius: '${Math.max(0, doc.themeTokens.radiusScale)}px',
+          }}
+          className="border p-8 flex flex-col md:flex-row md:items-center justify-between gap-6"
+        >
+          <div className="max-w-xl">
+            <h1 className="text-3xl font-bold tracking-tight">${doc.hero.headline}</h1>
+            <p style={{ color: '${doc.themeTokens.textMuted || '#52525b'}' }} className="mt-2">${doc.hero.subtitle}</p>
+            <button
+              type="button"
+              style={{
+                backgroundColor: '${doc.hero.ctaBg || doc.themeTokens.primaryAction}',
+                color: '${doc.themeTokens.primaryActionText}',
+              }}
+              className="mt-5 px-5 py-2.5 rounded-md text-sm font-semibold"
+            >
+              ${doc.hero.ctaLabel}
+            </button>
+          </div>${
+            doc.hero.heroImageUrl
+              ? `\n          <img src="${doc.hero.heroImageUrl}" alt="${doc.hero.headline}" className="w-full md:w-64 h-44 object-cover rounded-lg border border-black/10 shrink-0" />`
+              : ''
+          }
         </section>
       );
     }
 
     if (sectionId === 'page-trust-badges') {
       return (
-        <section key={sectionId} className="grid grid-cols-1 md:grid-cols-3 gap-4 rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+        <section
+          key={sectionId}
+          style={{ backgroundColor: '${doc.themeTokens.surface}', borderColor: '${doc.themeTokens.border}' }}
+          className="grid grid-cols-1 md:grid-cols-3 gap-4 rounded-xl border p-4"
+        >
           {TRUST_BADGES.map((badge) => (
             <div key={badge.id}>
-              <div className="text-xs font-semibold text-zinc-900">{badge.title}</div>
-              <div className="text-xs text-zinc-500">{badge.subtitle}</div>
+              <div className="text-xs font-semibold">{badge.title}</div>
+              <div style={{ color: '${doc.themeTokens.textMuted || '#71717a'}' }} className="text-xs">{badge.subtitle}</div>
             </div>
           ))}
         </section>
@@ -1272,15 +1373,23 @@ export function ${componentName}() {
 
     if (sectionId === 'page-featured-collection') {
       return (
-        <section key={sectionId} className="rounded-xl border border-zinc-200 bg-zinc-50 p-5 space-y-3">
+        <section
+          key={sectionId}
+          style={{ backgroundColor: '${doc.themeTokens.surface}', borderColor: '${doc.themeTokens.border}' }}
+          className="rounded-xl border p-5 space-y-3"
+        >
           <div>
-            <h2 className="text-base font-bold text-zinc-950">${doc.featuredCollection.title}</h2>
-            <p className="text-xs text-zinc-500">${doc.featuredCollection.subtitle}</p>
+            <h2 className="text-base font-bold">${doc.featuredCollection.title}</h2>
+            <p style={{ color: '${doc.themeTokens.textMuted || '#71717a'}' }} className="text-xs">${doc.featuredCollection.subtitle}</p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {FEATURED_ITEMS.map((item) => (
-              <div key={item.id} className="bg-white border border-zinc-200 rounded-lg p-3 flex items-center gap-3">
-                <div className="w-14 h-14 rounded bg-zinc-100 p-1 flex items-center justify-center shrink-0">
+              <div
+                key={item.id}
+                style={{ backgroundColor: '${doc.themeTokens.canvasBg || '#ffffff'}', borderColor: '${doc.themeTokens.border}' }}
+                className="border rounded-lg p-3 flex items-center gap-3"
+              >
+                <div className="w-14 h-14 rounded bg-black/5 p-1 flex items-center justify-center shrink-0">
                   {item.imageUrl ? (
                     <img src={item.imageUrl} alt={item.title} className="max-h-full w-auto object-contain" />
                   ) : item.svg ? (
@@ -1289,7 +1398,7 @@ export function ${componentName}() {
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-semibold truncate">{item.title}</div>
-                  <div className="text-xs font-mono tabular-nums text-zinc-600">\${item.price.toFixed(2)}</div>
+                  <div className="text-xs font-mono tabular-nums opacity-75">\${item.price.toFixed(2)}</div>
                 </div>
               </div>
             ))}
@@ -1314,18 +1423,23 @@ export function ${componentName}() {
             return (
               <article
                 key={item.id}
-                style={{ borderRadius: '${doc.themeTokens.radiusScale}px', borderColor: '${doc.themeTokens.border}' }}
-                className="border p-4 flex flex-col justify-between bg-white"
+                style={{
+                  borderRadius: '${doc.themeTokens.radiusScale}px',
+                  borderColor: '${doc.themeTokens.border}',
+                  backgroundColor: '${doc.themeTokens.surface}',
+                  color: '${doc.themeTokens.textPrimary || '#18181B'}',
+                }}
+                className="border p-4 flex flex-col justify-between"
               >
                 <div>
-                  <div className="h-36 rounded-md bg-zinc-100 p-2 mb-3 flex items-center justify-center overflow-hidden">
+                  <div className="h-36 rounded-md bg-black/5 p-2 mb-3 flex items-center justify-center overflow-hidden">
                     {item.imageUrl ? (
                       <img src={item.imageUrl} alt={item.title} className="max-h-full w-auto object-contain" />
                     ) : artworkSvg ? (
                       <div className="w-full h-full" dangerouslySetInnerHTML={{ __html: artworkSvg }} />
                     ) : null}
                   </div>
-                  <span className="text-xs text-zinc-500">{item.category}</span>
+                  <span style={{ color: '${doc.themeTokens.textMuted || '#71717a'}' }} className="text-xs">{item.category}</span>
                   <h3 className="font-semibold text-sm mt-0.5">{item.title}</h3>
                   <p className="font-bold text-sm mt-1 tabular-nums">\${effectivePrice.toFixed(2)}</p>
 
@@ -1338,7 +1452,7 @@ export function ${componentName}() {
                           title={v.name}
                           onClick={() => setSelectedVariants((prev) => ({ ...prev, [item.id]: v.id }))}
                           style={{ backgroundColor: v.colorHex }}
-                          className={\`w-4 h-4 rounded-full border \${activeVariant?.id === v.id ? 'ring-2 ring-zinc-900 ring-offset-1 border-white' : 'border-zinc-300'}\`}
+                          className={\`w-4 h-4 rounded-full border \${activeVariant?.id === v.id ? 'ring-2 ring-current ring-offset-1 border-white' : 'border-zinc-300'}\`}
                         />
                       ))}
                     </div>
@@ -1351,7 +1465,7 @@ export function ${componentName}() {
                           key={sz}
                           type="button"
                           onClick={() => setSelectedSizes((prev) => ({ ...prev, [item.id]: sz }))}
-                          className={\`px-2 py-0.5 text-[10px] font-mono rounded border \${activeSize === sz ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-zinc-50 text-zinc-700 border-zinc-200'}\`}
+                          className={\`px-2 py-0.5 text-[10px] font-mono rounded border \${activeSize === sz ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-black/5 border-black/15'}\`}
                         >
                           {sz}
                         </button>
@@ -1364,8 +1478,11 @@ export function ${componentName}() {
                   type="button"
                   onClick={() => addItem(item)}
                   disabled={item.stock === 0}
-                  style={{ backgroundColor: '${doc.themeTokens.primaryAction}' }}
-                  className="mt-4 w-full py-2 rounded text-xs font-semibold text-white disabled:opacity-40"
+                  style={{
+                    backgroundColor: '${doc.themeTokens.primaryAction}',
+                    color: '${doc.themeTokens.primaryActionText}',
+                  }}
+                  className="mt-4 w-full py-2 rounded text-xs font-semibold disabled:opacity-40"
                 >
                   {item.stock === 0 ? 'Sold Out' : 'Add to Cart'}
                 </button>
@@ -1379,12 +1496,21 @@ export function ${componentName}() {
     const customPluginSec = CUSTOM_PLUGIN_SECTIONS.find((p) => p.nodeId === sectionId);
     if (customPluginSec) {
       return (
-        <section key={sectionId} data-plugin-id={customPluginSec.pluginId} className="rounded-xl border border-zinc-200 bg-zinc-50 p-5">
+        <section
+          key={sectionId}
+          data-plugin-id={customPluginSec.pluginId}
+          style={{
+            backgroundColor: '${doc.themeTokens.surface}',
+            borderColor: '${doc.themeTokens.border}',
+            borderRadius: '${doc.themeTokens.radiusScale}px',
+          }}
+          className="border p-5"
+        >
           <div className="flex items-center justify-between mb-2">
-            <h3 className="text-sm font-bold text-zinc-900">{customPluginSec.pluginName}</h3>
-            <span className="text-[10px] font-mono text-zinc-500">{customPluginSec.pluginId}</span>
+            <h3 className="text-sm font-bold">{customPluginSec.pluginName}</h3>
+            <span className="text-[10px] font-mono opacity-60">{customPluginSec.pluginId}</span>
           </div>
-          <pre className="text-xs text-zinc-600 font-mono whitespace-pre-wrap">{JSON.stringify(customPluginSec.props, null, 2)}</pre>
+          <pre className="text-xs opacity-75 font-mono whitespace-pre-wrap">{JSON.stringify(customPluginSec.props, null, 2)}</pre>
         </section>
       );
     }
@@ -1393,7 +1519,14 @@ export function ${componentName}() {
   };
 
   return (
-    <div className="min-h-screen bg-white text-zinc-900 flex flex-col">${
+    <div
+      style={{
+        backgroundColor: '${doc.themeTokens.canvasBg || '#FFFFFF'}',
+        color: '${doc.themeTokens.textPrimary || '#18181B'}',
+        fontFamily: '${doc.themeTokens.fontBody}, system-ui, sans-serif',
+      }}
+      className="min-h-screen flex flex-col"
+    >${
       schemaLd
         ? `\n      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(SCHEMA_ORG_LD) }} />`
         : ''
@@ -1402,15 +1535,16 @@ export function ${componentName}() {
         ? `\n      <div style={{ backgroundColor: '${doc.promoTicker.bgColor}', color: '${doc.promoTicker.textColor}' }} className="px-4 py-1.5 text-[11px] font-semibold tracking-wider text-center uppercase">${doc.promoTicker.text}</div>`
         : ''
     }
-      <header className="border-b border-zinc-200 px-6 py-4 flex items-center justify-between">
+      <header style={{ borderColor: '${doc.themeTokens.border}' }} className="border-b px-6 py-4 flex items-center justify-between">
         <span className="font-bold text-lg tracking-tight">${doc.header.brandName}</span>
-        <nav className="flex items-center gap-6 text-sm text-zinc-600">
+        <nav style={{ color: '${doc.themeTokens.textMuted || '#52525b'}' }} className="flex items-center gap-6 text-sm">
           ${doc.header.navLinks.map((l) => `<a href="#${l.toLowerCase()}">${l}</a>`).join('\n          ')}
         </nav>
         <button
           type="button"
           onClick={() => dispatchOrderWebhook(cart)}
-          className="text-sm font-medium px-3 py-1 rounded border border-zinc-200 hover:bg-zinc-50"
+          style={{ borderColor: '${doc.themeTokens.border}' }}
+          className="text-sm font-medium px-3 py-1 rounded border hover:opacity-80"
         >
           Bag ({cart.length}) · Checkout
         </button>
@@ -1420,7 +1554,7 @@ export function ${componentName}() {
         {PAGE_ORDER.map((sectionId) => renderSection(sectionId))}
       </main>${
         footerVisible
-          ? `\n      <footer className="border-t border-zinc-200 bg-zinc-50 px-6 py-5 text-xs text-zinc-600 flex items-center justify-between">
+          ? `\n      <footer style={{ borderColor: '${doc.themeTokens.border}', backgroundColor: '${doc.themeTokens.surface}', color: '${doc.themeTokens.textMuted || '#52525b'}' }} className="border-t px-6 py-5 text-xs flex items-center justify-between">
         <span>${doc.footer.copyright}</span>
         <span>${doc.header.brandName}</span>
       </footer>`
@@ -1460,11 +1594,12 @@ export function generateStandaloneHtmlBundle(
 
   const cardsHtml = resolvedItems
     .map(({ cardId, card, sku }) => {
+      const display = resolveCardDisplayFields(card, sku);
       const variants = sku.variants ?? [];
       const firstVariant = variants[0];
-      const basePrice = sku.price + (firstVariant?.priceDelta ?? 0);
+      const basePrice = display.price + (firstVariant?.priceDelta ?? 0);
       const artHtml = sku.customImageUrl
-        ? `<img src="${escapeHtml(sku.customImageUrl)}" alt="${escapeHtml(sku.title)}" style="max-height:100%;max-width:100%;object-fit:contain;" />`
+        ? `<img src="${escapeHtml(sku.customImageUrl)}" alt="${escapeHtml(display.title)}" style="max-height:100%;max-width:100%;object-fit:contain;" />`
         : getArtworkSvgString(firstVariant?.artworkId ?? sku.artworkId);
 
       const swatchesHtml =
@@ -1472,7 +1607,7 @@ export function generateStandaloneHtmlBundle(
           ? `<div class="swatches">${variants
               .map(
                 (v, idx) =>
-                  `<button type="button" class="swatch${idx === 0 ? ' active' : ''}" title="${escapeHtml(v.name)}" style="background:${v.colorHex}" onclick="selectVariant('${cardId}', '${escapeHtml(v.name)}', ${v.priceDelta ?? 0}, ${sku.price}, this)"></button>`,
+                  `<button type="button" class="swatch${idx === 0 ? ' active' : ''}" title="${escapeHtml(v.name)}" style="background:${v.colorHex}" onclick="selectVariant('${cardId}', '${escapeHtml(v.name)}', ${v.priceDelta ?? 0}, ${display.price}, this)"></button>`,
               )
               .join('')}</div>`
           : '';
@@ -1488,19 +1623,19 @@ export function generateStandaloneHtmlBundle(
               .join('')}</div>`
           : '';
 
-      return `<article class="card" data-card="${cardId}" data-price="${basePrice.toFixed(2)}" data-size="${escapeHtml(sku.sizes[0] ?? 'One Size')}" data-variant="${escapeHtml(firstVariant?.name ?? 'Default')}">
+      return `<article class="card" data-motion="motion-item" data-card="${cardId}" data-price="${basePrice.toFixed(2)}" data-size="${escapeHtml(sku.sizes[0] ?? 'One Size')}" data-variant="${escapeHtml(firstVariant?.name ?? 'Default')}">
         <div class="thumb">${artHtml}</div>
-        <div class="meta">${escapeHtml(sku.category)}</div>
-        <h3>${escapeHtml(sku.title)}</h3>
-        <div class="price" id="price-${cardId}">$${basePrice.toFixed(2)}${sku.compareAtPrice ? ` <s>$${sku.compareAtPrice.toFixed(2)}</s>` : ''}</div>
+        <div class="meta">${escapeHtml(display.category)}</div>
+        <h3>${escapeHtml(display.title)}</h3>
+        <div class="price" id="price-${cardId}">$${basePrice.toFixed(2)}${display.compareAtPrice ? ` <s>$${display.compareAtPrice.toFixed(2)}</s>` : ''}</div>
         ${swatchesHtml}
         ${sizesHtml}
-        <button type="button" class="cta" ${sku.stock === 0 ? 'disabled' : ''} onclick="addToBag('${cardId}', '${escapeHtml(sku.sku)}', '${escapeHtml(sku.title.replace(/'/g, ''))}')">${sku.stock === 0 ? 'Sold Out' : escapeHtml(card.buttonLabel || 'Add to Cart')}</button>
+        <button type="button" class="cta" ${sku.stock === 0 ? 'disabled' : ''} onclick="addToBag('${cardId}', '${escapeHtml(sku.sku)}', '${escapeHtml(display.title.replace(/'/g, ''))}')">${sku.stock === 0 ? 'Sold Out' : escapeHtml(card.buttonLabel || 'Add to Cart')}</button>
       </article>`;
     })
     .join('\n      ');
 
-  const featuredHtml = `<section class="featured">
+  const featuredHtml = `<section class="featured" data-motion="motion-item">
       <h2>${escapeHtml(doc.featuredCollection.title)}</h2>
       <p class="sub">${escapeHtml(doc.featuredCollection.subtitle)}</p>
       <div class="featured-grid">${doc.featuredCollection.pinnedSkuIds
@@ -1515,22 +1650,61 @@ export function generateStandaloneHtmlBundle(
         .join('')}</div>
     </section>`;
 
-  const trustBadgesHtml = `<section class="trust-badges">${doc.trustBadges.items
+  const trustBadgesHtml = `<section class="trust-badges" data-motion="motion-item">${doc.trustBadges.items
     .map(
       (item) =>
         `<div class="trust-item"><strong>${escapeHtml(item.title)}</strong><div class="meta">${escapeHtml(item.subtitle)}</div></div>`,
     )
     .join('')}</section>`;
 
-  const heroHtml = `<section class="hero">
-      <h1>${escapeHtml(doc.hero.headline)}</h1>
-      <p>${escapeHtml(doc.hero.subtitle)}</p>
-      <button type="button" class="cta" style="width:auto;padding:10px 18px;background:${doc.hero.ctaBg}">${escapeHtml(doc.hero.ctaLabel)}</button>
+  const heroHtml = `<section class="hero" data-motion="motion-item" style="background:${escapeHtml(doc.hero.accentCardBg || '#f4f4f5')};border:1px solid ${escapeHtml(doc.themeTokens.border)};display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;">
+      <div style="flex:1 1 320px;">
+        <h1 style="margin:0 0 8px;">${escapeHtml(doc.hero.headline)}</h1>
+        <p style="margin:0;color:${escapeHtml(doc.themeTokens.textMuted || '#52525b')};">${escapeHtml(doc.hero.subtitle)}</p>
+        <button type="button" class="cta" style="width:auto;margin-top:16px;padding:10px 18px;background:${escapeHtml(doc.hero.ctaBg || doc.themeTokens.primaryAction)};color:${escapeHtml(doc.themeTokens.primaryActionText)}">${escapeHtml(doc.hero.ctaLabel)}</button>
+      </div>
+      ${doc.hero.heroImageUrl ? `<img src="${escapeHtml(doc.hero.heroImageUrl)}" alt="${escapeHtml(doc.hero.headline)}" style="width:240px;height:165px;object-fit:cover;border-radius:10px;border:1px solid ${escapeHtml(doc.themeTokens.border)};" />` : ''}
     </section>`;
 
   const catalogHtml = `<section class="grid">
       ${cardsHtml}
     </section>`;
+
+  const renderSystemBlockFallbackHtml = (pluginId: string | undefined, props: Record<string, any>): string | null => {
+    const p = props ?? {};
+    if (pluginId === 'sys-testimonials-grid') {
+      return `<section class="custom-plugin-slot motion-item" style="border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:${doc.themeTokens.radiusScale}px;padding:20px;background:${escapeHtml(doc.themeTokens.surface)};">
+        <div style="font-size:16px;font-weight:700;margin-bottom:4px;">${escapeHtml(String(p.heading || 'Verified Customer Reviews'))}</div>
+        <div class="meta" style="margin-bottom:12px;">${escapeHtml(String(p.subtitle || ''))}</div>
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;">
+          <div style="padding:12px;border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:8px;"><strong>★★★★★ ${escapeHtml(String(p.quote1Author || 'Elena K.'))}</strong><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(String(p.quote1Text || ''))}</p></div>
+          <div style="padding:12px;border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:8px;"><strong>★★★★★ ${escapeHtml(String(p.quote2Author || 'Marcus V.'))}</strong><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(String(p.quote2Text || ''))}</p></div>
+          <div style="padding:12px;border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:8px;"><strong>★★★★★ ${escapeHtml(String(p.quote3Author || 'Sora T.'))}</strong><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(String(p.quote3Text || ''))}</p></div>
+        </div>
+      </section>`;
+    }
+    if (pluginId === 'sys-faq-accordion') {
+      return `<section class="custom-plugin-slot motion-item" style="border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:${doc.themeTokens.radiusScale}px;padding:20px;background:${escapeHtml(doc.themeTokens.surface)};">
+        <div style="font-size:16px;font-weight:700;margin-bottom:10px;">${escapeHtml(String(p.heading || 'Frequently Asked Questions'))}</div>
+        <details open style="border-top:1px solid ${escapeHtml(doc.themeTokens.border)};padding:8px 0;"><summary style="font-weight:600;cursor:pointer;">${escapeHtml(String(p.q1 || 'How fast is shipping?'))}</summary><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(String(p.a1 || ''))}</p></details>
+        <details style="border-top:1px solid ${escapeHtml(doc.themeTokens.border)};padding:8px 0;"><summary style="font-weight:600;cursor:pointer;">${escapeHtml(String(p.q2 || 'Returns policy?'))}</summary><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(String(p.a2 || ''))}</p></details>
+        <details style="border-top:1px solid ${escapeHtml(doc.themeTokens.border)};padding:8px 0;"><summary style="font-weight:600;cursor:pointer;">${escapeHtml(String(p.q3 || 'International delivery?'))}</summary><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(String(p.a3 || ''))}</p></details>
+      </section>`;
+    }
+    if (pluginId === 'sys-flash-banner') {
+      return `<section class="custom-plugin-slot motion-item" style="border-radius:${doc.themeTokens.radiusScale}px;padding:20px;background:${escapeHtml(String(p.bgColor || doc.themeTokens.primaryAction))};color:${escapeHtml(String(p.textColor || doc.themeTokens.primaryActionText))};display:flex;align-items:center;justify-content:space-between;gap:16px;">
+        <div><div style="font-size:11px;font-weight:700;text-transform:uppercase;opacity:0.8;">${escapeHtml(String(p.badge || 'FLASH DROP'))}</div><div style="font-size:18px;font-weight:700;">${escapeHtml(String(p.headline || 'Limited Flash Drop'))}</div></div>
+        <span style="padding:8px 16px;border-radius:6px;background:rgba(255,255,255,0.16);font-weight:700;font-size:12px;">${escapeHtml(String(p.ctaLabel || 'Shop Flash Sale'))}</span>
+      </section>`;
+    }
+    if (pluginId === 'sys-lookbook-banner') {
+      return `<section class="custom-plugin-slot motion-item" style="position:relative;min-height:220px;border-radius:${doc.themeTokens.radiusScale}px;overflow:hidden;border:1px solid ${escapeHtml(doc.themeTokens.border)};background:#18181b;color:#fff;display:flex;align-items:flex-end;padding:24px;">
+        ${p.imageUrl ? `<img src="${escapeHtml(String(p.imageUrl))}" alt="${escapeHtml(String(p.headline || 'Lookbook'))}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0.65;" />` : ''}
+        <div style="position:relative;z-index:2;"><div style="font-size:10px;text-transform:uppercase;letter-spacing:0.14em;opacity:0.85;">${escapeHtml(String(p.eyebrow || 'EDITORIAL'))}</div><h3 style="margin:4px 0;font-size:22px;">${escapeHtml(String(p.headline || 'Seasonal Lookbook'))}</h3><p style="margin:0;font-size:13px;opacity:0.9;">${escapeHtml(String(p.subtitle || ''))}</p></div>
+      </section>`;
+    }
+    return null;
+  };
 
   const orderedSectionsHtml = doc.pageOrder
     .filter((id) => doc.nodes[id]?.visible)
@@ -1541,19 +1715,22 @@ export function generateStandaloneHtmlBundle(
       if (sectionId === 'page-catalog') return catalogHtml;
       const node = doc.nodes[sectionId];
       if (node?.kind === 'custom-plugin') {
+        const richSystemHtml = renderSystemBlockFallbackHtml(node.pluginId, node.pluginProps ?? {});
+        if (richSystemHtml) return richSystemHtml;
         const plugin = node.pluginId ? pluginRegistry[node.pluginId] : undefined;
         const propsSummary = escapeHtml(
           String(
             node.pluginProps?.headline ||
               node.pluginProps?.title ||
+              node.pluginProps?.heading ||
               node.pluginProps?.sectionTitle ||
               plugin?.name ||
               node.name,
           ),
         );
-        return `<section class="custom-plugin-slot" data-plugin-id="${escapeHtml(node.pluginId || 'custom')}" data-node-id="${escapeHtml(sectionId)}">
-          <div style="border:1px solid #e4e4e7;border-radius:10px;padding:18px;background:#fafafa;">
-            <div style="font-size:11px;font-family:monospace;color:#71717a;text-transform:uppercase;">Plugin · ${escapeHtml(plugin?.name || node.name)}</div>
+        return `<section class="custom-plugin-slot motion-item" data-plugin-id="${escapeHtml(node.pluginId || 'custom')}" data-node-id="${escapeHtml(sectionId)}">
+          <div style="border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:${doc.themeTokens.radiusScale}px;padding:18px;background:${escapeHtml(doc.themeTokens.surface)};">
+            <div style="font-size:11px;font-family:monospace;color:${escapeHtml(doc.themeTokens.textMuted || '#71717a')};text-transform:uppercase;">Plugin · ${escapeHtml(plugin?.name || node.name)}</div>
             <h3 style="margin:6px 0 0;font-size:16px;">${propsSummary}</h3>
           </div>
         </section>`;
@@ -1563,41 +1740,62 @@ export function generateStandaloneHtmlBundle(
     .filter(Boolean)
     .join('\n    ');
 
+  const canvasBg = doc.themeTokens.canvasBg || '#FFFFFF';
+  const textPrimary = doc.themeTokens.textPrimary || '#18181B';
+  const textMuted = doc.themeTokens.textMuted || '#71717A';
+  const surface = doc.themeTokens.surface || '#FFFFFF';
+  const borderColor = doc.themeTokens.border || '#E4E4E7';
+  const ogTitle = doc.ogTitle || doc.header.brandName;
+  const ogDesc = doc.ogDescription || doc.hero.subtitle;
+  const motionCss =
+    doc.themeTokens.motionPreset === 'editorial'
+      ? `@keyframes motionFadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+    [data-motion="motion-item"], .motion-item { animation: motionFadeUp 0.65s cubic-bezier(0.22, 1, 0.36, 1) both; }`
+      : doc.themeTokens.motionPreset === 'subtle'
+        ? `@keyframes motionFadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    [data-motion="motion-item"], .motion-item { animation: motionFadeIn 0.35s ease-out both; }`
+        : '';
+
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>${escapeHtml(doc.header.brandName)} — Storefront</title>${schemaTag}
+  <title>${escapeHtml(doc.header.brandName)} — Storefront</title>
+  <meta name="description" content="${escapeHtml(ogDesc)}" />
+  <meta property="og:title" content="${escapeHtml(ogTitle)}" />
+  <meta property="og:description" content="${escapeHtml(ogDesc)}" />
+  <meta property="og:type" content="website" />${schemaTag}
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #18181b; }
+    body { font-family: ${escapeHtml(doc.themeTokens.fontBody)}, system-ui, -apple-system, sans-serif; margin: 0; background: ${escapeHtml(canvasBg)}; color: ${escapeHtml(textPrimary)}; }
     .promo-ticker { padding: 8px 16px; text-align: center; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
-    header { display: flex; justify-content: space-between; align-items: center; padding: 16px 32px; border-bottom: 1px solid #e4e4e7; }
-    nav { display: flex; gap: 20px; font-size: 13px; color: #52525b; }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 16px 32px; border-bottom: 1px solid ${escapeHtml(borderColor)}; background: ${escapeHtml(canvasBg)}; }
+    nav { display: flex; gap: 20px; font-size: 13px; color: ${escapeHtml(textMuted)}; }
     nav a { color: inherit; text-decoration: none; }
     main { max-width: 1120px; margin: 0 auto; padding: 32px 24px; display: flex; flex-direction: column; gap: 28px; }
-    .hero { background: #f4f4f5; border-radius: 12px; padding: 36px; }
-    .trust-badges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; background: #fafafa; border: 1px solid #e4e4e7; border-radius: 10px; padding: 16px; }
-    .featured { background: #fafafa; border: 1px solid #e4e4e7; border-radius: 10px; padding: 20px; }
+    .hero { border-radius: ${doc.themeTokens.radiusScale}px; padding: 36px; }
+    .trust-badges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; background: ${escapeHtml(surface)}; border: 1px solid ${escapeHtml(borderColor)}; border-radius: ${doc.themeTokens.radiusScale}px; padding: 16px; }
+    .featured { background: ${escapeHtml(surface)}; border: 1px solid ${escapeHtml(borderColor)}; border-radius: ${doc.themeTokens.radiusScale}px; padding: 20px; }
     .featured h2 { margin: 0 0 4px; font-size: 16px; }
-    .featured .sub { margin: 0 0 14px; font-size: 12px; color: #71717a; }
+    .featured .sub { margin: 0 0 14px; font-size: 12px; color: ${escapeHtml(textMuted)}; }
     .featured-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-    .featured-item { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid #e4e4e7; border-radius: 8px; padding: 10px; font-size: 12px; }
-    .mini-thumb { width: 48px; height: 48px; background: #f4f4f5; border-radius: 6px; padding: 4px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .featured-item { display: flex; align-items: center; gap: 10px; background: ${escapeHtml(canvasBg)}; border: 1px solid ${escapeHtml(borderColor)}; border-radius: 8px; padding: 10px; font-size: 12px; }
+    .mini-thumb { width: 48px; height: 48px; background: rgba(127,127,127,0.08); border-radius: 6px; padding: 4px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .grid { display: grid; grid-template-columns: repeat(${typeof doc.grid.columns === 'number' ? doc.grid.columns : 4}, minmax(0, 1fr)); gap: ${doc.grid.rowGap}px ${doc.grid.colGap}px; }
-    .card { border: 1px solid ${doc.themeTokens.border}; border-radius: ${doc.themeTokens.radiusScale}px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
-    .thumb { height: 140px; border-radius: 6px; background: #f4f4f5; padding: 8px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-    .meta { font-size: 11px; color: #71717a; }
+    .card { border: ${doc.themeTokens.cardStyle === 'brutalism' ? '2px' : '1px'} solid ${escapeHtml(borderColor)}; border-radius: ${doc.themeTokens.radiusScale}px; padding: 14px; display: flex; flex-direction: column; gap: 6px; background: ${escapeHtml(surface)}; }
+    .thumb { height: 140px; border-radius: 6px; background: rgba(127,127,127,0.08); padding: 8px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .meta { font-size: 11px; color: ${escapeHtml(textMuted)}; }
     .price { font-weight: 700; font-variant-numeric: tabular-nums; }
-    .price s { color: #a1a1aa; font-weight: 400; margin-left: 6px; }
+    .price s { opacity: 0.5; font-weight: 400; margin-left: 6px; }
     .swatches, .sizes { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
     .swatch { width: 16px; height: 16px; border-radius: 999px; border: 1px solid #d4d4d8; cursor: pointer; padding: 0; }
-    .swatch.active { outline: 2px solid #18181b; outline-offset: 1px; }
-    .size-btn { border: 1px solid #e4e4e7; background: #fafafa; color: #3f3f46; border-radius: 4px; padding: 2px 6px; font-size: 11px; cursor: pointer; font-family: monospace; }
-    .size-btn.active { background: #18181b; color: #fff; border-color: #18181b; }
-    .cta { margin-top: auto; background: ${doc.themeTokens.primaryAction}; color: #fff; border: 0; border-radius: 6px; padding: 10px; font-weight: 600; cursor: pointer; width: 100%; }
+    .swatch.active { outline: 2px solid ${escapeHtml(textPrimary)}; outline-offset: 1px; }
+    .size-btn { border: 1px solid ${escapeHtml(borderColor)}; background: transparent; color: ${escapeHtml(textPrimary)}; border-radius: 4px; padding: 2px 6px; font-size: 11px; cursor: pointer; font-family: monospace; }
+    .size-btn.active { background: ${escapeHtml(doc.themeTokens.primaryAction)}; color: ${escapeHtml(doc.themeTokens.primaryActionText)}; border-color: ${escapeHtml(doc.themeTokens.primaryAction)}; }
+    .cta { margin-top: auto; background: ${escapeHtml(doc.themeTokens.primaryAction)}; color: ${escapeHtml(doc.themeTokens.primaryActionText)}; border: 0; border-radius: ${Math.max(0, Math.round(doc.themeTokens.radiusScale * 0.6))}px; padding: 10px; font-weight: 600; cursor: pointer; width: 100%; }
     .cta:disabled { opacity: 0.45; cursor: not-allowed; }
-    footer { border-top: 1px solid #e4e4e7; background: #fafafa; padding: 20px 32px; display: flex; justify-content: space-between; font-size: 12px; color: #52525b; margin-top: 32px; }
+    footer { border-top: 1px solid ${escapeHtml(borderColor)}; background: ${escapeHtml(surface)}; padding: 20px 32px; display: flex; justify-content: space-between; font-size: 12px; color: ${escapeHtml(textMuted)}; margin-top: 32px; }
+    ${motionCss}
     @media (max-width: 768px) { .grid, .trust-badges, .featured-grid { grid-template-columns: repeat(2, 1fr); } }
     @media (max-width: 480px) { .grid, .trust-badges, .featured-grid { grid-template-columns: 1fr; } }
   </style>
@@ -1607,7 +1805,7 @@ export function generateStandaloneHtmlBundle(
   <header>
     <strong>${escapeHtml(doc.header.brandName)}</strong>
     <nav>${doc.header.navLinks.map((l) => `<a href="#${escapeHtml(l.toLowerCase())}">${escapeHtml(l)}</a>`).join('')}</nav>
-    <button type="button" id="bag" onclick="submitOrderWebhook()">Bag (0) · Checkout</button>
+    <button type="button" id="bag" onclick="submitOrderWebhook()" style="padding:8px 14px;border-radius:6px;border:1px solid ${escapeHtml(borderColor)};background:${escapeHtml(surface)};color:${escapeHtml(textPrimary)};font-weight:600;cursor:pointer;">Bag (0) · Checkout</button>
   </header>
   <main>
     ${orderedSectionsHtml}

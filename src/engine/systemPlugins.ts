@@ -371,10 +371,262 @@ export const SYSTEM_PRODUCT_CARD_PLUGIN: StorePlugin = {
 }`,
 };
 
+export const SYSTEM_TESTIMONIALS_GRID_PLUGIN: StorePlugin = {
+  id: 'sys-testimonials-grid',
+  name: 'Testimonials Grid',
+  version: '1.0.0',
+  author: 'Store Engine Core',
+  description: 'Verified buyer review cards with star ratings, photos, and product tags.',
+  category: 'Social Proof',
+  targetKind: 'section',
+  basePluginId: null,
+  isSystem: true,
+  isPublic: true,
+  downloadsCount: 940,
+  propsSchema: [
+    { key: 'title', label: 'Section Title', labelRu: 'Заголовок', type: 'text', defaultValue: 'Verified Client Reviews' },
+    { key: 'subtitle', label: 'Subtitle', labelRu: 'Подзаголовок', type: 'text', defaultValue: 'Rated 4.9/5 across 1,400+ studio orders' },
+    { key: 'columns', label: 'Columns', labelRu: 'Колонки', type: 'select', defaultValue: '3', options: [{ label: '3 Columns', value: '3' }, { label: '2 Columns', value: '2' }] },
+    { key: 'review1Author', label: 'Review 1 Author', labelRu: 'Автор 1', type: 'text', defaultValue: 'Anna K. · Berlin' },
+    { key: 'review1Quote', label: 'Review 1 Quote', labelRu: 'Отзыв 1', type: 'text', defaultValue: 'Architectural fit and remarkable material weight. Arrived in 48 hours.' },
+    { key: 'review2Author', label: 'Review 2 Author', labelRu: 'Автор 2', type: 'text', defaultValue: 'Marcus T. · Tokyo' },
+    { key: 'review2Quote', label: 'Review 2 Quote', labelRu: 'Отзыв 2', type: 'text', defaultValue: 'Clean silhouette and zero compromise on daily comfort.' },
+    { key: 'review3Author', label: 'Review 3 Author', labelRu: 'Автор 3', type: 'text', defaultValue: 'Sofia M. · Milan' },
+    { key: 'review3Quote', label: 'Review 3 Quote', labelRu: 'Отзыв 3', type: 'text', defaultValue: 'Packaging feels like an art gallery edition. Already ordered a second piece.' },
+  ],
+  defaultStyles: {},
+  sourceCode: `export default function TestimonialsGrid({ props }) {
+  const tokens = useThemeTokens();
+  const reviews = [
+    { author: props.review1Author || 'Anna K. · Berlin', quote: props.review1Quote || 'Remarkable craft.', tag: 'Verified Buyer', initials: 'AK' },
+    { author: props.review2Author || 'Marcus T. · Tokyo', quote: props.review2Quote || 'Clean silhouette.', tag: 'Verified Buyer', initials: 'MT' },
+    { author: props.review3Author || 'Sofia M. · Milan', quote: props.review3Quote || 'Gallery packaging.', tag: 'Verified Buyer', initials: 'SM' },
+  ];
+  const cols = Number(props.columns || 3);
+  return (
+    <div style={{ backgroundColor: tokens.surface || '#FFFFFF', borderColor: tokens.border || '#E4E4E7', borderRadius: (tokens.radiusScale ?? 10) + 'px', color: tokens.textPrimary || '#09090B' }} className="border p-5 space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 style={{ color: tokens.textPrimary || '#09090B' }} className="text-sm font-bold tracking-tight">{props.title || 'Verified Client Reviews'}</h2>
+        <span style={{ color: tokens.textMuted || '#71717A' }} className="text-[11px]">{props.subtitle || 'Rated 4.9/5'}</span>
+      </div>
+      <div style={{ gridTemplateColumns: 'repeat(' + cols + ', minmax(0, 1fr))' }} className="grid gap-3">
+        {reviews.map((r, i) => (
+          <div key={i} style={{ borderColor: tokens.border || '#E4E4E7', borderRadius: Math.max(4, (tokens.radiusScale ?? 10) - 2) + 'px' }} className="border p-3 flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-amber-500 text-xs">★★★★★</span>
+              <span style={{ color: tokens.textMuted || '#71717A' }} className="text-[10px] font-mono">{r.tag}</span>
+            </div>
+            <p style={{ color: tokens.textPrimary || '#18181B' }} className="text-xs leading-relaxed">"{r.quote}"</p>
+            <div className="flex items-center gap-2 mt-auto pt-1">
+              <span style={{ backgroundColor: tokens.primaryAction || '#18181B', color: tokens.primaryActionText || '#FFFFFF' }} className="w-6 h-6 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0">{r.initials}</span>
+              <span style={{ color: tokens.textMuted || '#52525B' }} className="text-[11px] font-medium truncate">{r.author}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}`,
+};
+
+export const SYSTEM_FAQ_ACCORDION_PLUGIN: StorePlugin = {
+  id: 'sys-faq-accordion',
+  name: 'FAQ Accordion',
+  version: '1.0.0',
+  author: 'Store Engine Core',
+  description: 'Interactive expandable Q&A section for sizing, shipping, and care details.',
+  category: 'Merchandising',
+  targetKind: 'section',
+  basePluginId: null,
+  isSystem: true,
+  isPublic: true,
+  downloadsCount: 860,
+  propsSchema: [
+    { key: 'heading', label: 'FAQ Heading', labelRu: 'Заголовок FAQ', type: 'text', defaultValue: 'Frequently Asked Questions' },
+    { key: 'q1', label: 'Question 1', labelRu: 'Вопрос 1', type: 'text', defaultValue: 'How fast is worldwide dispatch?' },
+    { key: 'a1', label: 'Answer 1', labelRu: 'Ответ 1', type: 'text', defaultValue: 'Orders placed before 15:00 CET ship the same business day with tracked express courier.' },
+    { key: 'q2', label: 'Question 2', labelRu: 'Вопрос 2', type: 'text', defaultValue: 'What is the return & exchange policy?' },
+    { key: 'a2', label: 'Answer 2', labelRu: 'Ответ 2', type: 'text', defaultValue: 'Complimentary 30-day size exchanges and returns in unworn studio packaging.' },
+    { key: 'q3', label: 'Question 3', labelRu: 'Вопрос 3', type: 'text', defaultValue: 'How do studio sizes fit?' },
+    { key: 'a3', label: 'Answer 3', labelRu: 'Ответ 3', type: 'text', defaultValue: 'True to EU/US architectural grading. Check the size guide inside each product view.' },
+  ],
+  defaultStyles: {},
+  sourceCode: `export default function FaqAccordion({ props }) {
+  const tokens = useThemeTokens();
+  const [openIdx, setOpenIdx] = useState(0);
+  const items = [
+    { q: props.q1 || 'How fast is dispatch?', a: props.a1 || 'Same-day dispatch.' },
+    { q: props.q2 || 'Return policy?', a: props.a2 || '30-day complimentary returns.' },
+    { q: props.q3 || 'How do sizes fit?', a: props.a3 || 'True to size.' },
+  ];
+  return (
+    <div style={{ backgroundColor: tokens.surface || '#FFFFFF', borderColor: tokens.border || '#E4E4E7', borderRadius: (tokens.radiusScale ?? 10) + 'px', color: tokens.textPrimary || '#09090B' }} className="border p-5 space-y-3">
+      <h2 style={{ color: tokens.textPrimary || '#09090B' }} className="text-sm font-bold tracking-tight">{props.heading || 'Frequently Asked Questions'}</h2>
+      <div className="space-y-2">
+        {items.map((item, idx) => {
+          const isOpen = openIdx === idx;
+          return (
+            <div key={idx} style={{ borderColor: tokens.border || '#E4E4E7', borderRadius: Math.max(4, (tokens.radiusScale ?? 10) - 2) + 'px' }} className="border overflow-hidden">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setOpenIdx(isOpen ? -1 : idx);
+                }}
+                style={{ color: tokens.textPrimary || '#09090B' }}
+                className="w-full px-3.5 py-2.5 flex items-center justify-between text-left text-xs font-semibold"
+              >
+                <span>{item.q}</span>
+                <span className="font-mono text-sm ml-2">{isOpen ? '−' : '+'}</span>
+              </button>
+              {isOpen ? (
+                <div style={{ color: tokens.textMuted || '#52525B', borderColor: tokens.border || '#E4E4E7' }} className="px-3.5 pb-3 pt-1 text-xs leading-relaxed border-t">
+                  {item.a}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}`,
+};
+
+export const SYSTEM_FLASH_BANNER_PLUGIN: StorePlugin = {
+  id: 'sys-flash-banner',
+  name: 'Flash Sale Timer',
+  version: '1.0.0',
+  author: 'Store Engine Core',
+  description: 'High-contrast promo banner with live countdown timer and CTA action.',
+  category: 'Marketing',
+  targetKind: 'section',
+  basePluginId: null,
+  isSystem: true,
+  isPublic: true,
+  downloadsCount: 1090,
+  propsSchema: [
+    { key: 'badgeText', label: 'Badge Label', labelRu: 'Бейдж акции', type: 'text', defaultValue: 'FLASH DROP' },
+    { key: 'headline', label: 'Headline', labelRu: 'Заголовок', type: 'text', defaultValue: 'Archive Capsule · 15% Off Ends Soon' },
+    { key: 'promoCode', label: 'Promo Code', labelRu: 'Промокод', type: 'text', defaultValue: 'KINETIC15' },
+    { key: 'minutesRemaining', label: 'Timer Minutes', labelRu: 'Минут на таймере', type: 'number', defaultValue: 90, min: 5, max: 720, step: 5 },
+    { key: 'ctaLabel', label: 'Button Text', labelRu: 'Текст кнопки', type: 'text', defaultValue: 'Shop Offer' },
+    { key: 'accentColor', label: 'Banner Accent', labelRu: 'Цвет акцента', type: 'color', defaultValue: '#DC2626' },
+  ],
+  defaultStyles: {},
+  sourceCode: `export default function FlashBanner({ props }) {
+  const tokens = useThemeTokens();
+  const { catalog } = useCatalog();
+  const initialSec = Math.max(60, Number(props.minutesRemaining || 90) * 60);
+  const [secLeft, setSecLeft] = useState(initialSec);
+
+  useEffect(() => {
+    setSecLeft(Math.max(60, Number(props.minutesRemaining || 90) * 60));
+  }, [props.minutesRemaining]);
+
+  useEffect(() => {
+    const t = setInterval(() => setSecLeft((s) => (s > 0 ? s - 1 : 0)), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const h = String(Math.floor(secLeft / 3600)).padStart(2, '0');
+  const m = String(Math.floor((secLeft % 3600) / 60)).padStart(2, '0');
+  const s = String(secLeft % 60).padStart(2, '0');
+  const accent = props.accentColor || tokens.primaryAction || '#DC2626';
+
+  return (
+    <div style={{ borderRadius: (tokens.radiusScale ?? 10) + 'px', borderColor: accent }} className="border-2 bg-zinc-950 text-white px-5 py-4 flex flex-wrap items-center justify-between gap-4">
+      <div className="space-y-1">
+        <div className="flex items-center gap-2">
+          <span style={{ backgroundColor: accent }} className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider text-white">
+            {props.badgeText || 'FLASH DROP'}
+          </span>
+          <span className="text-xs sm:text-sm font-bold">{props.headline || 'Archive Offer'}</span>
+        </div>
+        <div className="text-[11px] text-zinc-400">
+          Code: <span className="font-mono font-semibold text-white">{props.promoCode || 'KINETIC15'}</span>
+        </div>
+      </div>
+      <div className="flex items-center gap-3">
+        <div className="flex items-center gap-1 font-mono text-sm font-bold tabular-nums">
+          <span className="px-2 py-1 rounded bg-white/10">{h}</span>:
+          <span className="px-2 py-1 rounded bg-white/10">{m}</span>:
+          <span className="px-2 py-1 rounded bg-white/10 text-rose-400">{s}</span>
+        </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (catalog[0]) navigate('pdp', catalog[0].id);
+          }}
+          style={{ backgroundColor: accent }}
+          className="px-3.5 py-2 rounded-md text-xs font-semibold text-white hover:opacity-90"
+        >
+          {props.ctaLabel || 'Shop Offer'}
+        </button>
+      </div>
+    </div>
+  );
+}`,
+};
+
+export const SYSTEM_LOOKBOOK_BANNER_PLUGIN: StorePlugin = {
+  id: 'sys-lookbook-banner',
+  name: 'Lookbook Banner',
+  version: '1.0.0',
+  author: 'Store Engine Core',
+  description: 'Editorial full-bleed campaign banner with image backdrop and typography overlay.',
+  category: 'Merchandising',
+  targetKind: 'section',
+  basePluginId: null,
+  isSystem: true,
+  isPublic: true,
+  downloadsCount: 920,
+  propsSchema: [
+    { key: 'eyebrow', label: 'Eyebrow Tag', labelRu: 'Надзаголовок', type: 'text', defaultValue: 'SEASONAL LOOKBOOK · 04' },
+    { key: 'headline', label: 'Headline', labelRu: 'Заголовок', type: 'text', defaultValue: 'Tactile Form & Daylight Surfaces' },
+    { key: 'caption', label: 'Caption', labelRu: 'Описание', type: 'text', defaultValue: 'Explore limited sculptural editions crafted for everyday spaces.' },
+    { key: 'imageUrl', label: 'Image URL', labelRu: 'URL изображения', type: 'text', defaultValue: '/assets/stock/lookbook-editorial.jpg' },
+    { key: 'ctaLabel', label: 'CTA Label', labelRu: 'Текст кнопки', type: 'text', defaultValue: 'Explore Editorial' },
+  ],
+  defaultStyles: {},
+  sourceCode: `export default function LookbookBanner({ props }) {
+  const tokens = useThemeTokens();
+  const { catalog } = useCatalog();
+  const imgSrc = props.imageUrl || '/assets/stock/lookbook-editorial.jpg';
+  return (
+    <div style={{ borderRadius: (tokens.radiusScale ?? 10) + 'px', borderColor: tokens.border || '#E4E4E7' }} className="relative border overflow-hidden min-h-[210px] flex items-end">
+      <img src={imgSrc} alt={props.headline || 'Lookbook'} className="absolute inset-0 w-full h-full object-cover" />
+      <div style={{ background: 'linear-gradient(90deg, rgba(9,9,11,0.82) 0%, rgba(9,9,11,0.35) 60%, rgba(9,9,11,0.12) 100%)' }} className="absolute inset-0" />
+      <div className="relative z-10 p-6 max-w-md space-y-2 text-white">
+        <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-300">{props.eyebrow || 'LOOKBOOK'}</div>
+        <h2 className="text-lg sm:text-xl font-bold leading-tight">{props.headline || 'Editorial Capsule'}</h2>
+        <p className="text-xs text-zinc-200 leading-relaxed">{props.caption}</p>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (catalog[0]) navigate('pdp', catalog[0].id);
+          }}
+          style={{ backgroundColor: tokens.primaryAction || '#18181B', color: tokens.primaryActionText || '#FFFFFF' }}
+          className="mt-1 px-4 py-2 rounded-md text-xs font-semibold hover:opacity-90"
+        >
+          {props.ctaLabel || 'Explore Editorial'}
+        </button>
+      </div>
+    </div>
+  );
+}`,
+};
+
 export const SYSTEM_PLUGINS: StorePlugin[] = [
   SYSTEM_PROMO_TICKER_PLUGIN,
   SYSTEM_TRUST_BADGES_PLUGIN,
   SYSTEM_PRODUCT_CARD_PLUGIN,
+  SYSTEM_TESTIMONIALS_GRID_PLUGIN,
+  SYSTEM_FAQ_ACCORDION_PLUGIN,
+  SYSTEM_FLASH_BANNER_PLUGIN,
+  SYSTEM_LOOKBOOK_BANNER_PLUGIN,
 ];
 
 export const COMMUNITY_SEED_PLUGINS: StorePlugin[] = [

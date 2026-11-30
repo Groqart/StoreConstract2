@@ -85,6 +85,11 @@ interface TopBarProps {
   onOpenContentDrawer: () => void;
   onOpenByokSettings: () => void;
   onOpenMcpModal: () => void;
+  onOpenNewProject: () => void;
+  onQuickAiCopy: () => void;
+  onQuickAiPalette: () => void;
+  onQuickAiStyleBlock: () => void;
+  onOpenAiArchitectTab: () => void;
   hasByokKey: boolean;
   sseConnected: boolean;
 }
@@ -130,6 +135,11 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenContentDrawer,
   onOpenByokSettings,
   onOpenMcpModal,
+  onOpenNewProject,
+  onQuickAiCopy,
+  onQuickAiPalette,
+  onQuickAiStyleBlock,
+  onOpenAiArchitectTab,
   hasByokKey,
   sseConnected,
 }) => {
@@ -164,6 +174,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       id: 'File',
       label: tr(locale, 'menuFile'),
       items: [
+        { label: tr(locale, 'newProject'), icon: <Sparkles className="w-3.5 h-3.5 text-blue-400" />, action: onOpenNewProject },
         { label: tr(locale, 'importCsv'), icon: <Upload className="w-3.5 h-3.5" />, action: onOpenCsvImport },
         { label: tr(locale, 'exportJson'), icon: <Download className="w-3.5 h-3.5" />, action: onExportJson },
         { label: tr(locale, 'publishExport'), icon: <Rocket className="w-3.5 h-3.5" />, action: onOpenPublish },
@@ -440,7 +451,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {/* Zone 2: Breakpoints + Split View (Responsive / A/B) + Canvas Mode + AI Audit */}
+      {/* Zone 2: Breakpoints + Split View (Responsive / A/B) + Canvas Mode + AI */}
       <div className="flex items-center gap-1 shrink-0">
         <div
           role="group"
@@ -472,36 +483,40 @@ export const TopBar: React.FC<TopBarProps> = ({
               <Icon className="w-3.5 h-3.5" />
             </button>
           ))}
-          <span className="w-px h-3.5 bg-white/10 mx-0.5" />
-          <button
-            type="button"
-            aria-label="Split responsive view"
-            aria-pressed={splitView}
-            title="Compare Desktop+Mobile or A/B Snapshots"
-            onClick={onToggleSplitView}
-            className={`px-2 py-1 rounded-l transition-colors flex items-center gap-1 text-[11px] font-medium whitespace-nowrap ${
-              splitView
-                ? 'bg-blue-600/25 text-blue-300 border border-blue-500/35'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <Columns2 className="w-3.5 h-3.5" />
-            <span className="hidden 2xl:inline">
-              {splitView && splitMode === 'ab'
-                ? 'A/B'
-                : tr(locale, 'splitViewLabel')}
-            </span>
-          </button>
-          <button
-            type="button"
-            aria-label="Split view mode"
-            onClick={() => setOpenMenu(openMenu === 'split-mode' ? null : 'split-mode')}
-            className={`px-1 py-1 rounded-r transition-colors ${
-              splitView ? 'text-blue-300 bg-blue-600/15' : 'text-zinc-500 hover:text-zinc-200'
-            }`}
-          >
-            <ChevronDown className="w-3 h-3" />
-          </button>
+          {complexity === 'pro' && (
+            <>
+              <span className="w-px h-3.5 bg-white/10 mx-0.5" />
+              <button
+                type="button"
+                aria-label="Split responsive view"
+                aria-pressed={splitView}
+                title="Compare Desktop+Mobile or A/B Snapshots"
+                onClick={onToggleSplitView}
+                className={`px-2 py-1 rounded-l transition-colors flex items-center gap-1 text-[11px] font-medium whitespace-nowrap ${
+                  splitView
+                    ? 'bg-blue-600/25 text-blue-300 border border-blue-500/35'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Columns2 className="w-3.5 h-3.5" />
+                <span className="hidden 2xl:inline">
+                  {splitView && splitMode === 'ab'
+                    ? 'A/B'
+                    : tr(locale, 'splitViewLabel')}
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-label="Split view mode"
+                onClick={() => setOpenMenu(openMenu === 'split-mode' ? null : 'split-mode')}
+                className={`px-1 py-1 rounded-r transition-colors ${
+                  splitView ? 'text-blue-300 bg-blue-600/15' : 'text-zinc-500 hover:text-zinc-200'
+                }`}
+              >
+                <ChevronDown className="w-3 h-3" />
+              </button>
+            </>
+          )}
 
           {openMenu === 'split-mode' && (
             <div className="absolute right-0 top-full mt-1 w-44 bg-[#1A1E26] border border-white/12 rounded-lg shadow-xl py-1 z-50">
@@ -553,171 +568,266 @@ export const TopBar: React.FC<TopBarProps> = ({
           >
             {tr(locale, 'design')}
           </button>
-          <button
-            type="button"
-            onClick={() => onCanvasModeChange('heatmap')}
-            className={`px-2 py-1 rounded font-medium flex items-center gap-1 transition-colors whitespace-nowrap ${
-              canvasMode === 'heatmap'
-                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <Flame className="w-3.5 h-3.5" />
-            <span>{tr(locale, 'heatmap')}</span>
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={onOpenAiAudit}
-          className="px-2 py-1.5 rounded-md bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/35 text-violet-200 text-xs font-medium flex items-center gap-1 transition-colors whitespace-nowrap"
-        >
-          <Sparkles className="w-3.5 h-3.5 text-violet-300" />
-          <span>{tr(locale, 'aiAudit')}</span>
-        </button>
-
-        <div className="flex items-center bg-[#0D0F13] border border-white/[0.08] rounded-md p-0.5">
-          <button
-            type="button"
-            data-testid="open-byok-settings-btn"
-            aria-label={tr(locale, 'aiProviderSettingsBtn')}
-            title={tr(locale, 'aiSettingsTitle')}
-            onClick={onOpenByokSettings}
-            className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 whitespace-nowrap transition-colors ${
-              hasByokKey
-                ? 'bg-emerald-500/20 text-emerald-300'
-                : 'text-zinc-300 hover:bg-white/[0.06]'
-            }`}
-          >
-            <KeyRound className="w-3 h-3 text-emerald-400" />
-            <span className="hidden 2xl:inline">{tr(locale, 'aiProviderSettingsBtn')}</span>
-            <span className="2xl:hidden">AI</span>
-          </button>
-          <span className="w-px h-3.5 bg-white/10 mx-0.5" />
-          <button
-            type="button"
-            data-testid="open-mcp-modal-btn"
-            aria-label={tr(locale, 'mcpConnectBtn')}
-            title={tr(locale, 'mcpConfigTitle')}
-            onClick={onOpenMcpModal}
-            className="px-2 py-1 rounded text-[11px] font-medium text-sky-300 hover:bg-white/[0.06] flex items-center gap-1 whitespace-nowrap transition-colors"
-          >
-            <PlugZap className="w-3 h-3" />
-            <span>MCP</span>
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                sseConnected ? 'bg-emerald-400' : 'bg-amber-400'
+          {complexity === 'pro' && (
+            <button
+              type="button"
+              onClick={() => onCanvasModeChange('heatmap')}
+              className={`px-2 py-1 rounded font-medium flex items-center gap-1 transition-colors whitespace-nowrap ${
+                canvasMode === 'heatmap'
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                  : 'text-zinc-400 hover:text-zinc-200'
               }`}
-            />
-          </button>
-        </div>
-
-        {/* UE5 Workspace Layouts & Panel Toggles */}
-        <div className="relative flex items-center bg-[#0D0F13] border border-white/[0.08] rounded-md p-0.5">
-          <button
-            type="button"
-            data-testid="toggle-left-sidebar-btn"
-            aria-label={tr(locale, 'toggleLeftSidebar')}
-            aria-pressed={!leftSidebarCollapsed}
-            title={`${tr(locale, 'toggleLeftSidebar')} (Ctrl+B)`}
-            onClick={onToggleLeftSidebar}
-            className={`p-1 rounded transition-colors ${
-              !leftSidebarCollapsed ? 'text-zinc-200 bg-white/[0.07]' : 'text-zinc-500 hover:text-zinc-200'
-            }`}
-          >
-            <PanelLeft className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            data-testid="toggle-bottom-dock-btn"
-            aria-label={tr(locale, 'toggleBottomDock')}
-            aria-pressed={bottomDockOpen}
-            title={`${tr(locale, 'toggleBottomDock')} (Ctrl+~)`}
-            onClick={onToggleBottomDock}
-            className={`p-1 rounded transition-colors ${
-              bottomDockOpen ? 'text-blue-300 bg-blue-600/20' : 'text-zinc-500 hover:text-zinc-200'
-            }`}
-          >
-            <PanelBottom className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            data-testid="toggle-right-sidebar-btn"
-            aria-label={tr(locale, 'toggleRightSidebar')}
-            aria-pressed={!rightSidebarCollapsed}
-            title={`${tr(locale, 'toggleRightSidebar')} (Ctrl+I)`}
-            onClick={onToggleRightSidebar}
-            className={`p-1 rounded transition-colors ${
-              !rightSidebarCollapsed ? 'text-zinc-200 bg-white/[0.07]' : 'text-zinc-500 hover:text-zinc-200'
-            }`}
-          >
-            <PanelRight className="w-3.5 h-3.5" />
-          </button>
-          <span className="w-px h-3.5 bg-white/10 mx-0.5" />
-          <button
-            type="button"
-            data-testid="workspace-layout-btn"
-            aria-label="Workspace layout preset"
-            onClick={() => setOpenMenu(openMenu === 'layouts' ? null : 'layouts')}
-            className="px-2 py-1 rounded text-[11px] font-medium text-zinc-200 hover:bg-white/[0.06] flex items-center gap-1 whitespace-nowrap"
-          >
-            <LayoutGrid className="w-3 h-3 text-sky-400" />
-            <span className="hidden 2xl:inline">
-              {workspaceLayout === 'plugin-dev'
-                ? tr(locale, 'layoutPluginDev')
-                : workspaceLayout === 'clean-canvas'
-                  ? tr(locale, 'layoutCleanCanvas')
-                  : tr(locale, 'layoutDefault')}
-            </span>
-            <ChevronDown className="w-3 h-3 text-zinc-400" />
-          </button>
-
-          {openMenu === 'layouts' && (
-            <div
-              data-testid="workspace-layout-menu"
-              className="absolute right-0 top-full mt-1 w-48 bg-[#1A1E26] border border-white/12 rounded-lg shadow-xl py-1 z-50"
             >
-              {(
-                [
-                  { id: 'default', label: tr(locale, 'layoutDefault'), desc: 'All panels open' },
-                  { id: 'plugin-dev', label: tr(locale, 'layoutPluginDev'), desc: 'IDE + Output Log dock' },
-                  { id: 'clean-canvas', label: tr(locale, 'layoutCleanCanvas'), desc: 'Focus Viewport' },
-                ] as const
-              ).map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  data-testid={`layout-preset-${preset.id}`}
-                  onClick={() => {
-                    onWorkspaceLayoutChange(preset.id);
-                    setOpenMenu(null);
-                  }}
-                  className={`w-full px-3 py-1.5 text-left text-xs flex flex-col transition-colors ${
-                    workspaceLayout === preset.id
-                      ? 'bg-blue-600/25 text-white'
-                      : 'text-zinc-300 hover:bg-white/[0.06]'
-                  }`}
-                >
-                  <span className="font-medium">{preset.label}</span>
-                  <span className="text-[10px] text-zinc-400">{preset.desc}</span>
-                </button>
-              ))}
-              <div className="my-1 border-t border-white/[0.08]" />
-              <button
-                type="button"
-                data-testid="menu-open-content-drawer-btn"
-                onClick={() => {
-                  onOpenContentDrawer();
-                  setOpenMenu(null);
-                }}
-                className="w-full px-3 py-1.5 text-left text-xs flex items-center justify-between text-sky-300 hover:bg-white/[0.06]"
-              >
-                <span>{tr(locale, 'contentDrawerBtn')}</span>
-                <span className="text-[10px] font-mono text-zinc-400">Ctrl+Space</span>
-              </button>
-            </div>
+              <Flame className="w-3.5 h-3.5" />
+              <span>{tr(locale, 'heatmap')}</span>
+            </button>
           )}
         </div>
+
+        {complexity === 'lite' ? (
+          <div className="relative">
+            <button
+              type="button"
+              data-testid="lite-ai-assistant-btn"
+              onClick={() => setOpenMenu(openMenu === 'lite-ai' ? null : 'lite-ai')}
+              className="px-2.5 py-1.5 rounded-md bg-violet-600/25 hover:bg-violet-600/35 border border-violet-500/40 text-violet-100 text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-violet-300" />
+              <span>{tr(locale, 'aiAssistantBtn')}</span>
+              <ChevronDown className="w-3 h-3 text-violet-300" />
+            </button>
+
+            {openMenu === 'lite-ai' && (
+              <div
+                data-testid="lite-ai-assistant-menu"
+                className="absolute right-0 top-full mt-1 w-64 bg-[#1A1E26] border border-white/12 rounded-xl shadow-2xl p-2 z-50 space-y-1"
+              >
+                <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-violet-300">
+                  {tr(locale, 'aiDesignerTitle')}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onQuickAiCopy();
+                    setOpenMenu(null);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs text-zinc-100 hover:bg-violet-600/25 flex items-center gap-2"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                  <span>{tr(locale, 'aiDesignCopyBtn')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onQuickAiPalette();
+                    setOpenMenu(null);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs text-zinc-100 hover:bg-blue-600/25 flex items-center gap-2"
+                >
+                  <Layers className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                  <span>{tr(locale, 'aiDesignPaletteBtn')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onQuickAiStyleBlock();
+                    setOpenMenu(null);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs text-zinc-100 hover:bg-emerald-600/25 flex items-center gap-2"
+                >
+                  <Plus className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>{tr(locale, 'aiDesignBlockBtn')}</span>
+                </button>
+                <div className="my-1 border-t border-white/[0.08]" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenAiAudit();
+                    setOpenMenu(null);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs text-zinc-300 hover:bg-white/[0.06] flex items-center justify-between"
+                >
+                  <span>{tr(locale, 'aiAudit')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenAiArchitectTab();
+                    setOpenMenu(null);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs text-zinc-300 hover:bg-white/[0.06]"
+                >
+                  {tr(locale, 'dockTabAiArchitect')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenByokSettings();
+                    setOpenMenu(null);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-[11px] text-emerald-300 hover:bg-white/[0.06] flex items-center gap-1.5"
+                >
+                  <KeyRound className="w-3 h-3" />
+                  <span>{tr(locale, 'aiProviderSettingsBtn')}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={onOpenAiAudit}
+              className="px-2 py-1.5 rounded-md bg-violet-600/20 hover:bg-violet-600/30 border border-violet-500/35 text-violet-200 text-xs font-medium flex items-center gap-1 transition-colors whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-violet-300" />
+              <span>{tr(locale, 'aiAudit')}</span>
+            </button>
+
+            <div className="flex items-center bg-[#0D0F13] border border-white/[0.08] rounded-md p-0.5">
+              <button
+                type="button"
+                data-testid="open-byok-settings-btn"
+                aria-label={tr(locale, 'aiProviderSettingsBtn')}
+                title={tr(locale, 'aiSettingsTitle')}
+                onClick={onOpenByokSettings}
+                className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 whitespace-nowrap transition-colors ${
+                  hasByokKey
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : 'text-zinc-300 hover:bg-white/[0.06]'
+                }`}
+              >
+                <KeyRound className="w-3 h-3 text-emerald-400" />
+                <span className="hidden 2xl:inline">{tr(locale, 'aiProviderSettingsBtn')}</span>
+                <span className="2xl:hidden">AI</span>
+              </button>
+              <span className="w-px h-3.5 bg-white/10 mx-0.5" />
+              <button
+                type="button"
+                data-testid="open-mcp-modal-btn"
+                aria-label={tr(locale, 'mcpConnectBtn')}
+                title={tr(locale, 'mcpConfigTitle')}
+                onClick={onOpenMcpModal}
+                className="px-2 py-1 rounded text-[11px] font-medium text-sky-300 hover:bg-white/[0.06] flex items-center gap-1 whitespace-nowrap transition-colors"
+              >
+                <PlugZap className="w-3 h-3" />
+                <span>MCP</span>
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    sseConnected ? 'bg-emerald-400' : 'bg-amber-400'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* UE5 Workspace Layouts & Panel Toggles */}
+            <div className="relative flex items-center bg-[#0D0F13] border border-white/[0.08] rounded-md p-0.5">
+              <button
+                type="button"
+                data-testid="toggle-left-sidebar-btn"
+                aria-label={tr(locale, 'toggleLeftSidebar')}
+                aria-pressed={!leftSidebarCollapsed}
+                title={`${tr(locale, 'toggleLeftSidebar')} (Ctrl+B)`}
+                onClick={onToggleLeftSidebar}
+                className={`p-1 rounded transition-colors ${
+                  !leftSidebarCollapsed ? 'text-zinc-200 bg-white/[0.07]' : 'text-zinc-500 hover:text-zinc-200'
+                }`}
+              >
+                <PanelLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                data-testid="toggle-bottom-dock-btn"
+                aria-label={tr(locale, 'toggleBottomDock')}
+                aria-pressed={bottomDockOpen}
+                title={`${tr(locale, 'toggleBottomDock')} (Ctrl+~)`}
+                onClick={onToggleBottomDock}
+                className={`p-1 rounded transition-colors ${
+                  bottomDockOpen ? 'text-blue-300 bg-blue-600/20' : 'text-zinc-500 hover:text-zinc-200'
+                }`}
+              >
+                <PanelBottom className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                data-testid="toggle-right-sidebar-btn"
+                aria-label={tr(locale, 'toggleRightSidebar')}
+                aria-pressed={!rightSidebarCollapsed}
+                title={`${tr(locale, 'toggleRightSidebar')} (Ctrl+I)`}
+                onClick={onToggleRightSidebar}
+                className={`p-1 rounded transition-colors ${
+                  !rightSidebarCollapsed ? 'text-zinc-200 bg-white/[0.07]' : 'text-zinc-500 hover:text-zinc-200'
+                }`}
+              >
+                <PanelRight className="w-3.5 h-3.5" />
+              </button>
+              <span className="w-px h-3.5 bg-white/10 mx-0.5" />
+              <button
+                type="button"
+                data-testid="workspace-layout-btn"
+                aria-label="Workspace layout preset"
+                onClick={() => setOpenMenu(openMenu === 'layouts' ? null : 'layouts')}
+                className="px-2 py-1 rounded text-[11px] font-medium text-zinc-200 hover:bg-white/[0.06] flex items-center gap-1 whitespace-nowrap"
+              >
+                <LayoutGrid className="w-3 h-3 text-sky-400" />
+                <span className="hidden 2xl:inline">
+                  {workspaceLayout === 'plugin-dev'
+                    ? tr(locale, 'layoutPluginDev')
+                    : workspaceLayout === 'clean-canvas'
+                      ? tr(locale, 'layoutCleanCanvas')
+                      : tr(locale, 'layoutDefault')}
+                </span>
+                <ChevronDown className="w-3 h-3 text-zinc-400" />
+              </button>
+
+              {openMenu === 'layouts' && (
+                <div
+                  data-testid="workspace-layout-menu"
+                  className="absolute right-0 top-full mt-1 w-48 bg-[#1A1E26] border border-white/12 rounded-lg shadow-xl py-1 z-50"
+                >
+                  {(
+                    [
+                      { id: 'default', label: tr(locale, 'layoutDefault'), desc: 'All panels open' },
+                      { id: 'plugin-dev', label: tr(locale, 'layoutPluginDev'), desc: 'IDE + Output Log dock' },
+                      { id: 'clean-canvas', label: tr(locale, 'layoutCleanCanvas'), desc: 'Focus Viewport' },
+                    ] as const
+                  ).map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      data-testid={`layout-preset-${preset.id}`}
+                      onClick={() => {
+                        onWorkspaceLayoutChange(preset.id);
+                        setOpenMenu(null);
+                      }}
+                      className={`w-full px-3 py-1.5 text-left text-xs flex flex-col transition-colors ${
+                        workspaceLayout === preset.id
+                          ? 'bg-blue-600/25 text-white'
+                          : 'text-zinc-300 hover:bg-white/[0.06]'
+                      }`}
+                    >
+                      <span className="font-medium">{preset.label}</span>
+                      <span className="text-[10px] text-zinc-400">{preset.desc}</span>
+                    </button>
+                  ))}
+                  <div className="my-1 border-t border-white/[0.08]" />
+                  <button
+                    type="button"
+                    data-testid="menu-open-content-drawer-btn"
+                    onClick={() => {
+                      onOpenContentDrawer();
+                      setOpenMenu(null);
+                    }}
+                    className="w-full px-3 py-1.5 text-left text-xs flex items-center justify-between text-sky-300 hover:bg-white/[0.06]"
+                  >
+                    <span>{tr(locale, 'contentDrawerBtn')}</span>
+                    <span className="text-[10px] font-mono text-zinc-400">Ctrl+Space</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        )}
       </div>
 
       {/* Zone 3: Cloud Sync + Locale RU/EN + Preview + Lite/Pro + Publish + Profile */}

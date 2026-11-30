@@ -116,7 +116,7 @@ function extractBearerOrQueryToken(req: express.Request): string | undefined {
 
 async function createServer() {
   const app = express();
-  app.use(express.json({ limit: '4mb' }));
+  app.use(express.json({ limit: '12mb' }));
 
   // Sync authenticated user profile into PostgreSQL
   app.post('/api/auth/sync', requireAuth, async (req: AuthenticatedRequest, res) => {
@@ -313,7 +313,21 @@ async function createServer() {
         : Array.isArray(plugins)
           ? plugins
           : [];
-      const pluginsToBundle = rawPlugins.filter((p) => !p.isSystem);
+      const referencedPluginIds = new Set<string>();
+      for (const secId of doc.pageOrder ?? []) {
+        const node = doc.nodes?.[secId];
+        if (node?.visible && node.kind === 'custom-plugin' && node.pluginId) {
+          referencedPluginIds.add(node.pluginId);
+        }
+      }
+      for (const card of Object.values(doc.cards ?? {})) {
+        if (card.pluginId && card.pluginId !== 'sys-product-card') {
+          referencedPluginIds.add(card.pluginId);
+        }
+      }
+      const pluginsToBundle = rawPlugins.filter(
+        (p) => !p.isSystem || referencedPluginIds.has(p.id),
+      );
       const bundleResult = await compilePluginsWithEsbuild(pluginsToBundle);
       const html = generateIsolatedPublishedHtml({
         slug: cleanSlug,
@@ -404,6 +418,12 @@ async function createServer() {
     }
 
     return res.status(404).send(`<!doctype html><html><body style="font-family:system-ui;padding:48px;text-align:center;"><h1>Store "${slug}" not published yet</h1><p>Click <strong>Publish</strong> inside Store Engine 2.0 to compile and deploy this storefront.</p></body></html>`);
+  });
+
+  app.get('/api/ai/status', (_req, res) => {
+    return res.json({
+      serverKeyConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    });
   });
 
   // Milestone 1: Unified BYOK AI Router (Gemini, OpenAI, Anthropic, OpenRouter)

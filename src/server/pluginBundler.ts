@@ -1,7 +1,15 @@
 import * as esbuild from 'esbuild';
 import { getArtworkSvgString } from '../engine/artworkSvg.ts';
-import { normalizePluginModuleCode, validatePluginCodeSecurity } from '../engine/pluginEngine.ts';
-import { buildSchemaOrgJsonLd, resolveGridCards } from '../engine/storeEngine.ts';
+import {
+  injectInfiniteLoopGuard,
+  normalizePluginModuleCode,
+  validatePluginCodeSecurity,
+} from '../engine/pluginEngine.ts';
+import {
+  buildSchemaOrgJsonLd,
+  resolveCardDisplayFields,
+  resolveGridCards,
+} from '../engine/storeEngine.ts';
 import type { ProductSku, StoreDocument, StorePlugin } from '../engine/types.ts';
 
 export interface EsbuildPluginArtifact {
@@ -44,7 +52,8 @@ export async function compilePluginsWithEsbuild(
       target: 'es2020',
     });
 
-    const compiledFnBody = `window.__STORE_PLUGIN_EXPORT__ = null;\n${transformed.code}\nvar __resolvedPlugin__ = window.__STORE_PLUGIN_EXPORT__; window.__STORE_PLUGIN_EXPORT__ = null; return __resolvedPlugin__;`;
+    const guardedCode = injectInfiniteLoopGuard(transformed.code);
+    const compiledFnBody = `window.__STORE_PLUGIN_EXPORT__ = null;\n${guardedCode}\nvar __resolvedPlugin__ = window.__STORE_PLUGIN_EXPORT__; window.__STORE_PLUGIN_EXPORT__ = null; return __resolvedPlugin__;`;
     artifacts[plugin.id] = {
       id: plugin.id,
       name: plugin.name,
@@ -194,6 +203,85 @@ function buildIsolatedPluginIframeSrcDoc(): string {
 </style>
 <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script>
+  function __createMiniReactShim() {
+    var hooks = [];
+    var hookIdx = 0;
+    var rootEl = null;
+    var rootFactory = null;
+    function rerender() {
+      if (!rootEl || !rootFactory) return;
+      hookIdx = 0;
+      rootEl.innerHTML = '';
+      var tree = rootFactory();
+      if (tree) rootEl.appendChild(renderNode(tree));
+    }
+    function renderNode(node) {
+      if (node === null || node === undefined || node === false || node === true) return document.createTextNode('');
+      if (typeof node === 'string' || typeof node === 'number') return document.createTextNode(String(node));
+      if (Array.isArray(node)) {
+        var frag = document.createDocumentFragment();
+        node.forEach(function(c) { frag.appendChild(renderNode(c)); });
+        return frag;
+      }
+      if (node.type === '__FRAG__') {
+        var f = document.createDocumentFragment();
+        (node.children || []).forEach(function(c) { f.appendChild(renderNode(c)); });
+        return f;
+      }
+      if (typeof node.type === 'function') {
+        return renderNode(node.type(Object.assign({}, node.props, { children: node.children })));
+      }
+      var el = document.createElement(node.type || 'div');
+      var props = node.props || {};
+      Object.keys(props).forEach(function(k) {
+        if (k === 'children' || k === 'key' || k === 'ref') return;
+        var val = props[k];
+        if (k === 'dangerouslySetInnerHTML' && val && val.__html) { el.innerHTML = val.__html; return; }
+        if (k === 'className') { el.setAttribute('class', val || ''); return; }
+        if (k === 'style' && val && typeof val === 'object') { Object.assign(el.style, val); return; }
+        if (k.indexOf('on') === 0 && typeof val === 'function') { el.addEventListener(k.slice(2).toLowerCase(), val); return; }
+        if (typeof val === 'boolean') { if (val) el.setAttribute(k, ''); return; }
+        if (val !== undefined && val !== null) el.setAttribute(k, String(val));
+      });
+      (node.children || []).forEach(function(c) { el.appendChild(renderNode(c)); });
+      return el;
+    }
+    function createElement(type, props) {
+      var children = [];
+      for (var i = 2; i < arguments.length; i++) children.push(arguments[i]);
+      return { type: type, props: props || {}, children: children };
+    }
+    return {
+      React: {
+        createElement: createElement,
+        Fragment: '__FRAG__',
+        useState: function(init) {
+          var idx = hookIdx++;
+          if (!(idx in hooks)) hooks[idx] = typeof init === 'function' ? init() : init;
+          var setState = function(next) {
+            hooks[idx] = typeof next === 'function' ? next(hooks[idx]) : next;
+            rerender();
+          };
+          return [hooks[idx], setState];
+        },
+        useEffect: function(fn) { setTimeout(function() { try { fn(); } catch(e){} }, 0); },
+        useMemo: function(fn) { return fn(); }
+      },
+      ReactDOM: {
+        createRoot: function(container) {
+          rootEl = container;
+          return {
+            render: function(vdom) {
+              rootFactory = function() { return vdom; };
+              rerender();
+            }
+          };
+        }
+      }
+    };
+  }
+</script>
 </head>
 <body>
 <div id="plugin-root"></div>
@@ -204,8 +292,9 @@ function buildIsolatedPluginIframeSrcDoc(): string {
     if (!msg || msg.type !== 'INIT_PLUGIN' || hydrated) return;
     hydrated = true;
     try {
-      var React = window.React;
-      var ReactDOM = window.ReactDOM;
+      var shim = (!window.React || !window.ReactDOM) ? __createMiniReactShim() : null;
+      var React = window.React || shim.React;
+      var ReactDOM = window.ReactDOM || shim.ReactDOM;
       var useState = React.useState;
       var useEffect = React.useEffect;
       var useMemo = React.useMemo;
@@ -312,6 +401,7 @@ export function generateIsolatedPublishedHtml(params: {
 
   const cardsHtml = resolvedItems
     .map(({ cardId, card, sku }) => {
+      const display = resolveCardDisplayFields(card, sku);
       const customPluginId =
         card.pluginId && card.pluginId !== 'sys-product-card' ? card.pluginId : null;
       if (customPluginId && bundleResult.artifacts[customPluginId]) {
@@ -323,22 +413,22 @@ export function generateIsolatedPublishedHtml(params: {
           skuId: sku.id,
         });
         return `<div class="isolated-plugin-card" data-slot="${escapeHtml(slotId)}">
-          <iframe id="iframe-${escapeHtml(slotId)}" sandbox="allow-scripts" srcdoc="${iframeSrcDoc}" title="${escapeHtml(sku.title)} plugin" style="width:100%;height:290px;border:0;border-radius:10px;overflow:hidden;"></iframe>
+          <iframe id="iframe-${escapeHtml(slotId)}" sandbox="allow-scripts" srcdoc="${iframeSrcDoc}" title="${escapeHtml(display.title)} plugin" style="width:100%;height:290px;border:0;border-radius:10px;overflow:hidden;"></iframe>
         </div>`;
       }
 
       const variants = sku.variants ?? [];
       const firstVariant = variants[0];
-      const basePrice = sku.price + (firstVariant?.priceDelta ?? 0);
+      const basePrice = display.price + (firstVariant?.priceDelta ?? 0);
       const artHtml = sku.customImageUrl
-        ? `<img src="${escapeHtml(sku.customImageUrl)}" alt="${escapeHtml(sku.title)}" style="max-height:100%;max-width:100%;object-fit:contain;" />`
+        ? `<img src="${escapeHtml(sku.customImageUrl)}" alt="${escapeHtml(display.title)}" style="max-height:100%;max-width:100%;object-fit:contain;" />`
         : getArtworkSvgString(firstVariant?.artworkId ?? sku.artworkId);
 
-      return `<article class="card" data-card="${escapeHtml(cardId)}" data-price="${basePrice.toFixed(2)}" data-size="${escapeHtml(sku.sizes[0] ?? 'One Size')}" data-variant="${escapeHtml(firstVariant?.name ?? 'Default')}">
+      return `<article class="card motion-item" data-card="${escapeHtml(cardId)}" data-price="${basePrice.toFixed(2)}" data-size="${escapeHtml(sku.sizes[0] ?? 'One Size')}" data-variant="${escapeHtml(firstVariant?.name ?? 'Default')}">
         <div class="thumb">${artHtml}</div>
-        <div class="meta">${escapeHtml(sku.category)}</div>
-        <h3>${escapeHtml(sku.title)}</h3>
-        <div class="price" id="price-${escapeHtml(cardId)}">$${basePrice.toFixed(2)}${sku.compareAtPrice ? ` <s>$${sku.compareAtPrice.toFixed(2)}</s>` : ''}</div>
+        <div class="meta">${escapeHtml(display.category)}</div>
+        <h3>${escapeHtml(display.title)}</h3>
+        <div class="price" id="price-${escapeHtml(cardId)}">$${basePrice.toFixed(2)}${display.compareAtPrice ? ` <s>$${display.compareAtPrice.toFixed(2)}</s>` : ''}</div>
         <button type="button" class="cta" ${sku.stock === 0 ? 'disabled' : ''} onclick="addToBag('${escapeHtml(sku.id)}', '${escapeHtml(sku.sizes[0] ?? 'One Size')}')">${sku.stock === 0 ? 'Sold Out' : escapeHtml(card.buttonLabel || 'Add to Cart')}</button>
       </article>`;
     })
@@ -348,10 +438,13 @@ export function generateIsolatedPublishedHtml(params: {
     ? `<div class="promo-ticker" style="background:${doc.promoTicker.bgColor};color:${doc.promoTicker.textColor}">${escapeHtml(doc.promoTicker.text)}</div>`
     : '';
 
-  const heroHtml = `<section class="hero">
-      <h1>${escapeHtml(doc.hero.headline)}</h1>
-      <p>${escapeHtml(doc.hero.subtitle)}</p>
-      <button type="button" class="cta" style="width:auto;padding:10px 18px;background:${doc.hero.ctaBg}">${escapeHtml(doc.hero.ctaLabel)}</button>
+  const heroHtml = `<section class="hero motion-item" style="background:${escapeHtml(doc.hero.accentCardBg || '#f4f4f5')};border:1px solid ${escapeHtml(doc.themeTokens.border)};display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;">
+      <div style="flex:1 1 320px;">
+        <h1 style="margin:0 0 8px;">${escapeHtml(doc.hero.headline)}</h1>
+        <p style="margin:0;color:${escapeHtml(doc.themeTokens.textMuted || '#52525b')};">${escapeHtml(doc.hero.subtitle)}</p>
+        <button type="button" class="cta" style="width:auto;margin-top:16px;padding:10px 18px;background:${escapeHtml(doc.hero.ctaBg || doc.themeTokens.primaryAction)};color:${escapeHtml(doc.themeTokens.primaryActionText)}">${escapeHtml(doc.hero.ctaLabel)}</button>
+      </div>
+      ${doc.hero.heroImageUrl ? `<img src="${escapeHtml(doc.hero.heroImageUrl)}" alt="${escapeHtml(doc.hero.headline)}" style="width:240px;height:165px;object-fit:cover;border-radius:10px;border:1px solid ${escapeHtml(doc.themeTokens.border)};" />` : ''}
     </section>`;
 
   const trustBadgesHtml = `<section class="trust-badges">${doc.trustBadges.items
@@ -407,35 +500,56 @@ export function generateIsolatedPublishedHtml(params: {
     ? `<footer><strong>${escapeHtml(doc.header.brandName)}</strong><span>${escapeHtml(doc.footer.copyright)}</span></footer>`
     : '';
 
+  const canvasBg = doc.themeTokens.canvasBg || '#FFFFFF';
+  const textPrimary = doc.themeTokens.textPrimary || '#18181B';
+  const textMuted = doc.themeTokens.textMuted || '#71717A';
+  const surface = doc.themeTokens.surface || '#FFFFFF';
+  const borderColor = doc.themeTokens.border || '#E4E4E7';
+  const ogTitle = doc.ogTitle || doc.header.brandName;
+  const ogDesc = doc.ogDescription || doc.hero.subtitle;
+  const motionCss =
+    doc.themeTokens.motionPreset === 'editorial'
+      ? `@keyframes motionFadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+    .motion-item { animation: motionFadeUp 0.65s cubic-bezier(0.22, 1, 0.36, 1) both; }`
+      : doc.themeTokens.motionPreset === 'subtle'
+        ? `@keyframes motionFadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    .motion-item { animation: motionFadeIn 0.35s ease-out both; }`
+        : '';
+
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>${escapeHtml(doc.header.brandName)} — Published Storefront (${escapeHtml(slug)})</title>${schemaTag}
+  <title>${escapeHtml(doc.header.brandName)} — Published Storefront (${escapeHtml(slug)})</title>
+  <meta name="description" content="${escapeHtml(ogDesc)}" />
+  <meta property="og:title" content="${escapeHtml(ogTitle)}" />
+  <meta property="og:description" content="${escapeHtml(ogDesc)}" />
+  <meta property="og:type" content="website" />${schemaTag}
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #fff; color: #18181b; }
+    body { font-family: ${escapeHtml(doc.themeTokens.fontBody)}, system-ui, -apple-system, sans-serif; margin: 0; background: ${escapeHtml(canvasBg)}; color: ${escapeHtml(textPrimary)}; }
     .promo-ticker { padding: 8px 16px; text-align: center; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
-    header { display: flex; justify-content: space-between; align-items: center; padding: 16px 32px; border-bottom: 1px solid #e4e4e7; }
-    nav { display: flex; gap: 20px; font-size: 13px; color: #52525b; }
+    header { display: flex; justify-content: space-between; align-items: center; padding: 16px 32px; border-bottom: 1px solid ${escapeHtml(borderColor)}; background: ${escapeHtml(canvasBg)}; }
+    nav { display: flex; gap: 20px; font-size: 13px; color: ${escapeHtml(textMuted)}; }
     nav a { color: inherit; text-decoration: none; }
     main { max-width: 1120px; margin: 0 auto; padding: 32px 24px; display: flex; flex-direction: column; gap: 24px; }
-    .hero { background: #f4f4f5; border-radius: 12px; padding: 36px; }
-    .trust-badges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; background: #fafafa; border: 1px solid #e4e4e7; border-radius: 10px; padding: 16px; }
-    .featured { background: #fafafa; border: 1px solid #e4e4e7; border-radius: 10px; padding: 20px; }
+    .hero { border-radius: ${doc.themeTokens.radiusScale}px; padding: 36px; }
+    .trust-badges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; background: ${escapeHtml(surface)}; border: 1px solid ${escapeHtml(borderColor)}; border-radius: ${doc.themeTokens.radiusScale}px; padding: 16px; }
+    .featured { background: ${escapeHtml(surface)}; border: 1px solid ${escapeHtml(borderColor)}; border-radius: ${doc.themeTokens.radiusScale}px; padding: 20px; }
     .featured-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; }
-    .featured-item { display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid #e4e4e7; border-radius: 8px; padding: 10px; font-size: 12px; }
-    .mini-thumb { width: 48px; height: 48px; background: #f4f4f5; border-radius: 6px; padding: 4px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .featured-item { display: flex; align-items: center; gap: 10px; background: ${escapeHtml(canvasBg)}; border: 1px solid ${escapeHtml(borderColor)}; border-radius: 8px; padding: 10px; font-size: 12px; }
+    .mini-thumb { width: 48px; height: 48px; background: rgba(127,127,127,0.08); border-radius: 6px; padding: 4px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .grid { display: grid; grid-template-columns: repeat(${typeof doc.grid.columns === 'number' ? doc.grid.columns : 4}, minmax(0, 1fr)); gap: ${doc.grid.rowGap}px ${doc.grid.colGap}px; }
-    .card { border: 1px solid ${doc.themeTokens.border}; border-radius: ${doc.themeTokens.radiusScale}px; padding: 14px; display: flex; flex-direction: column; gap: 6px; background: #fff; }
-    .thumb { height: 140px; border-radius: 6px; background: #f4f4f5; padding: 8px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-    .meta { font-size: 11px; color: #71717a; }
+    .card { border: ${doc.themeTokens.cardStyle === 'brutalism' ? '2px' : '1px'} solid ${escapeHtml(borderColor)}; border-radius: ${doc.themeTokens.radiusScale}px; padding: 14px; display: flex; flex-direction: column; gap: 6px; background: ${escapeHtml(surface)}; }
+    .thumb { height: 140px; border-radius: 6px; background: rgba(127,127,127,0.08); padding: 8px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .meta { font-size: 11px; color: ${escapeHtml(textMuted)}; }
     .price { font-weight: 700; font-variant-numeric: tabular-nums; }
-    .price s { color: #a1a1aa; font-weight: 400; margin-left: 6px; }
-    .cta { margin-top: auto; background: ${doc.themeTokens.primaryAction}; color: #fff; border: 0; border-radius: 6px; padding: 10px; font-weight: 600; cursor: pointer; width: 100%; }
+    .price s { opacity: 0.5; font-weight: 400; margin-left: 6px; }
+    .cta { margin-top: auto; background: ${escapeHtml(doc.themeTokens.primaryAction)}; color: ${escapeHtml(doc.themeTokens.primaryActionText)}; border: 0; border-radius: ${Math.max(0, Math.round(doc.themeTokens.radiusScale * 0.6))}px; padding: 10px; font-weight: 600; cursor: pointer; width: 100%; }
     .cta:disabled { opacity: 0.45; cursor: not-allowed; }
-    .checkout-bar { background: #fafafa; border: 1px solid #e4e4e7; border-radius: 10px; padding: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-    footer { border-top: 1px solid #e4e4e7; background: #fafafa; padding: 20px 32px; display: flex; justify-content: space-between; font-size: 12px; color: #52525b; margin-top: 32px; }
+    .checkout-bar { background: ${escapeHtml(surface)}; border: 1px solid ${escapeHtml(borderColor)}; border-radius: ${doc.themeTokens.radiusScale}px; padding: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    footer { border-top: 1px solid ${escapeHtml(borderColor)}; background: ${escapeHtml(surface)}; padding: 20px 32px; display: flex; justify-content: space-between; font-size: 12px; color: ${escapeHtml(textMuted)}; margin-top: 32px; }
+    ${motionCss}
     @media (max-width: 768px) { .grid, .trust-badges, .featured-grid { grid-template-columns: repeat(2, 1fr); } }
     @media (max-width: 480px) { .grid, .trust-badges, .featured-grid { grid-template-columns: 1fr; } }
   </style>
@@ -445,7 +559,7 @@ export function generateIsolatedPublishedHtml(params: {
   <header>
     <strong>${escapeHtml(doc.header.brandName)}</strong>
     <nav>${doc.header.navLinks.map((l) => `<a href="#${escapeHtml(l.toLowerCase())}">${escapeHtml(l)}</a>`).join('')}</nav>
-    <button type="button" id="bag" onclick="submitOrderWebhook()" style="padding:8px 14px;border-radius:6px;border:1px solid #e4e4e7;background:#fff;font-weight:600;cursor:pointer;">Bag (0) · Checkout</button>
+    <button type="button" id="bag" onclick="submitOrderWebhook()" style="padding:8px 14px;border-radius:6px;border:1px solid ${escapeHtml(borderColor)};background:${escapeHtml(surface)};color:${escapeHtml(textPrimary)};font-weight:600;cursor:pointer;">Bag (0) · Checkout</button>
   </header>
   <main>
     ${orderedSectionsHtml}

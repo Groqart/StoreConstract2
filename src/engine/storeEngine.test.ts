@@ -33,8 +33,11 @@ import {
   reorderCardToIndex,
   reorderPageSection,
   resolveBindingValue,
+  resolveCardDisplayFields,
   resolveCardEffectiveStyles,
   resolveCardRenderState,
+  extractCardStyleSnapshot,
+  applyCardStyleSnapshot,
   resolveGridCards,
   resolveGridForBreakpoint,
   resolveHeroForBreakpoint,
@@ -515,6 +518,42 @@ test('EventLogger records, filters, and clears log entries cleanly', () => {
 
   eventLogger.clear();
   assert.equal(eventLogger.getEntries().length, 0);
+});
+
+test('resolveCardDisplayFields, Copy/Paste card style, and OG/theme/motion exports work cleanly', () => {
+  const doc = createInitialStoreDocument();
+  doc.ogTitle = 'Nordic Studio Custom OG';
+  doc.ogDescription = 'Warm architectural homeware';
+  doc.themeTokens.canvasBg = '#09090B';
+  doc.themeTokens.surface = '#141417';
+  doc.themeTokens.textPrimary = '#F4F4F5';
+  doc.themeTokens.motionPreset = 'editorial';
+
+  doc.cards['card-1'].titleOverride = 'Custom Inline Sneaker Title';
+  doc.cards['card-1'].priceOverride = 199;
+  doc.cards['card-1'].preset = 'editorial';
+  doc.cards['card-1'].cardPadding = 22;
+
+  const display = resolveCardDisplayFields(doc.cards['card-1'], PRODUCT_CATALOG[0]);
+  assert.equal(display.title, 'Custom Inline Sneaker Title');
+  assert.equal(display.price, 199);
+
+  // Copy style from card-1 to card-2 preserves card-2's skuId
+  const snap = extractCardStyleSnapshot(doc.cards['card-1']);
+  const styledCard2 = applyCardStyleSnapshot(doc.cards['card-2'], snap);
+  assert.equal(styledCard2.preset, 'editorial');
+  assert.equal(styledCard2.cardPadding, 22);
+  assert.equal(styledCard2.skuId, doc.cards['card-2'].skuId);
+
+  const html = generateStandaloneHtmlBundle(doc, PRODUCT_CATALOG);
+  assert.ok(html.includes('property="og:title" content="Nordic Studio Custom OG"'));
+  assert.ok(html.includes('background: #09090B'));
+  assert.ok(html.includes('motionFadeUp'));
+  assert.ok(html.includes('Custom Inline Sneaker Title'));
+
+  const reactCode = generateReactStorefrontCode(doc, PRODUCT_CATALOG);
+  assert.ok(reactCode.includes('#09090B'));
+  assert.ok(reactCode.includes('Custom Inline Sneaker Title'));
 });
 
 

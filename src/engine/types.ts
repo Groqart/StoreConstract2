@@ -14,6 +14,17 @@ export type TokenHighlightType = 'color' | 'radius' | null;
 export type WebhookTarget = 'telegram' | 'moysklad' | 'retailcrm' | 'stripe';
 export type WorkspaceLayoutPreset = 'default' | 'plugin-dev' | 'clean-canvas';
 export type BottomDockTab = 'ide' | 'ai-architect' | 'output-log' | 'data-table' | 'event-logic';
+export type MotionPreset = 'none' | 'subtle' | 'editorial';
+export type ThemePresetId =
+  | 'swiss-minimal'
+  | 'dark-tech'
+  | 'soft-luxury'
+  | 'high-contrast-brutalism';
+export type NichePresetId =
+  | 'streetwear'
+  | 'minimalist-home'
+  | 'tech-gadgets'
+  | 'beauty-skincare';
 
 export type AiProviderId = 'gemini' | 'openai' | 'anthropic' | 'openrouter';
 
@@ -164,7 +175,7 @@ export interface ProductSku {
   id: string;
   sku: string;
   title: string;
-  category: 'Sneakers' | 'Hoodies';
+  category: string;
   price: number;
   compareAtPrice?: number;
   badge?: string;
@@ -247,6 +258,12 @@ export interface ThemeTokens {
   radiusScale: number; // base px radius
   fontHeading: 'Outfit' | 'Plus Jakarta Sans';
   fontBody: 'Plus Jakarta Sans' | 'JetBrains Mono';
+  canvasBg?: string;
+  textPrimary?: string;
+  textMuted?: string;
+  cardStyle?: 'clean' | 'dark-tech' | 'soft-luxury' | 'brutalism';
+  motionPreset?: MotionPreset;
+  themePresetId?: ThemePresetId;
 }
 
 export interface PromoTickerConfig {
@@ -275,6 +292,7 @@ export interface HeroConfig {
   ctaLabel: string;
   ctaBg: string;
   accentCardBg: string;
+  heroImageUrl?: string;
   alignment: TextAlign;
   paddingY: number;
   headlineSize: number;
@@ -312,7 +330,7 @@ export interface GridBreakpointOverride {
 }
 
 export interface GridDynamicRules {
-  categoryFilter: 'all' | 'Sneakers' | 'Hoodies';
+  categoryFilter: 'all' | string;
   sortBy: 'manual' | 'conversion' | 'revenue' | 'price-asc' | 'price-desc' | 'stock-asc';
   hideOutOfStock: boolean;
   limit: number;
@@ -358,8 +376,31 @@ export interface CardConfig {
     hover: CardStateStyle;
     active: CardStateStyle;
   };
+  titleOverride?: string;
+  categoryOverride?: string;
+  priceOverride?: number;
   pluginId?: string;
   pluginProps?: Record<string, any>;
+}
+
+export interface CopiedCardStyle {
+  preset: SmartCardPreset;
+  useGlobalTokens: boolean;
+  imageFit: ImageFit;
+  textAlign: TextAlign;
+  showOriginalPrice: boolean;
+  showSaleBadge: boolean;
+  priceTypography: 'bold' | 'medium' | 'mono';
+  buttonLabel: string;
+  buttonRadius: UnitValue;
+  cardRadius: UnitValue;
+  cardPadding: number;
+  conditionalRules: CardConditionalRules;
+  states: {
+    normal: CardStateStyle;
+    hover: CardStateStyle;
+    active: CardStateStyle;
+  };
 }
 
 export interface CartDrawerConfig {
@@ -375,6 +416,7 @@ export interface FooterConfig {
   copyright: string;
   showNewsletter: boolean;
   columns: number;
+  colHeadings?: string[];
 }
 
 export interface PdpConfig {
@@ -404,6 +446,8 @@ export interface WebhookConfig {
 
 export interface StoreDocument {
   storeName: string;
+  ogTitle?: string;
+  ogDescription?: string;
   themeTokens: ThemeTokens;
   nodes: Record<string, StoreNode>;
   globalOrder: string[];
@@ -491,4 +535,6 @@ export interface WorkspaceState {
   bottomDockHeight?: number;
   rsiMemory?: RsiMemory;
   projectId?: string;
+  complexity?: EditorComplexity;
+  onboardingCompleted?: boolean;
 }

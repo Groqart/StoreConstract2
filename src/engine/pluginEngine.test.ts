@@ -4,10 +4,12 @@ import { createInitialStoreDocument, PRODUCT_CATALOG } from './initialData';
 import {
   bindPluginToCardNode,
   compareSemver,
+  compilePluginForSandbox,
   compilePluginJsx,
   forkPlugin,
   getEffectiveNodePluginProps,
   hasPluginUpdate,
+  injectInfiniteLoopGuard,
   insertCustomPluginSection,
   mergePluginProps,
   parsePropsSchemaJson,
@@ -130,4 +132,44 @@ test('parsePropsSchemaJson validates schema array and hasPluginUpdate detects ne
   });
   assert.ok(update);
   assert.equal(update?.version, '1.1.0');
+});
+
+test('injectInfiniteLoopGuard and compilePluginForSandbox safely terminate while(true) loops instead of hanging', () => {
+  const evilSource = `export default function HangPlugin() {
+    while (true) {}
+    return <div>Never reached</div>;
+  }`;
+  const res = compilePluginForSandbox(evilSource, 'HangPlugin.tsx', 500);
+  assert.equal(res.error, null);
+  assert.ok(res.compiledCode);
+  assert.ok(res.compiledCode.includes('Infinite loop protection triggered'));
+
+  const factory = new Function('React', res.compiledCode!);
+  const Comp = factory({ createElement: () => null, Fragment: 'frag' });
+  assert.throws(
+    () => Comp({ props: {} }),
+    /Infinite loop protection triggered inside plugin sandbox/,
+  );
+
+  // Also works for single-line loops without braces
+  const guardedRaw = injectInfiniteLoopGuard('for (;;) x++;', 100);
+  assert.ok(guardedRaw.includes('__sbLoopCtr_'));
+});
+
+test('compilePluginForSandbox strips named exports like export const schema cleanly', () => {
+  const sourceWithNamedExport = `export const schema = [];
+export default function CustomBlock() {
+  while (true) {}
+  return <div>Broken</div>;
+}`;
+  const res = compilePluginForSandbox(sourceWithNamedExport, 'NamedExportLoop.tsx', 200);
+  assert.equal(res.error, null);
+  assert.ok(res.compiledCode);
+  assert.ok(!/^\s*export\s+/m.test(res.compiledCode!));
+  const factory = new Function('React', res.compiledCode!);
+  const Comp = factory({ createElement: () => null, Fragment: 'frag' });
+  assert.throws(
+    () => Comp({ props: {} }),
+    /Infinite loop protection triggered inside plugin sandbox/,
+  );
 });

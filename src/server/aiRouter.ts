@@ -88,7 +88,18 @@ export async function routeUnifiedAiCompletion(params: {
 
     const contents = request.messages.map((m) => ({
       role: m.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: m.content }],
+      parts:
+        m.images && m.images.length > 0
+          ? [
+              { text: m.content },
+              ...m.images.map((img) => ({
+                inlineData: {
+                  mimeType: img.mimeType,
+                  data: img.dataBase64,
+                },
+              })),
+            ]
+          : [{ text: m.content }],
     }));
 
     const config: Record<string, any> = {};

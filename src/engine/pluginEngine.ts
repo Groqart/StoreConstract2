@@ -120,6 +120,9 @@ export function normalizePluginModuleCode(sourceCode: string): string {
   let code = sourceCode.trim();
   // Strip import statements cleanly while preserving line count
   code = code.replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '');
+  // Strip named exports (`export const ...`, `export function ...`, `export type ...`, `export { ... }`)
+  code = code.replace(/^\s*export\s+(?=(?:async\s+)?function\b|const\b|let\b|var\b|class\b|type\b|interface\b)/gm, '');
+  code = code.replace(/^\s*export\s*\{[^}]*\};?\s*$/gm, '');
 
   if (/export\s+default\s+function\s+([A-Za-z0-9_]+)/.test(code)) {
     const match = code.match(/export\s+default\s+function\s+([A-Za-z0-9_]+)/);
@@ -173,6 +176,90 @@ export function compilePluginJsx(
       },
     };
   }
+}
+
+export function injectInfiniteLoopGuard(
+  compiledJs: string,
+  maxIterations = 200_000,
+): string {
+  if (!compiledJs.trim()) return compiledJs;
+  let counterId = 0;
+
+  const loopGuardPlugin = (babelApi: { types: any }) => {
+    const t = babelApi.types;
+    const guardVisitor = (path: any) => {
+      counterId += 1;
+      const varId = t.identifier(`__sbLoopCtr_${counterId}`);
+      const decl = t.variableDeclaration('var', [
+        t.variableDeclarator(varId, t.numericLiteral(0)),
+      ]);
+      const guardStmt = t.ifStatement(
+        t.binaryExpression('>', t.updateExpression('++', varId, true), t.numericLiteral(maxIterations)),
+        t.blockStatement([
+          t.throwStatement(
+            t.newExpression(t.identifier('Error'), [
+              t.stringLiteral('Infinite loop protection triggered inside plugin sandbox'),
+            ]),
+          ),
+        ]),
+      );
+
+      if (t.isBlockStatement(path.node.body)) {
+        path.node.body.body.unshift(guardStmt);
+      } else {
+        path.node.body = t.blockStatement([guardStmt, path.node.body]);
+      }
+
+      if (path.parentPath && path.parentPath.isBlockStatement()) {
+        path.insertBefore(decl);
+      } else {
+        const blockReplacement = t.blockStatement([decl, path.node]);
+        path.replaceWith(blockReplacement);
+        path.skip();
+      }
+    };
+
+    return {
+      visitor: {
+        WhileStatement: guardVisitor,
+        DoWhileStatement: guardVisitor,
+        ForStatement: guardVisitor,
+        ForInStatement: guardVisitor,
+        ForOfStatement: guardVisitor,
+      },
+    };
+  };
+
+  try {
+    // Wrap in a dummy function during Babel AST transform so top-level `return` is valid, then unwrap cleanly
+    const wrapped = `function __sbWrap__() {\n${compiledJs}\n}`;
+    const transformed = Babel.transform(wrapped, {
+      parserOpts: { allowReturnOutsideFunction: true },
+      plugins: [loopGuardPlugin],
+    } as unknown as Parameters<typeof Babel.transform>[1]);
+    const out = transformed.code ?? '';
+    const openIdx = out.indexOf('{');
+    const closeIdx = out.lastIndexOf('}');
+    if (openIdx !== -1 && closeIdx > openIdx) {
+      return out.slice(openIdx + 1, closeIdx).trim();
+    }
+    return compiledJs;
+  } catch {
+    return compiledJs;
+  }
+}
+
+export function compilePluginForSandbox(
+  sourceCode: string,
+  filename = 'PluginComponent.tsx',
+  maxIterations = 200_000,
+): PluginCompileResult {
+  const res = compilePluginJsx(sourceCode, filename);
+  if (res.error || !res.compiledCode) return res;
+  return {
+    compiledCode: injectInfiniteLoopGuard(res.compiledCode, maxIterations),
+    error: null,
+  };
 }
 
 export function forkPlugin(

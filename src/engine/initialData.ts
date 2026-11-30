@@ -215,6 +215,30 @@ export const UI_BLOCK_TEMPLATES = [
     subtitle: 'Pinned top-selling capsule',
     category: 'Merchandising',
   },
+  {
+    id: 'blk-testimonials',
+    name: 'Testimonials Grid',
+    subtitle: 'Verified buyer ratings & quotes',
+    category: 'Social Proof',
+  },
+  {
+    id: 'blk-faq',
+    name: 'FAQ Accordion',
+    subtitle: 'Expandable questions & answers',
+    category: 'Merchandising',
+  },
+  {
+    id: 'blk-flash-banner',
+    name: 'Flash Sale Timer',
+    subtitle: 'Live countdown promo banner',
+    category: 'Marketing',
+  },
+  {
+    id: 'blk-lookbook',
+    name: 'Lookbook Banner',
+    subtitle: 'Widescreen editorial image block',
+    category: 'Merchandising',
+  },
 ];
 
 export function makeDefaultCard(
@@ -458,6 +482,9 @@ export function createInitialStoreDocument(): StoreDocument {
 
   return {
     storeName: 'KINETIC STUDIO',
+    ogTitle: 'KINETIC STUDIO — Engineered Footwear & Heavyweight Fleece',
+    ogDescription:
+      'Architectural silhouettes crafted in small seasonal batches with structured 480gsm cotton and sculpted foam soles.',
     themeTokens: {
       primaryAction: '#18181B',
       primaryActionText: '#FFFFFF',
@@ -466,6 +493,12 @@ export function createInitialStoreDocument(): StoreDocument {
       radiusScale: 10,
       fontHeading: 'Outfit',
       fontBody: 'Plus Jakarta Sans',
+      canvasBg: '#FFFFFF',
+      textPrimary: '#09090B',
+      textMuted: '#52525B',
+      cardStyle: 'clean',
+      motionPreset: 'subtle',
+      themePresetId: 'swiss-minimal',
     },
     nodes,
     globalOrder: ['global-promo-ticker', 'global-header', 'global-cart-drawer', 'global-footer'],
@@ -552,6 +585,7 @@ export function createInitialStoreDocument(): StoreDocument {
       copyright: '© 2026 Kinetic Studio. All rights reserved.',
       showNewsletter: true,
       columns: 3,
+      colHeadings: ['Catalog', 'Studio Care', 'Editorial Drops'],
     },
     pdp: {
       showSizeGuide: true,
