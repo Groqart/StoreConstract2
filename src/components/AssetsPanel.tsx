@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Box,
   Check,
@@ -8,10 +8,12 @@ import {
   GitFork,
   Globe,
   Image as ImageIcon,
+  Layers,
   Palette,
   Plus,
   Puzzle,
   Search,
+  Sparkles,
   Table2,
   Upload,
 } from 'lucide-react';
@@ -19,6 +21,7 @@ import {
   AssetTab,
   ColorSwatch,
   CustomMediaAsset,
+  EditorComplexity,
   Locale,
   MotionPreset,
   ProductSku,
@@ -34,6 +37,7 @@ import {
   StockMediaTag,
   THEME_PRESETS,
 } from '../engine/presets';
+import { ICON_CATALOG } from '../utils/iconCatalog';
 import { ProductIllustration } from './ProductIllustration';
 import { tr } from '../i18n/translations';
 
@@ -42,6 +46,7 @@ interface AssetsPanelProps {
   selectedCardSkuId?: string;
   themeTokens: ThemeTokens;
   customMedia: CustomMediaAsset[];
+  complexity?: EditorComplexity;
   locale: Locale;
   userPlugins: StorePlugin[];
   marketplacePlugins: StorePlugin[];
@@ -63,6 +68,7 @@ interface AssetsPanelProps {
   onApplyHeroImage?: (url: string) => void;
   onApplyLookbookImage?: (url: string) => void;
   onApplyThemePreset?: (presetId: ThemePresetId) => void;
+  onInsertIconToFreeform?: (iconName: string, color: string, strokeWidth: number) => void;
 }
 
 export const AssetsPanel: React.FC<AssetsPanelProps> = ({
@@ -70,6 +76,7 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
   selectedCardSkuId,
   themeTokens,
   customMedia,
+  complexity = 'pro',
   locale,
   userPlugins,
   marketplacePlugins,
@@ -91,6 +98,7 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
   onApplyHeroImage,
   onApplyLookbookImage,
   onApplyThemePreset,
+  onInsertIconToFreeform,
 }) => {
   const [activeTab, setActiveTab] = useState<AssetTab>('catalog');
   const [search, setSearch] = useState('');
@@ -99,12 +107,57 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
   const [mediaSubTab, setMediaSubTab] = useState<'presets' | 'photobank' | 'uploads'>('photobank');
   const [photoTag, setPhotoTag] = useState<'All' | StockMediaTag>('All');
   const [photoQuery, setPhotoQuery] = useState('');
+  const [remotePhotos, setRemotePhotos] = useState<
+    Array<{ id: string; title: string; titleRu?: string; url: string; tags: string[] }>
+  >([]);
+  const [photoSearching, setPhotoSearching] = useState(false);
   const [customUrlInput, setCustomUrlInput] = useState('');
+  const [iconQuery, setIconQuery] = useState('');
+  const [iconColor, setIconColor] = useState('#2563EB');
+  const [iconStrokeWidth, setIconStrokeWidth] = useState(1.8);
+
+  const isLite = complexity === 'lite';
+
+  useEffect(() => {
+    const q = photoQuery.trim();
+    if (!q) {
+      setRemotePhotos([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setPhotoSearching(true);
+      try {
+        const res = await fetch(`/api/media/stock-search?q=${encodeURIComponent(q)}`);
+        if (res.ok && !cancelled) {
+          const data = (await res.json()) as {
+            items?: Array<{ id: string; title: string; titleRu?: string; url: string; tags: string[] }>;
+          };
+          if (Array.isArray(data.items)) {
+            setRemotePhotos(data.items);
+          }
+        }
+      } catch {
+        // fallback to local STOCK_MEDIA_LIBRARY
+      } finally {
+        if (!cancelled) setPhotoSearching(false);
+      }
+    }, 260);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [photoQuery]);
 
   const tabs: { id: AssetTab; label: string; icon: React.ReactNode }[] = [
     { id: 'blocks', label: tr(locale, 'blocks'), icon: <Box className="w-3 h-3 shrink-0" /> },
-    { id: 'catalog', label: tr(locale, 'catalog'), icon: <Database className="w-3 h-3 shrink-0" /> },
+    {
+      id: 'catalog',
+      label: isLite ? tr(locale, 'liteProduct') : tr(locale, 'catalog'),
+      icon: <Database className="w-3 h-3 shrink-0" />,
+    },
     { id: 'media', label: tr(locale, 'media'), icon: <ImageIcon className="w-3 h-3 shrink-0" /> },
+    { id: 'icons', label: tr(locale, 'icons'), icon: <Sparkles className="w-3 h-3 shrink-0" /> },
     { id: 'styles', label: tr(locale, 'styles'), icon: <Palette className="w-3 h-3 shrink-0" /> },
   ];
 
@@ -162,7 +215,7 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
       <div
         role="tablist"
         aria-label="Store library categories"
-        className="grid grid-cols-4 border-b border-white/[0.07] bg-[#12151B]"
+        className="grid grid-cols-5 border-b border-white/[0.07] bg-[#12151B]"
       >
         {tabs.map((tab) => {
           const active = activeTab === tab.id;
@@ -172,18 +225,19 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
               type="button"
               role="tab"
               aria-selected={active}
+              data-testid={`assets-tab-${tab.id}`}
               onClick={() => {
                 setActiveTab(tab.id);
                 if (tab.id !== 'styles') onHoverToken(null);
               }}
-              className={`py-2 px-1 text-[11px] font-medium flex items-center justify-center gap-1 border-b-2 transition-colors whitespace-nowrap ${
+              className={`py-1.5 px-0.5 text-[9.5px] leading-tight font-medium flex flex-col items-center justify-center gap-0.5 border-b-2 transition-colors ${
                 active
                   ? 'border-blue-500 text-white bg-white/[0.03]'
                   : 'border-transparent text-zinc-400 hover:text-zinc-200'
               }`}
             >
               {tab.icon}
-              <span>{tab.label}</span>
+              <span className="truncate max-w-full">{tab.label}</span>
             </button>
           );
         })}
@@ -293,17 +347,19 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
 
         {activeTab === 'blocks' && (
           <div className="space-y-3">
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                data-testid="create-new-plugin-btn"
-                onClick={onCreateNewPlugin}
-                className="flex-1 py-1.5 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
-              >
-                <Code2 className="w-3.5 h-3.5" />
-                <span>{tr(locale, 'newPluginBtn')}</span>
-              </button>
-            </div>
+            {!isLite && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="create-new-plugin-btn"
+                  onClick={onCreateNewPlugin}
+                  className="flex-1 py-1.5 px-2.5 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Code2 className="w-3.5 h-3.5" />
+                  <span>{tr(locale, 'newPluginBtn')}</span>
+                </button>
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <div className="relative">
@@ -349,7 +405,7 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
                 blk.subtitle.toLowerCase().includes(pluginSearch.toLowerCase()),
               ).map((blk) => {
                 const blockNameRu: Record<string, { name: string; sub: string }> = {
-                  'blk-card': { name: 'Карточка товара', sub: 'SKU с кнопкой корзины' },
+                  'blk-card': { name: 'Карточка товара', sub: 'Товар с кнопкой корзины' },
                   'blk-quick-order': { name: 'Быстрый заказ', sub: 'Выбор размера на карточке' },
                   'blk-editorial-card': { name: 'Эдиториал 3:4', sub: 'Портретное фото + hover CTA' },
                   'blk-promo-ticker': { name: 'Промо-строка', sub: 'Бегущая строка акций' },
@@ -359,11 +415,78 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
                   'blk-faq': { name: 'FAQ Аккордеон', sub: 'Интерактивные вопросы/ответы' },
                   'blk-flash-banner': { name: 'Таймер акции', sub: 'Обратный отсчёт + кнопка CTA' },
                   'blk-lookbook': { name: 'Лукбук / Галерея', sub: 'Имиджевый блок с фото' },
+                  'blk-freeform': { name: 'Zero Block (Холст)', sub: 'Свободные слои и Auto Scale' },
+                  'blk-pricing-table': { name: 'Тарифы и пакеты', sub: 'Сравнение 3 тарифов услуг' },
+                  'blk-steps-timeline': { name: 'Этапы работы', sub: 'Таймлайн 4 шагов проекта' },
+                  'blk-lead-form': { name: 'Форма заявки', sub: 'Маска +7/+375 -> Заказы CRM' },
+                  'blk-interactive-map': { name: 'Контакты и карта', sub: 'Адрес, часы и Telegram/WA' },
+                  'blk-text-media-split': { name: 'Текст + Фото 50/50', sub: 'Редакционный блок о бренде' },
                 };
                 const displayName = locale === 'ru' ? blockNameRu[blk.id]?.name ?? blk.name : blk.name;
                 const displaySub = locale === 'ru' ? blockNameRu[blk.id]?.sub ?? blk.subtitle : blk.subtitle;
 
                 const renderWireframe = (id: string) => {
+                  if (id === 'blk-freeform') {
+                    return (
+                      <svg viewBox="0 0 48 32" className="w-10 h-6 shrink-0" aria-hidden="true">
+                        <rect x="2" y="3" width="44" height="26" rx="3" fill="#1E293B" stroke="#3B82F6" strokeWidth="1" />
+                        <rect x="6" y="7" width="16" height="6" rx="1" fill="#60A5FA" />
+                        <rect x="24" y="9" width="18" height="14" rx="3" fill="#3B82F6" fillOpacity="0.35" stroke="#93C5FD" strokeWidth="0.8" />
+                        <rect x="6" y="17" width="12" height="5" rx="1" fill="#F8FAFC" />
+                      </svg>
+                    );
+                  }
+                  if (id === 'blk-pricing-table') {
+                    return (
+                      <svg viewBox="0 0 48 32" className="w-10 h-6 shrink-0" aria-hidden="true">
+                        <rect x="3" y="7" width="12" height="19" rx="2" fill="#334155" />
+                        <rect x="18" y="4" width="12" height="24" rx="2" fill="#2563EB" fillOpacity="0.35" stroke="#3B82F6" strokeWidth="1" />
+                        <rect x="33" y="7" width="12" height="19" rx="2" fill="#334155" />
+                      </svg>
+                    );
+                  }
+                  if (id === 'blk-steps-timeline') {
+                    return (
+                      <svg viewBox="0 0 48 32" className="w-10 h-6 shrink-0" aria-hidden="true">
+                        <line x1="6" y1="16" x2="42" y2="16" stroke="#475569" strokeWidth="1.5" />
+                        <circle cx="9" cy="16" r="4" fill="#3B82F6" />
+                        <circle cx="19" cy="16" r="4" fill="#3B82F6" />
+                        <circle cx="29" cy="16" r="4" fill="#3B82F6" />
+                        <circle cx="39" cy="16" r="4" fill="#10B981" />
+                      </svg>
+                    );
+                  }
+                  if (id === 'blk-lead-form') {
+                    return (
+                      <svg viewBox="0 0 48 32" className="w-10 h-6 shrink-0" aria-hidden="true">
+                        <rect x="4" y="4" width="40" height="24" rx="2" fill="#0F172A" stroke="#64748B" strokeWidth="0.9" />
+                        <rect x="9" y="8" width="30" height="4" rx="1" fill="#334155" />
+                        <rect x="9" y="14" width="30" height="4" rx="1" fill="#334155" />
+                        <rect x="9" y="20" width="30" height="5" rx="1" fill="#10B981" />
+                      </svg>
+                    );
+                  }
+                  if (id === 'blk-interactive-map') {
+                    return (
+                      <svg viewBox="0 0 48 32" className="w-10 h-6 shrink-0" aria-hidden="true">
+                        <rect x="3" y="4" width="42" height="24" rx="2" fill="#1E293B" stroke="#475569" strokeWidth="0.9" />
+                        <line x1="22" y1="4" x2="22" y2="28" stroke="#475569" strokeWidth="0.8" />
+                        <circle cx="34" cy="16" r="4" fill="#EF4444" />
+                        <rect x="6" y="9" width="12" height="3" rx="1" fill="#94A3B8" />
+                        <rect x="6" y="15" width="10" height="3" rx="1" fill="#38BDF8" />
+                      </svg>
+                    );
+                  }
+                  if (id === 'blk-text-media-split') {
+                    return (
+                      <svg viewBox="0 0 48 32" className="w-10 h-6 shrink-0" aria-hidden="true">
+                        <rect x="3" y="6" width="18" height="4" rx="1" fill="#E2E8F0" />
+                        <rect x="3" y="13" width="16" height="3" rx="1" fill="#64748B" />
+                        <rect x="3" y="18" width="14" height="3" rx="1" fill="#64748B" />
+                        <rect x="25" y="5" width="20" height="22" rx="2" fill="#3B82F6" fillOpacity="0.25" stroke="#3B82F6" strokeWidth="0.9" />
+                      </svg>
+                    );
+                  }
                   if (id === 'blk-promo-ticker') {
                     return (
                       <svg viewBox="0 0 48 32" className="w-10 h-6 shrink-0" aria-hidden="true">
@@ -474,135 +597,138 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
               })}
             </div>
 
-            {/* 2. My Plugins (Created & Forked) */}
-            <div className="pt-2 border-t border-white/[0.06] space-y-1.5" data-testid="my-plugins-section">
-              <div className="flex items-center justify-between px-0.5">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-violet-300">
-                  {tr(locale, 'myPluginsSection')} ({userPlugins.length})
-                </span>
-              </div>
-              {userPlugins.length === 0 ? (
-                <div className="p-2 rounded bg-[#0E1014] border border-dashed border-white/[0.08] text-[10px] text-zinc-500 text-center">
-                  {locale === 'ru'
-                    ? 'Форкните любой блок или создайте новый плагин'
-                    : 'Fork any block or click + New Plugin'}
-                </div>
-              ) : (
-                userPlugins
-                  .filter(
-                    (p) =>
-                      (pluginCategory === 'All' || p.category === pluginCategory) &&
-                      (!pluginSearch.trim() ||
-                        p.name.toLowerCase().includes(pluginSearch.toLowerCase())),
-                  )
-                  .map((p) => (
-                    <div
-                      key={p.id}
-                      draggable
-                      data-testid={`my-plugin-${p.id}`}
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData('application/x-store-plugin', p.id);
-                        e.dataTransfer.effectAllowed = 'copy';
-                      }}
-                      className="p-2 rounded-md bg-[#0F1217] border border-violet-500/25 hover:border-violet-400/60 transition-colors flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onInsertPluginBlock(p)}
-                        className="flex items-center gap-2 min-w-0 flex-1 text-left"
-                      >
-                        <Puzzle className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-                        <div className="min-w-0">
-                          <div className="text-xs font-medium text-zinc-100 truncate flex items-center gap-1">
-                            <span className="truncate">{p.name}</span>
-                            {p.basePluginId && (
-                              <GitFork className="w-2.5 h-2.5 text-violet-400 shrink-0" />
-                            )}
-                          </div>
-                          <div className="text-[10px] font-mono text-zinc-400 truncate">
-                            v{p.version} · {p.targetKind}
-                          </div>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Edit ${p.name} code`}
-                        onClick={() => onOpenPluginIde(p.id)}
-                        className="px-1.5 py-1 rounded bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-mono text-zinc-200 shrink-0"
-                      >
-                        &lt;/&gt;
-                      </button>
+            {/* 2. My Plugins & Community Marketplace (Pro Mode Only) */}
+            {!isLite && (
+              <>
+                <div className="pt-2 border-t border-white/[0.06] space-y-1.5" data-testid="my-plugins-section">
+                  <div className="flex items-center justify-between px-0.5">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-violet-300">
+                      {tr(locale, 'myPluginsSection')} ({userPlugins.length})
+                    </span>
+                  </div>
+                  {userPlugins.length === 0 ? (
+                    <div className="p-2 rounded bg-[#0E1014] border border-dashed border-white/[0.08] text-[10px] text-zinc-500 text-center">
+                      {locale === 'ru'
+                        ? 'Форкните любой блок или создайте новый плагин'
+                        : 'Fork any block or click + New Plugin'}
                     </div>
-                  ))
-              )}
-            </div>
-
-            {/* 3. Community Marketplace (Network) */}
-            <div className="pt-2 border-t border-white/[0.06] space-y-1.5" data-testid="marketplace-plugins-section">
-              <div className="flex items-center justify-between px-0.5">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300 flex items-center gap-1">
-                  <Globe className="w-3 h-3" />
-                  {tr(locale, 'marketplaceSection')}
-                </span>
-                <span className="text-[10px] font-mono text-zinc-500">
-                  {marketplaceLoading ? '...' : marketplacePlugins.length}
-                </span>
-              </div>
-              {marketplacePlugins
-                .filter(
-                  (p) =>
-                    (pluginCategory === 'All' || p.category === pluginCategory) &&
-                    (!pluginSearch.trim() ||
-                      p.name.toLowerCase().includes(pluginSearch.toLowerCase()) ||
-                      p.description?.toLowerCase().includes(pluginSearch.toLowerCase()) ||
-                      p.author.toLowerCase().includes(pluginSearch.toLowerCase())),
-                )
-                .map((p) => (
-                  <div
-                    key={p.id}
-                    draggable
-                    data-testid={`marketplace-plugin-${p.id}`}
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData('application/x-store-plugin', p.id);
-                      e.dataTransfer.effectAllowed = 'copy';
-                    }}
-                    className="p-2 rounded-md bg-[#0F1217] border border-emerald-500/20 hover:border-emerald-400/50 transition-colors space-y-1.5 cursor-grab active:cursor-grabbing"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-medium text-zinc-100 truncate">
-                          {p.name}
+                  ) : (
+                    userPlugins
+                      .filter(
+                        (p) =>
+                          (pluginCategory === 'All' || p.category === pluginCategory) &&
+                          (!pluginSearch.trim() ||
+                            p.name.toLowerCase().includes(pluginSearch.toLowerCase())),
+                      )
+                      .map((p) => (
+                        <div
+                          key={p.id}
+                          draggable
+                          data-testid={`my-plugin-${p.id}`}
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData('application/x-store-plugin', p.id);
+                            e.dataTransfer.effectAllowed = 'copy';
+                          }}
+                          className="p-2 rounded-md bg-[#0F1217] border border-violet-500/25 hover:border-violet-400/60 transition-colors flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onInsertPluginBlock(p)}
+                            className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                          >
+                            <Puzzle className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                            <div className="min-w-0">
+                              <div className="text-xs font-medium text-zinc-100 truncate flex items-center gap-1">
+                                <span className="truncate">{p.name}</span>
+                                {p.basePluginId && (
+                                  <GitFork className="w-2.5 h-2.5 text-violet-400 shrink-0" />
+                                )}
+                              </div>
+                              <div className="text-[10px] font-mono text-zinc-400 truncate">
+                                v{p.version} · {p.targetKind}
+                              </div>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Edit ${p.name} code`}
+                            onClick={() => onOpenPluginIde(p.id)}
+                            className="px-1.5 py-1 rounded bg-white/[0.06] hover:bg-white/[0.12] text-[10px] font-mono text-zinc-200 shrink-0"
+                          >
+                            &lt;/&gt;
+                          </button>
                         </div>
-                        <div className="text-[10px] text-zinc-400 truncate">
-                          {p.author} · v{p.version} · {p.downloadsCount ?? 0} ↓
+                      ))
+                  )}
+                </div>
+
+                <div className="pt-2 border-t border-white/[0.06] space-y-1.5" data-testid="marketplace-plugins-section">
+                  <div className="flex items-center justify-between px-0.5">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300 flex items-center gap-1">
+                      <Globe className="w-3 h-3" />
+                      {tr(locale, 'marketplaceSection')}
+                    </span>
+                    <span className="text-[10px] font-mono text-zinc-500">
+                      {marketplaceLoading ? '...' : marketplacePlugins.length}
+                    </span>
+                  </div>
+                  {marketplacePlugins
+                    .filter(
+                      (p) =>
+                        (pluginCategory === 'All' || p.category === pluginCategory) &&
+                        (!pluginSearch.trim() ||
+                          p.name.toLowerCase().includes(pluginSearch.toLowerCase()) ||
+                          p.description?.toLowerCase().includes(pluginSearch.toLowerCase()) ||
+                          p.author.toLowerCase().includes(pluginSearch.toLowerCase())),
+                    )
+                    .map((p) => (
+                      <div
+                        key={p.id}
+                        draggable
+                        data-testid={`marketplace-plugin-${p.id}`}
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData('application/x-store-plugin', p.id);
+                          e.dataTransfer.effectAllowed = 'copy';
+                        }}
+                        className="p-2 rounded-md bg-[#0F1217] border border-emerald-500/20 hover:border-emerald-400/50 transition-colors space-y-1.5 cursor-grab active:cursor-grabbing"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium text-zinc-100 truncate">
+                              {p.name}
+                            </div>
+                            <div className="text-[10px] text-zinc-400 truncate">
+                              {p.author} · v{p.version} · {p.downloadsCount ?? 0} ↓
+                            </div>
+                          </div>
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[9px] shrink-0">
+                            {p.targetKind}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onOpenPluginIde(p.id)}
+                            className="px-2 py-1 rounded bg-white/[0.05] hover:bg-white/[0.1] text-[10px] text-zinc-300 flex items-center gap-1"
+                          >
+                            <Code2 className="w-3 h-3" />
+                            <span>&lt;/&gt;</span>
+                          </button>
+                          <button
+                            type="button"
+                            data-testid={`install-marketplace-${p.id}`}
+                            onClick={() => onInstallMarketplacePlugin(p)}
+                            className="flex-1 px-2 py-1 rounded bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/35 text-emerald-200 text-[10px] font-semibold flex items-center justify-center gap-1"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>{tr(locale, 'installPluginBtn')}</span>
+                          </button>
                         </div>
                       </div>
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[9px] shrink-0">
-                        {p.targetKind}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => onOpenPluginIde(p.id)}
-                        className="px-2 py-1 rounded bg-white/[0.05] hover:bg-white/[0.1] text-[10px] text-zinc-300 flex items-center gap-1"
-                      >
-                        <Code2 className="w-3 h-3" />
-                        <span>&lt;/&gt;</span>
-                      </button>
-                      <button
-                        type="button"
-                        data-testid={`install-marketplace-${p.id}`}
-                        onClick={() => onInstallMarketplacePlugin(p)}
-                        className="flex-1 px-2 py-1 rounded bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-500/35 text-emerald-200 text-[10px] font-semibold flex items-center justify-center gap-1"
-                      >
-                        <Download className="w-3 h-3" />
-                        <span>{tr(locale, 'installPluginBtn')}</span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
-            </div>
+                    ))}
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -672,14 +798,27 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
                   ))}
                 </div>
                 <div className="grid grid-cols-1 gap-2">
-                  {STOCK_MEDIA_LIBRARY.filter(
-                    (item) =>
-                      (photoTag === 'All' || item.tags.includes(photoTag)) &&
-                      (!photoQuery.trim() ||
-                        item.title.toLowerCase().includes(photoQuery.toLowerCase()) ||
-                        item.titleRu.toLowerCase().includes(photoQuery.toLowerCase()) ||
-                        item.tags.some((t) => t.toLowerCase().includes(photoQuery.toLowerCase()))),
-                  ).map((item) => (
+                  {photoSearching && (
+                    <div className="text-[10px] text-zinc-400 px-1">
+                      {locale === 'ru' ? 'Поиск в фотобанке...' : 'Searching stock library...'}
+                    </div>
+                  )}
+                  {(() => {
+                    const combined = [...remotePhotos];
+                    for (const item of STOCK_MEDIA_LIBRARY) {
+                      if (!combined.some((r) => r.url === item.url)) {
+                        combined.push(item);
+                      }
+                    }
+                    return combined.filter(
+                      (item) =>
+                        (photoTag === 'All' || item.tags.includes(photoTag)) &&
+                        (!photoQuery.trim() ||
+                          item.title.toLowerCase().includes(photoQuery.toLowerCase()) ||
+                          (item.titleRu || '').toLowerCase().includes(photoQuery.toLowerCase()) ||
+                          item.tags.some((t) => t.toLowerCase().includes(photoQuery.toLowerCase()))),
+                    );
+                  })().map((item) => (
                     <div
                       key={item.id}
                       data-testid={`photobank-item-${item.id}`}
@@ -688,7 +827,8 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
                       <div className="h-20 w-full bg-zinc-900 overflow-hidden">
                         <img
                           src={item.url}
-                          alt={locale === 'ru' ? item.titleRu : item.title}
+                          alt={locale === 'ru' ? (item.titleRu || item.title) : item.title}
+                          referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                         />
                       </div>
@@ -821,6 +961,83 @@ export const AssetsPanel: React.FC<AssetsPanelProps> = ({
                 )}
               </div>
             )}
+          </div>
+        )}
+
+        {activeTab === 'icons' && (
+          <div className="space-y-2.5" data-testid="icons-library-panel">
+            <div className="relative">
+              <Search className="w-3 h-3 text-zinc-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                data-testid="icons-search-input"
+                value={iconQuery}
+                onChange={(e) => setIconQuery(e.target.value)}
+                placeholder={tr(locale, 'searchIconsPlaceholder')}
+                className="w-full bg-[#0E1014] border border-white/[0.08] rounded pl-7 pr-2 py-1 text-[11px] text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-blue-500/60"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 p-2 rounded bg-[#0E1014] border border-white/[0.08] text-[10px]">
+              <label className="flex items-center justify-between gap-1.5 text-zinc-300">
+                <span>{tr(locale, 'iconColorLabel')}</span>
+                <input
+                  type="color"
+                  value={iconColor}
+                  onChange={(e) => setIconColor(e.target.value)}
+                  className="w-5 h-5 rounded bg-transparent border-0 cursor-pointer"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-1.5 text-zinc-300">
+                <span>{tr(locale, 'iconStrokeLabel')} ({iconStrokeWidth})</span>
+                <input
+                  type="range"
+                  min={1}
+                  max={3}
+                  step={0.2}
+                  value={iconStrokeWidth}
+                  onChange={(e) => setIconStrokeWidth(Number(e.target.value))}
+                  className="w-14 accent-blue-500"
+                />
+              </label>
+            </div>
+
+            <p className="text-[10px] text-zinc-400 flex items-center gap-1">
+              <Layers className="w-3 h-3 text-blue-400 shrink-0" />
+              <span>{tr(locale, 'insertIconHint')}</span>
+            </p>
+
+            <div className="grid grid-cols-4 gap-1.5">
+              {ICON_CATALOG.filter((entry) => {
+                const q = iconQuery.trim().toLowerCase();
+                if (!q) return true;
+                return (
+                  entry.name.toLowerCase().includes(q) ||
+                  entry.label.toLowerCase().includes(q) ||
+                  entry.labelRu.toLowerCase().includes(q) ||
+                  entry.tags.some((t) => t.toLowerCase().includes(q))
+                );
+              }).map((entry) => {
+                const IconComp = entry.Component;
+                return (
+                  <button
+                    key={entry.name}
+                    type="button"
+                    data-testid={`icon-item-${entry.name}`}
+                    title={locale === 'ru' ? entry.labelRu : entry.label}
+                    onClick={() =>
+                      onInsertIconToFreeform?.(entry.name, iconColor, iconStrokeWidth)
+                    }
+                    className="p-2 rounded-md border border-white/[0.08] hover:border-blue-500/60 bg-[#0F1217] flex flex-col items-center justify-center gap-1 transition-colors"
+                  >
+                    <IconComp color={iconColor} strokeWidth={iconStrokeWidth} size={18} />
+                    <span className="text-[9px] text-zinc-400 truncate w-full text-center">
+                      {entry.name}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 

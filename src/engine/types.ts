@@ -6,14 +6,14 @@ export type CssUnit = 'px' | '%' | 'rem';
 export type SmartCardPreset = 'minimal' | 'marketplace' | 'quick-order' | 'editorial';
 export type TextAlign = 'left' | 'center' | 'right';
 export type ImageFit = 'cover' | 'contain';
-export type AssetTab = 'blocks' | 'catalog' | 'media' | 'styles';
+export type AssetTab = 'blocks' | 'catalog' | 'media' | 'styles' | 'icons';
 export type Locale = 'en' | 'ru';
-export type PageTemplateId = 'home' | 'pdp' | 'checkout';
+export type PageTemplateId = 'home' | 'pdp' | 'checkout' | (string & {});
 export type SplitViewMode = 'responsive' | 'ab';
 export type TokenHighlightType = 'color' | 'radius' | null;
 export type WebhookTarget = 'telegram' | 'moysklad' | 'retailcrm' | 'stripe';
 export type WorkspaceLayoutPreset = 'default' | 'plugin-dev' | 'clean-canvas';
-export type BottomDockTab = 'ide' | 'ai-architect' | 'output-log' | 'data-table' | 'event-logic';
+export type BottomDockTab = 'ide' | 'ai-architect' | 'output-log' | 'data-table' | 'event-logic' | 'orders';
 export type MotionPreset = 'none' | 'subtle' | 'editorial';
 export type ThemePresetId =
   | 'swiss-minimal'
@@ -149,7 +149,68 @@ export type NodeKind =
   | 'footer'
   | 'pdp-template'
   | 'checkout-template'
+  | 'freeform-section'
   | 'custom-plugin';
+
+export type FreeformElementType = 'text' | 'image' | 'shape' | 'button' | 'sku-badge' | 'icon';
+export type FreeformScaleMode = 'fixed-grid' | 'auto-scale';
+
+export interface FreeformElementStyles {
+  color?: string;
+  backgroundColor?: string;
+  gradient?: string;
+  fontSize?: number;
+  fontWeight?: '400' | '500' | '600' | '700' | '800';
+  textAlign?: TextAlign;
+  borderColor?: string;
+  borderWidth?: number;
+  opacity?: number;
+  shadow?: 'none' | 'sm' | 'md' | 'lg';
+  objectFit?: ImageFit;
+  strokeWidth?: number;
+}
+
+export interface FreeformElement {
+  id: string;
+  type: FreeformElementType;
+  zIndex: number;
+  xPct: number;
+  yPx: number;
+  widthPct: number;
+  heightPx: number;
+  rotation: number;
+  borderRadius: [number, number, number, number];
+  text?: string;
+  src?: string;
+  linkUrl?: string;
+  skuId?: string;
+  iconName?: string;
+  bindingField?: CardBindingField;
+  styles: FreeformElementStyles;
+}
+
+export interface FreeformSectionConfig {
+  id: string;
+  title: string;
+  scaleMode: FreeformScaleMode;
+  baseWidthPx: number;
+  baseHeightPx: number;
+  backgroundColor: string;
+  backgroundImageUrl?: string;
+  elements: FreeformElement[];
+}
+
+export interface StorePage {
+  id: string;
+  slug: string;
+  title: string;
+  seoMeta: {
+    title: string;
+    description: string;
+  };
+  pageOrder: string[];
+  isSystemTemplate?: boolean;
+}
 
 export type NodeScope = 'global' | 'page';
 
@@ -428,12 +489,59 @@ export interface PdpConfig {
   layoutVariant: 'split' | 'gallery-left';
 }
 
+export type PaymentGatewayId = 'yookassa' | 'tinkoff' | 'cloudpayments' | 'stripe';
+export type DeliveryMethodId = 'fixed' | 'free-threshold' | 'cdek' | 'boxberry';
+
 export interface CheckoutPageConfig {
   title: string;
   showPromoField: boolean;
   showExpressPay: boolean;
   requirePhone: boolean;
   ctaLabel: string;
+  paymentGateway?: PaymentGatewayId;
+  paymentShopId?: string;
+  paymentTestMode?: boolean;
+  deliveryMethod?: DeliveryMethodId;
+  deliveryFixedCost?: number;
+  freeDeliveryThreshold?: number;
+  selectedPickupPoint?: string;
+}
+
+export interface CustomDomainConfig {
+  domain: string;
+  verified: boolean;
+  verifiedAt?: string;
+  recordType?: 'CNAME' | 'A';
+  lastCheckedStatus?: string;
+}
+
+export type OrderStatus = 'new' | 'paid' | 'shipped';
+
+export interface OrderItemSnapshot {
+  skuId: string;
+  sku: string;
+  title: string;
+  size: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface StoreOrder {
+  id: string;
+  projectSlug: string;
+  customerName: string;
+  phone: string;
+  email: string;
+  address: string;
+  itemsJson: OrderItemSnapshot[];
+  totalAmount: number;
+  promoCode?: string | null;
+  status: OrderStatus;
+  paymentGateway?: string;
+  deliveryMethod?: string;
+  pickupPoint?: string;
+  sourceType?: 'order' | 'lead';
+  createdAt: string;
 }
 
 export interface WebhookConfig {
@@ -452,6 +560,9 @@ export interface StoreDocument {
   nodes: Record<string, StoreNode>;
   globalOrder: string[];
   pageOrder: string[];
+  pages?: Record<string, StorePage>;
+  freeformSections?: Record<string, FreeformSectionConfig>;
+  customDomain?: CustomDomainConfig;
   promoTicker: PromoTickerConfig;
   header: HeaderConfig;
   hero: HeroConfig;

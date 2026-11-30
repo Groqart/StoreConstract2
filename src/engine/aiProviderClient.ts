@@ -2,7 +2,7 @@ import type {
   AiMerchandisingAuditResult,
   AiProviderConfig,
   AiProviderId,
-} from './types';
+} from './types.ts';
 
 export const BYOK_STORAGE_KEY = 'store-engine-byok-v1';
 

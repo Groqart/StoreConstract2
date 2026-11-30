@@ -1,11 +1,11 @@
 import * as Babel from '@babel/standalone';
-import {
+import type {
   PluginPropSchema,
   StoreDocument,
   StoreNode,
   StorePlugin,
-} from './types';
-import { cloneDoc } from './storeEngine';
+} from './types.ts';
+import { cloneDoc } from './storeEngine.ts';
 
 export interface PluginCompileError {
   message: string;

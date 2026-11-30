@@ -1,4 +1,4 @@
-import { ArtworkId } from './types';
+import type { ArtworkId } from './types.ts';
 
 export const SNEAKER_PALETTES: Record<
   'sneaker-air-grey' | 'sneaker-dunk-blue' | 'sneaker-carbon',

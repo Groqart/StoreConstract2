@@ -1,4 +1,4 @@
-import {
+import type {
   AiMerchandisingAuditResult,
   AiProviderConfig,
   ProductSku,
@@ -9,27 +9,27 @@ import {
   StoreDocument,
   StorePlugin,
   ThemeTokens,
-} from './types';
+} from './types.ts';
 import {
   compilePluginJsx,
   extractDefaultPropsFromSchema,
   parsePropsSchemaJson,
   validatePluginCodeSecurity,
-} from './pluginEngine';
+} from './pluginEngine.ts';
 import {
   applyAiRecommendationsToDoc,
   computeEstimatedStorefrontAtc,
   estimateMonthlyRevenueLift,
-} from './storeEngine';
+} from './storeEngine.ts';
 import {
   callUnifiedAi,
   extractJsonFromText,
   MERCHANDISING_AUDIT_JSON_SCHEMA,
-  UnifiedAiRequest,
-  UnifiedAiResponse,
-  UnifiedImageAttachment,
-} from './aiProviderClient';
-import type { LogEntry } from './eventLogger';
+  type UnifiedAiRequest,
+  type UnifiedAiResponse,
+  type UnifiedImageAttachment,
+} from './aiProviderClient.ts';
+import type { LogEntry } from './eventLogger.ts';
 
 export const RSI_MAX_ACTIVE_RULES = 12;
 export const RSI_MEMORY_TOKEN_BUDGET = 600;

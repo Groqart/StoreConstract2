@@ -16,6 +16,7 @@ import {
   Heart,
   Home,
   Minus,
+  Pilcrow,
   Pin,
   Plus,
   Redo2,
@@ -40,9 +41,13 @@ import {
   CanvasMode,
   CartItem,
   CopiedCardStyle,
+  DeliveryMethodId,
+  EditorComplexity,
+  FreeformSectionConfig,
   InteractionState,
   Locale,
   PageTemplateId,
+  PaymentGatewayId,
   ProductSku,
   SmartCardPreset,
   SplitViewMode,
@@ -57,6 +62,7 @@ import {
   computeEstimatedStorefrontAtc,
   computeOpportunityScore,
   getCrossSellSuggestions,
+  getPageOrderForPage,
   getSkuById,
   resolveCardDisplayFields,
   resolveCardEffectiveStyles,
@@ -69,6 +75,8 @@ import {
 import { getEffectiveNodePluginProps } from '../engine/pluginEngine';
 import { eventLogger } from '../engine/eventLogger';
 import { PROMO_CODES } from '../engine/initialData';
+import { applyTypograf } from '../utils/typograf';
+import { FreeformSectionEditor } from './FreeformSectionEditor';
 import { PluginSandboxRenderer, StoreSdkProvider } from './PluginSandboxRenderer';
 import { HeroVisualArtwork, ProductIllustration } from './ProductIllustration';
 import { tr } from '../i18n/translations';
@@ -135,10 +143,18 @@ interface StorefrontViewportProps {
     orderId: string;
     customer: { fullName: string; email: string; phone?: string; address?: string };
     appliedPromo?: string;
+    paymentGateway?: string;
+    deliveryMethod?: string;
+    deliveryPointId?: string;
+    shippingCost?: number;
+    finalTotal?: number;
   }) => void;
   copiedCardStyle?: CopiedCardStyle | null;
   onCopyCardStyle?: (cardId: string) => void;
   onPasteCardStyle?: (cardId: string) => void;
+  complexity?: EditorComplexity;
+  selectedFreeformElementId?: string | null;
+  onSelectFreeformElement?: (elementId: string | null) => void;
 }
 
 export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
@@ -203,6 +219,9 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
   copiedCardStyle,
   onCopyCardStyle,
   onPasteCardStyle,
+  complexity = 'pro',
+  selectedFreeformElementId = null,
+  onSelectFreeformElement,
 }) => {
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc' | 'atc'>('featured');
@@ -258,6 +277,14 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
     phone: '+1 (415) 555-0194',
     address: '420 Townsend St, San Francisco, CA',
   });
+  const [checkoutDeliveryOverride, setCheckoutDeliveryOverride] = useState<DeliveryMethodId | null>(null);
+  const [checkoutGatewayOverride, setCheckoutGatewayOverride] = useState<PaymentGatewayId | null>(null);
+  const [checkoutPickupOverride, setCheckoutPickupOverride] = useState<string | null>(null);
+  const [lastOrderSummary, setLastOrderSummary] = useState<{
+    orderId: string;
+    gateway: string;
+    delivery: string;
+  } | null>(null);
 
   const dragStartRef = useRef<{ startX: number; startY: number; startVal: number } | null>(null);
   const catalogSearchRef = useRef<HTMLInputElement>(null);
@@ -600,7 +627,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                   backgroundColor: targetDoc.promoTicker.bgColor,
                   color: targetDoc.promoTicker.textColor,
                 }}
-                className="px-4 py-1.5 text-center"
+                className="px-4 py-1.5 text-center flex items-center justify-center gap-1.5"
               >
                 <input
                   type="text"
@@ -614,8 +641,21 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                     if (e.key === 'Escape') setEditingInlineId(null);
                   }}
                   aria-label="Edit promo ticker text inline"
-                  className="w-full max-w-lg mx-auto bg-black/30 border border-white/40 rounded px-2 py-0.5 text-center text-[10px] font-semibold uppercase text-white focus:outline-none"
+                  className="w-full max-w-lg bg-black/30 border border-white/40 rounded px-2 py-0.5 text-center text-[10px] font-semibold uppercase text-white focus:outline-none"
                 />
+                <button
+                  type="button"
+                  data-testid="inline-typograf-btn"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setInlineDraft(applyTypograf(inlineDraft));
+                  }}
+                  title={tr(locale, 'typografBtn')}
+                  className="px-1.5 py-0.5 rounded bg-black/40 border border-white/30 text-[10px] font-mono text-white hover:bg-blue-600"
+                >
+                  ¶
+                </button>
               </div>
             ) : tickerPlugin ? (
               <PluginSandboxRenderer
@@ -729,6 +769,25 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                       onClick={(e) => {
                         if (isPreview) {
                           e.stopPropagation();
+                          const trimmed = link.trim();
+                          if (trimmed.startsWith('#')) {
+                            const targetEl = document.getElementById(trimmed.slice(1));
+                            if (targetEl) {
+                              targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                              return;
+                            }
+                          }
+                          const normalized = trimmed.replace(/^\//, '').toLowerCase();
+                          const customPageMatch = Object.values(targetDoc.pages ?? {}).find(
+                            (p) =>
+                              !p.isSystemTemplate &&
+                              (p.slug.toLowerCase() === normalized ||
+                                p.title.toLowerCase() === normalized),
+                          );
+                          if (customPageMatch) {
+                            onPageChange(customPageMatch.id);
+                            return;
+                          }
                           onPageChange('home');
                           if (dynamicCategories.includes(link)) {
                             setCategoryFilter(link);
@@ -1174,11 +1233,18 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
               <div
                 style={{ backgroundColor: surfaceBg, borderColor: borderCol }}
                 className="py-12 text-center rounded-xl border space-y-3"
+                data-testid="checkout-confirmed-box"
               >
                 <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
-                <div style={{ color: textPrimary }} className="text-base font-bold">Order #1049 Confirmed</div>
+                <div style={{ color: textPrimary }} className="text-base font-bold">
+                  {locale === 'ru'
+                    ? `Заказ ${lastOrderSummary?.orderId || '#1049'} подтверждён`
+                    : `Order ${lastOrderSummary?.orderId || '#1049'} Confirmed`}
+                </div>
                 <p style={{ color: textMuted }} className="text-xs max-w-sm mx-auto">
-                  Confirmation sent to {checkoutForm.email} and dispatched via {targetDoc.webhooks.target.toUpperCase()} webhook.
+                  {locale === 'ru'
+                    ? `Оплата (${lastOrderSummary?.gateway || 'ЮKassa'}) · Доставка (${lastOrderSummary?.delivery || 'free-threshold'}). Чек отправлен на ${checkoutForm.email}.`
+                    : `Paid via ${lastOrderSummary?.gateway || 'yookassa'} · Delivery (${lastOrderSummary?.delivery || 'free-threshold'}). Confirmation sent to ${checkoutForm.email}.`}
                 </p>
                 <button
                   type="button"
@@ -1193,10 +1259,49 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                   }}
                   className="px-4 py-2 rounded-md text-xs font-semibold"
                 >
-                  Return to Storefront
+                  {locale === 'ru' ? 'Вернуться на витрину' : 'Return to Storefront'}
                 </button>
               </div>
-            ) : (
+            ) : (() => {
+              const activeDelivery: DeliveryMethodId =
+                checkoutDeliveryOverride ?? targetDoc.checkout.deliveryMethod ?? 'free-threshold';
+              const activeGateway: PaymentGatewayId =
+                checkoutGatewayOverride ?? targetDoc.checkout.paymentGateway ?? 'yookassa';
+              const activePickup =
+                checkoutPickupOverride ??
+                targetDoc.checkout.selectedPickupPoint ??
+                'ПВЗ №142 · Тверская ул., 18';
+              const baseShippingCost = targetDoc.checkout.deliveryFixedCost ?? 12;
+              const freeThreshold =
+                targetDoc.checkout.freeDeliveryThreshold ??
+                targetDoc.cartDrawer.freeShippingThreshold ??
+                150;
+              const shippingCost =
+                cart.length === 0
+                  ? 0
+                  : activeDelivery === 'fixed'
+                    ? baseShippingCost
+                    : activeDelivery === 'cdek' || activeDelivery === 'boxberry'
+                      ? cartSummary.finalTotal >= freeThreshold
+                        ? 0
+                        : Math.min(baseShippingCost, 6)
+                      : cartSummary.finalTotal >= freeThreshold
+                        ? 0
+                        : baseShippingCost;
+              const grandTotal = cartSummary.finalTotal + shippingCost;
+              const gatewayLabelMap: Record<PaymentGatewayId, string> = {
+                yookassa: 'ЮKassa',
+                tinkoff: 'Тинькофф Касса',
+                cloudpayments: 'CloudPayments',
+                stripe: 'Stripe',
+              };
+              const pvzPresets = [
+                'ПВЗ №142 · Тверская ул., 18',
+                'ПВЗ №308 · Невский пр., 55',
+                'ПВЗ №081 · ул. Ленина, 42',
+              ];
+
+              return (
               <div className={`grid gap-6 ${bp === 'mobile' ? 'grid-cols-1' : 'grid-cols-12'}`}>
                 <div className={`${bp === 'mobile' ? '' : 'col-span-7'} space-y-4`}>
                   {targetDoc.checkout.showExpressPay && (
@@ -1222,7 +1327,9 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                     style={{ backgroundColor: surfaceBg, borderColor: borderCol }}
                     className="p-4 rounded-xl border space-y-3"
                   >
-                    <div style={{ color: textPrimary }} className="text-xs font-semibold">Contact & Shipping</div>
+                    <div style={{ color: textPrimary }} className="text-xs font-semibold">
+                      {locale === 'ru' ? 'Контактные данные' : 'Contact & Shipping'}
+                    </div>
                     <div className="grid grid-cols-2 gap-2.5">
                       <input
                         type="text"
@@ -1267,6 +1374,97 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                       placeholder="Street address, city"
                       className="w-full px-3 py-2 rounded-md border border-zinc-300 bg-white text-xs text-zinc-900"
                     />
+                  </div>
+
+                  {/* Delivery Method & PVZ Selection */}
+                  <div
+                    style={{ backgroundColor: surfaceBg, borderColor: borderCol }}
+                    className="p-4 rounded-xl border space-y-2.5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div style={{ color: textPrimary }} className="text-xs font-semibold flex items-center gap-1.5">
+                      <Truck className="w-3.5 h-3.5 text-blue-500" />
+                      <span>{tr(locale, 'deliveryMethodLabel')}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      {(
+                        [
+                          { id: 'free-threshold', label: locale === 'ru' ? `Курьер (от $${freeThreshold} беспл.)` : `Standard (Free $${freeThreshold}+)` },
+                          { id: 'fixed', label: locale === 'ru' ? `Курьер ($${baseShippingCost})` : `Fixed Express ($${baseShippingCost})` },
+                          { id: 'cdek', label: locale === 'ru' ? 'СДЭК · ПВЗ ($6)' : 'CDEK Pickup ($6)' },
+                          { id: 'boxberry', label: locale === 'ru' ? 'Boxberry · ПВЗ ($6)' : 'Boxberry Pickup ($6)' },
+                        ] as { id: DeliveryMethodId; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-testid={`checkout-delivery-${opt.id}`}
+                          onClick={() => setCheckoutDeliveryOverride(opt.id)}
+                          className={`px-2.5 py-2 rounded-lg border text-left font-medium transition-colors ${
+                            activeDelivery === opt.id
+                              ? 'border-blue-500 bg-blue-500/10 text-blue-600'
+                              : 'border-zinc-300 text-zinc-700 hover:bg-zinc-100'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    {(activeDelivery === 'cdek' || activeDelivery === 'boxberry') && (
+                      <div className="space-y-1 pt-1">
+                        <label className="text-[11px] font-medium text-zinc-500">
+                          {tr(locale, 'pickupPointLabel')}
+                        </label>
+                        <select
+                          data-testid="checkout-pvz-select"
+                          value={activePickup}
+                          onChange={(e) => setCheckoutPickupOverride(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-md border border-zinc-300 bg-white text-xs text-zinc-900"
+                        >
+                          {pvzPresets.map((pvz) => (
+                            <option key={pvz} value={pvz}>
+                              {pvz}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Payment Acquiring Gateway Selection */}
+                  <div
+                    style={{ backgroundColor: surfaceBg, borderColor: borderCol }}
+                    className="p-4 rounded-xl border space-y-2.5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div style={{ color: textPrimary }} className="text-xs font-semibold flex items-center justify-between">
+                      <span className="flex items-center gap-1.5">
+                        <CreditCard className="w-3.5 h-3.5 text-emerald-500" />
+                        <span>{tr(locale, 'paymentGatewayLabel')}</span>
+                      </span>
+                      {(targetDoc.checkout.paymentTestMode ?? true) && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 text-[10px] font-mono">
+                          TEST MODE
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                      {(['yookassa', 'tinkoff', 'cloudpayments', 'stripe'] as PaymentGatewayId[]).map((gw) => (
+                        <button
+                          key={gw}
+                          type="button"
+                          data-testid={`checkout-gateway-${gw}`}
+                          onClick={() => setCheckoutGatewayOverride(gw)}
+                          className={`px-2 py-2 rounded-lg border text-center font-semibold transition-colors ${
+                            activeGateway === gw
+                              ? 'border-emerald-500 bg-emerald-500/10 text-emerald-700'
+                              : 'border-zinc-300 text-zinc-700 hover:bg-zinc-100'
+                          }`}
+                        >
+                          {gatewayLabelMap[gw]}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
@@ -1360,9 +1558,16 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                     </div>
                   )}
 
+                  <div style={{ color: textMuted }} className="flex justify-between text-xs">
+                    <span>{locale === 'ru' ? 'Доставка' : 'Delivery'}</span>
+                    <span className="font-mono">
+                      {shippingCost === 0 ? (locale === 'ru' ? 'Бесплатно' : 'Free') : `$${shippingCost.toFixed(2)}`}
+                    </span>
+                  </div>
+
                   <div style={{ borderColor: borderCol, color: textPrimary }} className="pt-2 border-t flex items-center justify-between text-sm font-bold">
                     <span>{locale === 'ru' ? 'Итого' : 'Total'}</span>
-                    <span className="font-mono tabular-nums">${cartSummary.finalTotal.toFixed(2)}</span>
+                    <span className="font-mono tabular-nums">${grandTotal.toFixed(2)}</span>
                   </div>
 
                   <button
@@ -1375,19 +1580,39 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                       const orderId = `ORD-${Math.floor(1050 + (Date.now() % 8900))}`;
                       onCompleteOrder?.({
                         orderId,
-                        customer: checkoutForm,
+                        customer: {
+                          ...checkoutForm,
+                          address:
+                            activeDelivery === 'cdek' || activeDelivery === 'boxberry'
+                              ? `${activeDelivery.toUpperCase()}: ${activePickup}`
+                              : checkoutForm.address,
+                        },
                         appliedPromo,
+                        paymentGateway: activeGateway,
+                        deliveryMethod: activeDelivery,
+                        deliveryPointId:
+                          activeDelivery === 'cdek' || activeDelivery === 'boxberry'
+                            ? activePickup
+                            : undefined,
+                        shippingCost,
+                        finalTotal: grandTotal,
+                      });
+                      setLastOrderSummary({
+                        orderId,
+                        gateway: gatewayLabelMap[activeGateway],
+                        delivery: activeDelivery,
                       });
                       setCheckoutDone(true);
                       onClearCart();
                     }}
                     className="w-full py-2.5 rounded-lg text-xs font-semibold text-white disabled:opacity-40"
                   >
-                    {targetDoc.checkout.ctaLabel}
+                    {targetDoc.checkout.ctaLabel} · {gatewayLabelMap[activeGateway]}
                   </button>
                 </div>
               </div>
-            )}
+              );
+            })()}
           </section>
         ) : (
           /* HOME PAGE CONTENT — Dynamic Section Order (Milestone 1.1 & 1.2) */
@@ -1406,6 +1631,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
             }}
           >
             {(() => {
+              const activePageOrder = getPageOrderForPage(targetDoc, activePage);
               const renderSectionToolbar = (sectionId: string, orderIdx: number) => {
                 if (isPreview || !allowInlineAndHandles || selectedId !== sectionId) return null;
                 const secPluginId = targetDoc.nodes[sectionId]?.pluginId;
@@ -1415,7 +1641,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                     onClick={(e) => e.stopPropagation()}
                     className="absolute top-2 right-5 z-30 flex items-center gap-0.5 rounded-md bg-[#14171D] text-zinc-100 border border-white/15 px-1.5 py-0.5 shadow-lg text-[10px]"
                   >
-                    {secPluginId && (
+                    {complexity === 'pro' && secPluginId && (
                       <>
                         <button
                           type="button"
@@ -1458,7 +1684,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                       type="button"
                       aria-label={`Move ${sectionId} down`}
                       title={tr(locale, 'moveSectionDown')}
-                      disabled={orderIdx === targetDoc.pageOrder.length - 1}
+                      disabled={orderIdx === activePageOrder.length - 1}
                       onClick={() => onMoveSection(sectionId, 'down')}
                       className="p-0.5 rounded hover:bg-white/10 text-zinc-200 disabled:opacity-30"
                     >
@@ -1512,14 +1738,14 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                         e.dataTransfer.getData('application/x-store-section') || draggedSectionId;
                       setDraggedSectionId(null);
                       if (!srcSection) return;
-                      const fromIdx = targetDoc.pageOrder.indexOf(srcSection);
+                      const fromIdx = activePageOrder.indexOf(srcSection);
                       if (fromIdx === -1) return;
                       const targetId =
-                        slotIdx >= targetDoc.pageOrder.length
-                          ? targetDoc.pageOrder[targetDoc.pageOrder.length - 1]
+                        slotIdx >= activePageOrder.length
+                          ? activePageOrder[activePageOrder.length - 1]
                           : fromIdx < slotIdx
-                            ? targetDoc.pageOrder[Math.max(0, slotIdx - 1)]
-                            : targetDoc.pageOrder[slotIdx];
+                            ? activePageOrder[Math.max(0, slotIdx - 1)]
+                            : activePageOrder[slotIdx];
                       if (targetId && targetId !== srcSection) {
                         onReorderSection(srcSection, targetId);
                       }
@@ -1546,6 +1772,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                   return (
                     <section
                       key="page-hero"
+                      id="page-hero"
                       data-testid="canvas-section-page-hero"
                       draggable={!isPreview && allowInlineAndHandles && !heroNode.locked}
                       onDragStart={(e) => {
@@ -1635,20 +1862,35 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                             }`}
                           >
                             {editingInlineId === 'hero.headline' && allowInlineAndHandles ? (
-                              <input
-                                type="text"
-                                autoFocus
-                                value={inlineDraft}
-                                onChange={(e) => setInlineDraft(e.target.value)}
-                                onClick={(e) => e.stopPropagation()}
-                                onBlur={() => commitInlineEdit('hero.headline', inlineDraft)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') commitInlineEdit('hero.headline', inlineDraft);
-                                  if (e.key === 'Escape') setEditingInlineId(null);
-                                }}
-                                aria-label="Edit hero headline inline"
-                                className="w-full bg-white border-2 border-blue-500 rounded px-2 py-1 font-bold text-zinc-950 text-lg focus:outline-none"
-                              />
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="text"
+                                  autoFocus
+                                  value={inlineDraft}
+                                  onChange={(e) => setInlineDraft(e.target.value)}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onBlur={() => commitInlineEdit('hero.headline', inlineDraft)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') commitInlineEdit('hero.headline', inlineDraft);
+                                    if (e.key === 'Escape') setEditingInlineId(null);
+                                  }}
+                                  aria-label="Edit hero headline inline"
+                                  className="w-full bg-white border-2 border-blue-500 rounded px-2 py-1 font-bold text-zinc-950 text-lg focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  data-testid="inline-typograf-btn"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setInlineDraft(applyTypograf(inlineDraft));
+                                  }}
+                                  title={tr(locale, 'typografBtn')}
+                                  className="px-2 py-1.5 rounded bg-blue-600 text-white text-xs font-mono shrink-0"
+                                >
+                                  ¶
+                                </button>
+                              </div>
                             ) : (
                               <h1
                                 onDoubleClick={(e) =>
@@ -1671,23 +1913,38 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                             )}
 
                             {editingInlineId === 'hero.subtitle' && allowInlineAndHandles ? (
-                              <textarea
-                                rows={2}
-                                autoFocus
-                                value={inlineDraft}
-                                onChange={(e) => setInlineDraft(e.target.value)}
-                                onClick={(e) => e.stopPropagation()}
-                                onBlur={() => commitInlineEdit('hero.subtitle', inlineDraft)}
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter' && !e.shiftKey) {
-                                    e.preventDefault();
-                                    commitInlineEdit('hero.subtitle', inlineDraft);
-                                  }
-                                  if (e.key === 'Escape') setEditingInlineId(null);
-                                }}
-                                aria-label="Edit hero subtitle inline"
-                                className="mt-2 w-full bg-white border-2 border-blue-500 rounded px-2 py-1 text-xs text-zinc-800 focus:outline-none resize-none"
-                              />
+                              <div className="mt-2 flex items-start gap-1">
+                                <textarea
+                                  rows={2}
+                                  autoFocus
+                                  value={inlineDraft}
+                                  onChange={(e) => setInlineDraft(e.target.value)}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onBlur={() => commitInlineEdit('hero.subtitle', inlineDraft)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && !e.shiftKey) {
+                                      e.preventDefault();
+                                      commitInlineEdit('hero.subtitle', inlineDraft);
+                                    }
+                                    if (e.key === 'Escape') setEditingInlineId(null);
+                                  }}
+                                  aria-label="Edit hero subtitle inline"
+                                  className="w-full bg-white border-2 border-blue-500 rounded px-2 py-1 text-xs text-zinc-800 focus:outline-none resize-none"
+                                />
+                                <button
+                                  type="button"
+                                  data-testid="inline-typograf-btn"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setInlineDraft(applyTypograf(inlineDraft));
+                                  }}
+                                  title={tr(locale, 'typografBtn')}
+                                  className="px-2 py-1 rounded bg-blue-600 text-white text-xs font-mono shrink-0"
+                                >
+                                  ¶
+                                </button>
+                              </div>
                             ) : (
                               <p
                                 onDoubleClick={(e) =>
@@ -2555,36 +2812,40 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                                     <ArrowUp className="w-2.5 h-2.5" />
                                     <span>Grid</span>
                                   </button>
-                                  <button
-                                    type="button"
-                                    title={tr(locale, 'viewSourceCode')}
-                                    aria-label="Open plugin source code"
-                                    data-testid="card-toolbar-ide-btn"
-                                    onClick={() =>
-                                      onOpenPluginIde(
-                                        card.pluginId || targetDoc.nodes[cardId]?.pluginId || 'sys-product-card',
-                                        cardId,
-                                      )
-                                    }
-                                    className="p-1 rounded hover:bg-white/10 text-blue-300 hover:text-blue-200"
-                                  >
-                                    <Code2 className="w-3 h-3" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    title={tr(locale, 'forkPluginBtn')}
-                                    aria-label="Fork product card plugin"
-                                    data-testid="card-toolbar-fork-btn"
-                                    onClick={() =>
-                                      onForkPlugin(
-                                        card.pluginId || targetDoc.nodes[cardId]?.pluginId || 'sys-product-card',
-                                        cardId,
-                                      )
-                                    }
-                                    className="p-1 rounded hover:bg-violet-500/20 text-violet-300 hover:text-violet-200"
-                                  >
-                                    <GitFork className="w-3 h-3" />
-                                  </button>
+                                  {complexity === 'pro' && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        title={tr(locale, 'viewSourceCode')}
+                                        aria-label="Open plugin source code"
+                                        data-testid="card-toolbar-ide-btn"
+                                        onClick={() =>
+                                          onOpenPluginIde(
+                                            card.pluginId || targetDoc.nodes[cardId]?.pluginId || 'sys-product-card',
+                                            cardId,
+                                          )
+                                        }
+                                        className="p-1 rounded hover:bg-white/10 text-blue-300 hover:text-blue-200"
+                                      >
+                                        <Code2 className="w-3 h-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        title={tr(locale, 'forkPluginBtn')}
+                                        aria-label="Fork product card plugin"
+                                        data-testid="card-toolbar-fork-btn"
+                                        onClick={() =>
+                                          onForkPlugin(
+                                            card.pluginId || targetDoc.nodes[cardId]?.pluginId || 'sys-product-card',
+                                            cardId,
+                                          )
+                                        }
+                                        className="p-1 rounded hover:bg-violet-500/20 text-violet-300 hover:text-violet-200"
+                                      >
+                                        <GitFork className="w-3 h-3" />
+                                      </button>
+                                    </>
+                                  )}
                                     {onCopyCardStyle && (
                                       <button
                                         type="button"
@@ -3101,6 +3362,70 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                 }
 
                 const customSecNode = targetDoc.nodes[sectionId];
+                if (customSecNode?.kind === 'freeform-section' && customSecNode.visible) {
+                  const ffConfig = targetDoc.freeformSections?.[sectionId];
+                  if (!ffConfig) return null;
+                  return (
+                    <section
+                      key={sectionId}
+                      id={sectionId}
+                      data-testid={`canvas-section-${sectionId}`}
+                      onClick={(e) => handleSelectableClick(sectionId, e, targetDoc)}
+                      className={`relative mx-5 my-3 rounded-xl ${motionCls}`}
+                    >
+                      {renderSectionToolbar(sectionId, orderIdx)}
+                      <FreeformSectionEditor
+                        sectionId={sectionId}
+                        section={ffConfig}
+                        catalog={catalog}
+                        locale={locale}
+                        isSelected={!isPreview && selectedId === sectionId}
+                        isPreview={isPreview}
+                        showGuides={showGuides}
+                        selectedElementId={selectedId === sectionId ? selectedFreeformElementId : null}
+                        onSelectSection={() => {
+                          if (!isPreview) onSelect(sectionId);
+                        }}
+                        onSelectElement={(elId) => {
+                          onSelectFreeformElement?.(elId);
+                        }}
+                        onUpdateSection={(updater) => {
+                          onUpdateDoc((prev) => {
+                            const cur = prev.freeformSections?.[sectionId];
+                            if (!cur) return prev;
+                            return {
+                              ...prev,
+                              freeformSections: {
+                                ...(prev.freeformSections ?? {}),
+                                [sectionId]: updater(cur),
+                              },
+                            };
+                          });
+                        }}
+                        onAddToCart={onAddToCart}
+                        onNavigateLink={(href) => {
+                          if (href.startsWith('#')) {
+                            const targetEl = document.getElementById(href.slice(1));
+                            if (targetEl) {
+                              targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                              return;
+                            }
+                          }
+                          const normalized = href.replace(/^\//, '').toLowerCase();
+                          const matchedPage = Object.values(targetDoc.pages ?? {}).find(
+                            (p) =>
+                              p.slug.toLowerCase() === normalized ||
+                              p.id.toLowerCase() === normalized,
+                          );
+                          if (matchedPage) {
+                            onPageChange(matchedPage.id);
+                          }
+                        }}
+                      />
+                    </section>
+                  );
+                }
+
                 if (customSecNode?.kind === 'custom-plugin' && customSecNode.visible) {
                   const customPlugin = customSecNode.pluginId
                     ? pluginRegistry[customSecNode.pluginId]
@@ -3108,6 +3433,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                   return (
                     <section
                       key={sectionId}
+                      id={sectionId}
                       data-testid={`canvas-section-${sectionId}`}
                       draggable={!isPreview && allowInlineAndHandles && !customSecNode.locked}
                       onDragStart={(e) => {
@@ -3153,7 +3479,19 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
 
               return (
                 <>
-                  {targetDoc.pageOrder.map((secId, idx) => {
+                  {activePageOrder.length === 0 && activePage !== 'home' && (
+                    <div
+                      data-testid="empty-custom-page-hint"
+                      className="m-5 p-8 rounded-xl border-2 border-dashed border-zinc-300/70 text-center text-xs text-zinc-500 space-y-1"
+                    >
+                      <div className="font-semibold text-zinc-700">
+                        {locale === 'ru'
+                          ? 'Пустая страница — перетащите или добавьте любой блок слева'
+                          : 'Blank page — click or drag any block from the Assets panel'}
+                      </div>
+                    </div>
+                  )}
+                  {activePageOrder.map((secId, idx) => {
                     const secEl = renderPageSection(secId, idx);
                     if (!secEl) return null;
                     return (
@@ -3163,7 +3501,7 @@ export const StorefrontViewport: React.FC<StorefrontViewportProps> = ({
                       </React.Fragment>
                     );
                   })}
-                  {renderSectionDropZone(targetDoc.pageOrder.length)}
+                  {renderSectionDropZone(activePageOrder.length)}
                 </>
               );
             })()}

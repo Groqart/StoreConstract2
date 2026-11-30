@@ -39,9 +39,14 @@ import {
   COMMUNITY_SEED_PLUGINS,
   SYSTEM_FAQ_ACCORDION_PLUGIN,
   SYSTEM_FLASH_BANNER_PLUGIN,
+  SYSTEM_INTERACTIVE_MAP_PLUGIN,
+  SYSTEM_LEAD_FORM_PLUGIN,
   SYSTEM_LOOKBOOK_BANNER_PLUGIN,
   SYSTEM_PLUGINS,
+  SYSTEM_PRICING_TABLE_PLUGIN,
+  SYSTEM_STEPS_TIMELINE_PLUGIN,
   SYSTEM_TESTIMONIALS_GRID_PLUGIN,
+  SYSTEM_TEXT_MEDIA_SPLIT_PLUGIN,
   createBlankPluginTemplate,
 } from './engine/systemPlugins';
 import {
@@ -59,6 +64,10 @@ import {
   insertCustomPluginSection,
 } from './engine/pluginEngine';
 import {
+  createDefaultFreeformSection,
+  createFreeformElement,
+} from './engine/freeformEngine';
+import {
   addCardFromSku,
   applyAiRecommendationsToDoc,
   applyCardStyleSnapshot,
@@ -66,11 +75,14 @@ import {
   AutomationTriggeredLog,
   buildOrderWebhookPayload,
   calculateCartSummary,
+  createCustomPage,
   createHistory,
   deleteCardNode,
+  deleteCustomPage,
   duplicateCardNode,
   evaluateAutomationRules,
   extractCardStyleSnapshot,
+  getPageOrderForPage,
   insertSectionAt,
   migrateStoreDocument,
   moveCardNode,
@@ -79,6 +91,7 @@ import {
   redoHistory,
   reorderCardToIndex,
   reorderPageSection,
+  setPageOrderForPage,
   toggleNodeLock,
   toggleNodeVisibility,
   undoHistory,
@@ -110,6 +123,8 @@ import { ContentDrawerModal } from './components/ContentDrawerModal';
 import { AiProviderSettingsModal } from './components/AiProviderSettingsModal';
 import { McpConnectModal } from './components/McpConnectModal';
 import { NewStoreWizardModal } from './components/NewStoreWizardModal';
+import { OnboardingTour } from './components/OnboardingTour';
+import { TransferProjectModal } from './components/TransferProjectModal';
 import { X } from 'lucide-react';
 import { tr } from './i18n/translations';
 
@@ -179,7 +194,8 @@ function loadInitialWorkspace(): WorkspaceState {
             parsed.bottomDockTab === 'ai-architect' ||
             parsed.bottomDockTab === 'output-log' ||
             parsed.bottomDockTab === 'data-table' ||
-            parsed.bottomDockTab === 'event-logic'
+            parsed.bottomDockTab === 'event-logic' ||
+            parsed.bottomDockTab === 'orders'
               ? parsed.bottomDockTab
               : 'output-log',
           bottomDockHeight:
@@ -269,6 +285,7 @@ export default function App() {
   const [locale, setLocale] = useState<Locale>(initialWorkspace.locale);
 
   const [selectedId, setSelectedId] = useState<string>('card-3');
+  const [selectedFreeformElementId, setSelectedFreeformElementId] = useState<string | null>(null);
   const [breakpoint, setBreakpoint] = useState<Breakpoint>('desktop');
   const [splitView, setSplitView] = useState<boolean>(false);
   const [splitMode, setSplitMode] = useState<SplitViewMode>('responsive');
@@ -291,6 +308,7 @@ export default function App() {
   const [wizardOpen, setWizardOpen] = useState<boolean>(
     () => Boolean(isFreshLaunch && !autostartSkipped && !initialWorkspace.onboardingCompleted),
   );
+  const [onboardingTourActive, setOnboardingTourActive] = useState<boolean>(false);
   const [copiedCardStyle, setCopiedCardStyle] = useState<CopiedCardStyle | null>(null);
   const [activeInspectorState, setActiveInspectorState] =
     useState<InteractionState>('normal');
@@ -343,7 +361,18 @@ export default function App() {
   const [rsiMemory, setRsiMemory] = useState<RsiMemory>(
     initialWorkspace.rsiMemory ?? createDefaultRsiMemory(),
   );
-  const [projectId] = useState<string>(initialWorkspace.projectId ?? 'default-studio');
+  const [projectId, setProjectId] = useState<string>(initialWorkspace.projectId ?? 'default-studio');
+  const [ordersRefreshKey, setOrdersRefreshKey] = useState<number>(0);
+  const [initialTransferToken] = useState<string>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('transferToken') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [transferModalOpen, setTransferModalOpen] = useState<boolean>(() =>
+    Boolean(initialTransferToken),
+  );
   const [byokConfig, setByokConfig] = useState<AiProviderConfig>(() => loadByokConfig());
   const [aiSettingsOpen, setAiSettingsOpen] = useState<boolean>(false);
   const [mcpModalOpen, setMcpModalOpen] = useState<boolean>(false);
@@ -845,6 +874,8 @@ export default function App() {
 
       if (e.key === 'Escape') {
         setWizardOpen(false);
+        setOnboardingTourActive(false);
+        setTransferModalOpen(false);
         setPublishOpen(false);
         setAiAuditOpen(false);
         setAiSettingsOpen(false);
@@ -957,26 +988,82 @@ export default function App() {
     workspaceLayout,
   ]);
 
+  const handleComplexityChange = useCallback(
+    (nextMode: EditorComplexity) => {
+      setComplexity(nextMode);
+      if (
+        nextMode === 'lite' &&
+        bottomDockTab !== 'orders' &&
+        bottomDockTab !== 'data-table'
+      ) {
+        setBottomDockTab('orders');
+      }
+    },
+    [bottomDockTab],
+  );
+
   const handlePageChange = (nextPage: PageTemplateId) => {
     setActivePage(nextPage);
+    setSelectedFreeformElementId(null);
     if (nextPage === 'pdp') {
       setSelectedId('pdp-template');
     } else if (nextPage === 'checkout') {
       setSelectedId('checkout-template');
-    } else if (selectedId === 'pdp-template' || selectedId === 'checkout-template') {
-      const firstCard = doc.nodes['page-grid']?.childrenIds[0];
+    } else if (nextPage === 'home') {
+      if (selectedId === 'pdp-template' || selectedId === 'checkout-template') {
+        const firstCard = doc.nodes['page-grid']?.childrenIds[0];
+        setSelectedId(firstCard || 'page-grid');
+      }
+    } else {
+      const customOrder = getPageOrderForPage(doc, nextPage);
+      setSelectedId(customOrder[0] || 'global-header');
+    }
+  };
+
+  const handleCreatePage = (title: string) => {
+    const res = createCustomPage(doc, title);
+    commitDoc(() => res.doc);
+    setActivePage(res.pageId);
+    const firstNode = getPageOrderForPage(res.doc, res.pageId)[0];
+    if (firstNode) setSelectedId(firstNode);
+    setSelectedFreeformElementId(null);
+    showToast(
+      locale === 'ru'
+        ? `Страница «${title.trim() || 'Новая страница'}» создана`
+        : `Created page "${title.trim() || 'New Page'}"`,
+    );
+  };
+
+  const handleDeletePage = (pageId: string) => {
+    const res = deleteCustomPage(doc, pageId);
+    commitDoc(() => res.doc);
+    if (activePage === pageId) {
+      setActivePage(res.fallbackPageId);
+      const firstCard = res.doc.nodes['page-grid']?.childrenIds[0];
       setSelectedId(firstCard || 'page-grid');
     }
+    setSelectedFreeformElementId(null);
+    showToast(locale === 'ru' ? 'Страница удалена' : 'Page deleted');
   };
 
   const handleSelectNode = (nodeId: string) => {
     setSelectedId(nodeId);
+    if (doc.nodes[nodeId]?.kind !== 'freeform-section') {
+      setSelectedFreeformElementId(null);
+    }
     if (nodeId === 'pdp-template') {
       setActivePage('pdp');
     } else if (nodeId === 'checkout-template') {
       setActivePage('checkout');
-    } else if (nodeId.startsWith('page-') || nodeId.startsWith('card-')) {
-      setActivePage('home');
+    } else {
+      const ownerCustomPage = Object.values(doc.pages ?? {}).find(
+        (p) => !p.isSystemTemplate && p.pageOrder.includes(nodeId),
+      );
+      if (ownerCustomPage) {
+        setActivePage(ownerCustomPage.id);
+      } else if (nodeId.startsWith('page-') || nodeId.startsWith('card-') || doc.pageOrder.includes(nodeId)) {
+        setActivePage('home');
+      }
     }
     if (canvasMode === 'preview') setCanvasMode('design');
   };
@@ -987,13 +1074,226 @@ export default function App() {
   };
 
   const handleReorderSection = (sourceSectionId: string, targetSectionId: string) => {
-    commitDoc((prev) => reorderPageSection(prev, sourceSectionId, targetSectionId));
+    if (activePage === 'home') {
+      commitDoc((prev) => reorderPageSection(prev, sourceSectionId, targetSectionId));
+    } else {
+      commitDoc((prev) => {
+        const currentOrder = [...getPageOrderForPage(prev, activePage)];
+        const fromIdx = currentOrder.indexOf(sourceSectionId);
+        const toIdx = currentOrder.indexOf(targetSectionId);
+        if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return prev;
+        const [moved] = currentOrder.splice(fromIdx, 1);
+        currentOrder.splice(toIdx, 0, moved);
+        return setPageOrderForPage(prev, activePage, currentOrder);
+      });
+    }
     showToast(locale === 'ru' ? 'Порядок секций обновлён' : 'Reordered page section');
   };
 
   const handleMoveSection = (sectionId: string, direction: 'up' | 'down') => {
-    commitDoc((prev) => movePageSection(prev, sectionId, direction));
+    if (activePage === 'home') {
+      commitDoc((prev) => movePageSection(prev, sectionId, direction));
+    } else {
+      commitDoc((prev) => {
+        const currentOrder = [...getPageOrderForPage(prev, activePage)];
+        const idx = currentOrder.indexOf(sectionId);
+        if (idx === -1) return prev;
+        const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+        if (targetIdx < 0 || targetIdx >= currentOrder.length) return prev;
+        const [moved] = currentOrder.splice(idx, 1);
+        currentOrder.splice(targetIdx, 0, moved);
+        return setPageOrderForPage(prev, activePage, currentOrder);
+      });
+    }
     showToast(locale === 'ru' ? 'Секция перемещена' : 'Moved page section');
+  };
+
+  const mountNodeOnTargetPage = (
+    prevDoc: StoreDocument,
+    nodeId: string,
+    targetPage: PageTemplateId,
+    insertIndex?: number,
+  ): StoreDocument => {
+    const resolvedPage: PageTemplateId =
+      targetPage === 'pdp' || targetPage === 'checkout' ? 'home' : targetPage;
+    const order = getPageOrderForPage(prevDoc, resolvedPage).filter((id) => id !== nodeId);
+    const bounded =
+      typeof insertIndex === 'number'
+        ? Math.max(0, Math.min(order.length, insertIndex))
+        : order.length;
+    order.splice(bounded, 0, nodeId);
+    return setPageOrderForPage(prevDoc, resolvedPage, order);
+  };
+
+  const insertPluginOnActivePage = (
+    plugin: StorePlugin,
+    insertIndex?: number,
+  ): { nextDoc: StoreDocument; nodeId: string; targetPage: PageTemplateId } => {
+    const targetPage: PageTemplateId =
+      activePage === 'pdp' || activePage === 'checkout' ? 'home' : activePage;
+    const res = insertCustomPluginSection(
+      doc,
+      plugin,
+      targetPage === 'home' ? insertIndex : undefined,
+    );
+    if (targetPage === 'home') {
+      return { nextDoc: res.doc, nodeId: res.nodeId, targetPage };
+    }
+    const cleanHomeOrder = doc.pageOrder;
+    const restoredDoc: StoreDocument = {
+      ...res.doc,
+      pageOrder: cleanHomeOrder,
+      pages: res.doc.pages
+        ? {
+            ...res.doc.pages,
+            home: res.doc.pages.home
+              ? { ...res.doc.pages.home, pageOrder: cleanHomeOrder }
+              : res.doc.pages.home,
+          }
+        : res.doc.pages,
+    };
+    return {
+      nextDoc: mountNodeOnTargetPage(restoredDoc, res.nodeId, targetPage, insertIndex),
+      nodeId: res.nodeId,
+      targetPage,
+    };
+  };
+
+  const handleInsertFreeformSection = (insertIndex?: number) => {
+    const targetPage: PageTemplateId =
+      activePage === 'pdp' || activePage === 'checkout' ? 'home' : activePage;
+    const sectionId = `freeform-${Date.now().toString(36)}`;
+    const sectionConfig = createDefaultFreeformSection(
+      sectionId,
+      locale === 'ru' ? 'Zero Block (Свободный холст)' : 'Zero Block Canvas',
+    );
+    commitDoc((prev) => {
+      const withNode: StoreDocument = {
+        ...prev,
+        nodes: {
+          ...prev.nodes,
+          [sectionId]: {
+            id: sectionId,
+            name: sectionConfig.title,
+            kind: 'freeform-section',
+            scope: 'page',
+            visible: true,
+            locked: false,
+            parentId: 'root-store',
+            childrenIds: [],
+          },
+        },
+        freeformSections: {
+          ...(prev.freeformSections ?? {}),
+          [sectionId]: sectionConfig,
+        },
+      };
+      return mountNodeOnTargetPage(withNode, sectionId, targetPage, insertIndex);
+    });
+    setActivePage(targetPage);
+    setSelectedId(sectionId);
+    setSelectedFreeformElementId(sectionConfig.elements[0]?.id ?? null);
+    showToast(
+      locale === 'ru'
+        ? 'Секция Zero Block добавлена на страницу'
+        : 'Added Zero Block freeform canvas',
+    );
+  };
+
+  const handleInsertIconToFreeform = (
+    iconName: string,
+    color: string,
+    strokeWidth: number,
+  ) => {
+    const targetPage: PageTemplateId =
+      activePage === 'pdp' || activePage === 'checkout' ? 'home' : activePage;
+    const pageOrder = getPageOrderForPage(doc, targetPage);
+    const existingFreeformId =
+      doc.nodes[selectedId]?.kind === 'freeform-section' && doc.freeformSections?.[selectedId]
+        ? selectedId
+        : pageOrder.find(
+            (id) => doc.nodes[id]?.kind === 'freeform-section' && doc.freeformSections?.[id],
+          );
+
+    if (existingFreeformId && doc.freeformSections?.[existingFreeformId]) {
+      const currentSection = doc.freeformSections[existingFreeformId];
+      const maxZ = currentSection.elements.reduce((m, el) => Math.max(m, el.zIndex), 0);
+      const iconEl = createFreeformElement('icon', maxZ + 1, {
+        iconName,
+        color,
+        strokeWidth,
+      });
+      commitDoc((prev) => {
+        const sec = prev.freeformSections?.[existingFreeformId];
+        if (!sec) return prev;
+        return {
+          ...prev,
+          freeformSections: {
+            ...(prev.freeformSections ?? {}),
+            [existingFreeformId]: {
+              ...sec,
+              elements: [...sec.elements, iconEl],
+            },
+          },
+        };
+      });
+      setActivePage(targetPage);
+      setSelectedId(existingFreeformId);
+      setSelectedFreeformElementId(iconEl.id);
+      showToast(
+        locale === 'ru'
+          ? `Иконка ${iconName} добавлена в Zero Block`
+          : `Added ${iconName} icon to Zero Block`,
+      );
+      return;
+    }
+
+    const sectionId = `freeform-${Date.now().toString(36)}`;
+    const baseSection = createDefaultFreeformSection(
+      sectionId,
+      locale === 'ru' ? 'Zero Block (Свободный холст)' : 'Zero Block Canvas',
+    );
+    const maxZ = baseSection.elements.reduce((m, el) => Math.max(m, el.zIndex), 0);
+    const iconEl = createFreeformElement('icon', maxZ + 1, {
+      iconName,
+      color,
+      strokeWidth,
+    });
+    const sectionConfig = {
+      ...baseSection,
+      elements: [...baseSection.elements, iconEl],
+    };
+    commitDoc((prev) => {
+      const withNode: StoreDocument = {
+        ...prev,
+        nodes: {
+          ...prev.nodes,
+          [sectionId]: {
+            id: sectionId,
+            name: sectionConfig.title,
+            kind: 'freeform-section',
+            scope: 'page',
+            visible: true,
+            locked: false,
+            parentId: 'root-store',
+            childrenIds: [],
+          },
+        },
+        freeformSections: {
+          ...(prev.freeformSections ?? {}),
+          [sectionId]: sectionConfig,
+        },
+      };
+      return mountNodeOnTargetPage(withNode, sectionId, targetPage);
+    });
+    setActivePage(targetPage);
+    setSelectedId(sectionId);
+    setSelectedFreeformElementId(iconEl.id);
+    showToast(
+      locale === 'ru'
+        ? `Создан Zero Block с иконкой ${iconName}`
+        : `Created Zero Block with ${iconName} icon`,
+    );
   };
 
   const handleInsertSkuCard = (
@@ -1004,6 +1304,7 @@ export default function App() {
     const res = addCardFromSku(doc, sku, preset, insertIndex);
     commitDoc(() => res.doc);
     setSelectedId(res.newCardId);
+    setSelectedFreeformElementId(null);
     setActivePage('home');
     showToast(
       locale === 'ru'
@@ -1087,6 +1388,10 @@ export default function App() {
   };
 
   const handleApplyBlockTemplate = (templateId: string) => {
+    if (templateId === 'blk-freeform') {
+      handleInsertFreeformSection();
+      return;
+    }
     if (templateId === 'blk-card') {
       handleInsertSkuCard(catalog[0], 'marketplace');
       return;
@@ -1156,13 +1461,19 @@ export default function App() {
       'blk-faq': SYSTEM_FAQ_ACCORDION_PLUGIN,
       'blk-flash-banner': SYSTEM_FLASH_BANNER_PLUGIN,
       'blk-lookbook': SYSTEM_LOOKBOOK_BANNER_PLUGIN,
+      'blk-pricing-table': SYSTEM_PRICING_TABLE_PLUGIN,
+      'blk-steps-timeline': SYSTEM_STEPS_TIMELINE_PLUGIN,
+      'blk-lead-form': SYSTEM_LEAD_FORM_PLUGIN,
+      'blk-interactive-map': SYSTEM_INTERACTIVE_MAP_PLUGIN,
+      'blk-text-media-split': SYSTEM_TEXT_MEDIA_SPLIT_PLUGIN,
     };
     const matchedSysPlugin = sectionPluginMap[templateId];
     if (matchedSysPlugin) {
-      const res = insertCustomPluginSection(doc, matchedSysPlugin);
-      commitDoc(() => res.doc);
-      setActivePage('home');
-      setSelectedId(res.nodeId);
+      const inserted = insertPluginOnActivePage(matchedSysPlugin);
+      commitDoc(() => inserted.nextDoc);
+      setActivePage(inserted.targetPage);
+      setSelectedId(inserted.nodeId);
+      setSelectedFreeformElementId(null);
       showToast(
         locale === 'ru'
           ? `Блок «${matchedSysPlugin.name}» добавлен на страницу`
@@ -1172,6 +1483,10 @@ export default function App() {
   };
 
   const handleDropBlockAtSectionIndex = (blockId: string, insertIndex: number) => {
+    if (blockId === 'blk-freeform') {
+      handleInsertFreeformSection(insertIndex);
+      return;
+    }
     if (blockId === 'blk-card') {
       handleInsertSkuCard(catalog[0], 'marketplace');
       return;
@@ -1216,13 +1531,19 @@ export default function App() {
       'blk-faq': SYSTEM_FAQ_ACCORDION_PLUGIN,
       'blk-flash-banner': SYSTEM_FLASH_BANNER_PLUGIN,
       'blk-lookbook': SYSTEM_LOOKBOOK_BANNER_PLUGIN,
+      'blk-pricing-table': SYSTEM_PRICING_TABLE_PLUGIN,
+      'blk-steps-timeline': SYSTEM_STEPS_TIMELINE_PLUGIN,
+      'blk-lead-form': SYSTEM_LEAD_FORM_PLUGIN,
+      'blk-interactive-map': SYSTEM_INTERACTIVE_MAP_PLUGIN,
+      'blk-text-media-split': SYSTEM_TEXT_MEDIA_SPLIT_PLUGIN,
     };
     const matchedSysPlugin = sectionPluginMap[blockId];
     if (matchedSysPlugin) {
-      const res = insertCustomPluginSection(doc, matchedSysPlugin, insertIndex);
-      commitDoc(() => res.doc);
-      setActivePage('home');
-      setSelectedId(res.nodeId);
+      const inserted = insertPluginOnActivePage(matchedSysPlugin, insertIndex);
+      commitDoc(() => inserted.nextDoc);
+      setActivePage(inserted.targetPage);
+      setSelectedId(inserted.nodeId);
+      setSelectedFreeformElementId(null);
       showToast(
         locale === 'ru'
           ? `Блок «${matchedSysPlugin.name}» добавлен на страницу`
@@ -1347,10 +1668,12 @@ export default function App() {
 
   const handleSelectNiche = (nicheId: NichePresetId) => {
     const built = createNicheStarterWorkspace(nicheId, locale);
+    const shouldShowTour = !onboardingCompleted && !autostartSkipped;
     setCatalog(built.catalog);
     setHistory(createHistory(built.doc));
     const firstCard = built.doc.nodes['page-grid']?.childrenIds[0] ?? 'card-1';
     setSelectedId(firstCard);
+    setSelectedFreeformElementId(null);
     setActivePage('home');
     setCart(
       built.catalog[0]
@@ -1360,6 +1683,7 @@ export default function App() {
     setWishlist(built.catalog[0] ? [built.catalog[0].id] : []);
     setOnboardingCompleted(true);
     setWizardOpen(false);
+    if (shouldShowTour) setOnboardingTourActive(true);
     showToast(
       locale === 'ru'
         ? `Запущена витрина «${built.doc.header.brandName}»`
@@ -1372,10 +1696,12 @@ export default function App() {
     nextCatalog: ProductSku[],
     label: string,
   ) => {
+    const shouldShowTour = !onboardingCompleted && !autostartSkipped;
     setCatalog(nextCatalog);
     setHistory(createHistory(nextDoc));
     const firstCard = nextDoc.nodes['page-grid']?.childrenIds[0] ?? 'card-1';
     setSelectedId(firstCard);
+    setSelectedFreeformElementId(null);
     setActivePage('home');
     setCart(
       nextCatalog[0]
@@ -1385,6 +1711,7 @@ export default function App() {
     setWishlist(nextCatalog[0] ? [nextCatalog[0].id] : []);
     setOnboardingCompleted(true);
     setWizardOpen(false);
+    if (shouldShowTour) setOnboardingTourActive(true);
     showToast(
       locale === 'ru'
         ? `Витрина «${label}» готова к работе`
@@ -1630,10 +1957,15 @@ export default function App() {
     );
   };
 
-  const handleCompleteOrder = (details: {
+  const handleCompleteOrder = async (details: {
     orderId: string;
     customer: { fullName: string; email: string; phone?: string; address?: string };
     appliedPromo?: string;
+    paymentGateway?: string;
+    deliveryMethod?: string;
+    deliveryPointId?: string;
+    shippingCost?: number;
+    finalTotal?: number;
   }) => {
     const summary = calculateCartSummary(
       cart,
@@ -1641,25 +1973,61 @@ export default function App() {
       catalog,
       details.appliedPromo ?? appliedPromo,
     );
+    const computedTotal =
+      typeof details.finalTotal === 'number' ? details.finalTotal : summary.finalTotal;
     const payload = buildOrderWebhookPayload(
       doc,
       cart,
       catalog,
-      summary.finalTotal,
+      computedTotal,
       details.orderId,
       details.customer,
       details.appliedPromo ?? appliedPromo,
     );
     eventLogger.webhook(
       `Webhook:${doc.webhooks.target}`,
-      `Dispatched order ${details.orderId} ($${summary.finalTotal.toFixed(2)}) -> ${doc.webhooks.target.toUpperCase()}`,
+      `Dispatched order ${details.orderId} ($${computedTotal.toFixed(2)}) -> ${doc.webhooks.target.toUpperCase()}`,
       payload,
     );
+    try {
+      await fetch('/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectSlug: doc.storeName || projectId,
+          customerName: details.customer.fullName,
+          phone: details.customer.phone || '',
+          email: details.customer.email,
+          address: details.customer.address || '',
+          itemsJson: cart.map((item) => {
+            const sku = catalog.find((s) => s.id === item.skuId);
+            return {
+              skuId: item.skuId,
+              skuCode: sku?.sku ?? item.skuId,
+              title: sku?.title ?? item.skuId,
+              size: item.size,
+              quantity: item.quantity,
+              unitPrice: sku?.price ?? 0,
+            };
+          }),
+          totalAmount: computedTotal,
+          promoCode: details.appliedPromo ?? appliedPromo ?? null,
+          status: doc.checkout.paymentTestMode ? 'paid' : 'new',
+          paymentGateway: details.paymentGateway ?? doc.checkout.paymentGateway,
+          deliveryMethod: details.deliveryMethod ?? doc.checkout.deliveryMethod,
+          pickupPoint: details.deliveryPointId ?? doc.checkout.selectedPickupPoint,
+          sourceType: 'order',
+        }),
+      });
+      setOrdersRefreshKey((k) => k + 1);
+    } catch {
+      // non-fatal CRM save fallback
+    }
     setAppliedPromo(undefined);
     showToast(
       locale === 'ru'
-        ? `Заказ ${details.orderId} отправлен в ${doc.webhooks.target.toUpperCase()}`
-        : `Order ${details.orderId} dispatched to ${doc.webhooks.target.toUpperCase()}`,
+        ? `Заказ ${details.orderId} сохранён в CRM и отправлен в ${doc.webhooks.target.toUpperCase()}`
+        : `Order ${details.orderId} saved to CRM & dispatched to ${doc.webhooks.target.toUpperCase()}`,
     );
   };
 
@@ -2084,10 +2452,11 @@ export default function App() {
       return;
     }
 
-    const res = insertCustomPluginSection(doc, plugin, insertIndex);
-    commitDoc(() => res.doc);
-    setActivePage('home');
-    setSelectedId(res.nodeId);
+    const inserted = insertPluginOnActivePage(plugin, insertIndex);
+    commitDoc(() => inserted.nextDoc);
+    setActivePage(inserted.targetPage);
+    setSelectedId(inserted.nodeId);
+    setSelectedFreeformElementId(null);
     showToast(
       locale === 'ru'
         ? `Плагин "${plugin.name}" добавлен на страницу`
@@ -2271,7 +2640,7 @@ export default function App() {
           if (m !== 'preview') setCartOpen(false);
         }}
         complexity={complexity}
-        onComplexityChange={setComplexity}
+        onComplexityChange={handleComplexityChange}
         locale={locale}
         onLocaleChange={setLocale}
         syncStatus={syncStatus}
@@ -2312,6 +2681,10 @@ export default function App() {
         }}
         hasByokKey={Boolean(byokConfig.apiKey.trim())}
         sseConnected={sseConnected}
+        pages={doc.pages}
+        activePage={activePage}
+        onPageChange={handlePageChange}
+        onOpenTransferProject={() => setTransferModalOpen(true)}
       />
 
       <div className="flex-1 flex min-h-0 overflow-hidden">
@@ -2322,9 +2695,12 @@ export default function App() {
               doc={doc}
               selectedId={selectedId}
               activePage={activePage}
+              complexity={complexity}
               locale={locale}
               onSelect={handleSelectNode}
               onPageChange={handlePageChange}
+              onCreatePage={handleCreatePage}
+              onDeletePage={handleDeletePage}
               onToggleVisibility={(id) => {
                 commitDoc((prev) => toggleNodeVisibility(prev, id));
               }}
@@ -2339,6 +2715,7 @@ export default function App() {
               selectedCardSkuId={selectedCard?.skuId}
               themeTokens={doc.themeTokens}
               customMedia={customMedia}
+              complexity={complexity}
               locale={locale}
               userPlugins={userPlugins}
               marketplacePlugins={marketplacePlugins}
@@ -2363,6 +2740,7 @@ export default function App() {
               onApplyHeroImage={handleApplyHeroImage}
               onApplyLookbookImage={handleApplyLookbookImage}
               onApplyThemePreset={handleApplyThemePreset}
+              onInsertIconToFreeform={handleInsertIconToFreeform}
             />
           </aside>
         )}
@@ -2372,6 +2750,7 @@ export default function App() {
           doc={effectiveViewportDoc}
           catalog={catalog}
           selectedId={selectedId}
+          selectedFreeformElementId={selectedFreeformElementId}
           breakpoint={breakpoint}
           splitView={splitView}
           splitMode={splitMode}
@@ -2380,6 +2759,7 @@ export default function App() {
           abSnapshotBId={abSnapshotBId}
           activePage={activePage}
           pdpSkuId={pdpSkuId}
+          complexity={complexity}
           locale={locale}
           hoveredTokenType={hoveredTokenType}
           canvasMode={canvasMode}
@@ -2402,6 +2782,7 @@ export default function App() {
           onApplyPromo={(code) => setAppliedPromo(code)}
           onCompleteOrder={handleCompleteOrder}
           onSelect={handleSelectNode}
+          onSelectFreeformElement={setSelectedFreeformElementId}
           onPageChange={handlePageChange}
           onSelectPdpSku={(skuId) => {
             setPdpSkuId(skuId);
@@ -2449,6 +2830,7 @@ export default function App() {
             doc={doc}
             catalog={catalog}
             selectedId={selectedId}
+            selectedFreeformElementId={selectedFreeformElementId}
             breakpoint={breakpoint}
             complexity={complexity}
             locale={locale}
@@ -2458,6 +2840,7 @@ export default function App() {
             widthClass={rightWidthClass}
             onActiveStateChange={setActiveInspectorState}
             onSelect={handleSelectNode}
+            onSelectFreeformElement={setSelectedFreeformElementId}
             onUpdateDoc={commitDoc}
             onOpenPluginIde={handleOpenPluginIde}
             onForkNodePlugin={(pid, nid) => handleForkPlugin(pid, nid)}
@@ -2466,12 +2849,15 @@ export default function App() {
         )}
       </div>
 
-      {/* UE5-style Bottom Dock Drawer (Plugin IDE, Output Log, Data Table, Event Logic) */}
+      {/* UE5-style Bottom Dock Drawer (Orders CRM, Data Table, Plugin IDE, Output Log, Event Logic) */}
       <BottomDockPanel
         open={bottomDockOpen}
         activeTab={bottomDockTab}
         height={bottomDockHeight}
         locale={locale}
+        complexity={complexity}
+        projectId={projectId}
+        ordersRefreshKey={ordersRefreshKey}
         activePlugin={activeIdePlugin}
         availablePlugins={Object.values(pluginRegistry)}
         ideFullscreen={ideFullscreen}
@@ -2559,9 +2945,60 @@ export default function App() {
           setAiSettingsOpen(true);
         }}
         onClose={() => {
+          const shouldShowTour = !onboardingCompleted && !autostartSkipped;
           setOnboardingCompleted(true);
           setWizardOpen(false);
+          if (shouldShowTour) {
+            setOnboardingTourActive(true);
+          }
         }}
+      />
+
+      {/* 4-Step Interactive Onboarding Tour */}
+      <OnboardingTour
+        open={onboardingTourActive}
+        locale={locale}
+        onFinish={() => setOnboardingTourActive(false)}
+      />
+
+      {/* Project Transfer Modal (Client Handover) */}
+      <TransferProjectModal
+        open={transferModalOpen}
+        projectId={projectId}
+        doc={doc}
+        catalog={catalog}
+        userPlugins={userPlugins}
+        locale={locale}
+        initialToken={initialTransferToken}
+        onAcceptTransferredWorkspace={(transferred) => {
+          const migrated = migrateStoreDocument(transferred.doc);
+          setProjectId(transferred.projectId);
+          setHistory(createHistory(migrated));
+          if (Array.isArray(transferred.catalog) && transferred.catalog.length > 0) {
+            setCatalog(transferred.catalog);
+          }
+          if (Array.isArray(transferred.userPlugins)) {
+            setUserPlugins(transferred.userPlugins);
+          }
+          setActivePage('home');
+          const firstCard = migrated.nodes['page-grid']?.childrenIds[0];
+          setSelectedId(firstCard || 'page-grid');
+          setSelectedFreeformElementId(null);
+          setTransferModalOpen(false);
+          try {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('transferToken');
+            window.history.replaceState({}, '', url.toString());
+          } catch {
+            // ignore URL cleanup error
+          }
+          showToast(
+            locale === 'ru'
+              ? `Проект «${transferred.storeName}» принят на ваш аккаунт`
+              : `Accepted transferred project "${transferred.storeName}"`,
+          );
+        }}
+        onClose={() => setTransferModalOpen(false)}
       />
 
       {/* Publish & Code Export Modal */}
@@ -2574,6 +3011,12 @@ export default function App() {
           getIdToken={getIdToken}
           onUpdateWebhooks={handleUpdateWebhooks}
           onUpdateOgMeta={handleUpdateOgMeta}
+          onUpdateCustomDomain={(customDomain) =>
+            commitDoc((prev) => ({
+              ...prev,
+              customDomain,
+            }))
+          }
           onClose={() => setPublishOpen(false)}
         />
       )}

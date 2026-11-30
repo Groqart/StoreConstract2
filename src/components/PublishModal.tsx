@@ -38,6 +38,7 @@ interface PublishModalProps {
   getIdToken?: () => Promise<string | null>;
   onUpdateWebhooks: (patch: Partial<WebhookConfig>) => void;
   onUpdateOgMeta?: (patch: { ogTitle?: string; ogDescription?: string }) => void;
+  onUpdateCustomDomain?: (customDomain: StoreDocument['customDomain']) => void;
   onClose: () => void;
 }
 
@@ -79,12 +80,16 @@ export const PublishModal: React.FC<PublishModalProps> = ({
   getIdToken,
   onUpdateWebhooks,
   onUpdateOgMeta,
+  onUpdateCustomDomain,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<'summary' | 'webhooks' | 'react' | 'html' | 'json'>('summary');
   const [copied, setCopied] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
+  const [domainInput, setDomainInput] = useState(doc.customDomain?.domain ?? '');
+  const [domainBusy, setDomainBusy] = useState(false);
+  const [domainInstructions, setDomainInstructions] = useState<string | null>(null);
   const [publishResult, setPublishResult] = useState<{
     slug: string;
     liveUrl: string;
@@ -167,6 +172,39 @@ export const PublishModal: React.FC<PublishModalProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const handleVerifyDomain = async () => {
+    const clean = domainInput.trim();
+    if (!clean) return;
+    setDomainBusy(true);
+    try {
+      const res = await fetch('/api/domains/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ domain: clean }),
+      });
+      const data = await res.json();
+      if (res.ok && data.domain) {
+        setDomainInstructions(data.message || data.instructions || null);
+        onUpdateCustomDomain?.({
+          domain: data.domain,
+          verified: Boolean(data.verified),
+          verifiedAt: data.verified ? (data.checkedAt || new Date().toISOString()) : undefined,
+          recordType:
+            Array.isArray(data.cnameRecords) && data.cnameRecords.length > 0 ? 'CNAME' : 'A',
+          lastCheckedStatus:
+            data.message || (data.verified ? 'DNS Verified' : 'Pending DNS propagation'),
+        });
+      }
+    } catch {
+      // ignore transient errors
+    } finally {
+      setDomainBusy(false);
+    }
+  };
+
+  const customPages = Object.values(doc.pages ?? {}).filter(
+    (p) => p.id !== 'home' && !p.isSystemTemplate && p.slug,
+  );
   const visibleCards = resolveGridCards(doc, catalog).length;
   const webhooks = doc.webhooks ?? {
     enabled: true,
@@ -313,6 +351,75 @@ export const PublishModal: React.FC<PublishModalProps> = ({
                   </button>
                 </div>
               )}
+
+              {/* Multi-Page Live Routes & Custom Domain Binding */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {customPages.length > 0 && (
+                  <div className="p-3 rounded-lg bg-[#0D0F13] border border-white/[0.08] space-y-1.5">
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                      {locale === 'ru' ? 'Опубликованные страницы' : 'Published Multi-Page Routes'}
+                    </div>
+                    <div className="space-y-1">
+                      {customPages.map((pg) => {
+                        const pagePath = `${publishResult?.liveUrl || '/store/kinetic-studio'}/${pg.slug}`;
+                        return (
+                          <div key={pg.id} className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="text-zinc-200 truncate">{pg.title}</span>
+                            <a
+                              href={pagePath}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="font-mono text-sky-400 hover:underline truncate"
+                            >
+                              /{pg.slug}
+                            </a>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div
+                  data-testid="publish-custom-domain-box"
+                  className={`p-3 rounded-lg bg-[#0D0F13] border border-white/[0.08] space-y-2 ${
+                    customPages.length === 0 ? 'md:col-span-2' : ''
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                      {tr(locale, 'customDomainTitle')}
+                    </span>
+                    {doc.customDomain?.verified && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-mono">
+                        DNS Verified
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      data-testid="custom-domain-input"
+                      value={domainInput}
+                      onChange={(e) => setDomainInput(e.target.value)}
+                      placeholder="shop.mybrand.com"
+                      className="min-w-0 flex-1 bg-[#141820] border border-white/10 rounded px-2.5 py-1 text-xs font-mono text-white"
+                    />
+                    <button
+                      type="button"
+                      data-testid="verify-dns-btn"
+                      disabled={domainBusy}
+                      onClick={() => void handleVerifyDomain()}
+                      className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-[11px] font-semibold shrink-0"
+                    >
+                      {domainBusy ? '...' : tr(locale, 'verifyDnsBtn')}
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-zinc-400 font-mono">
+                    {domainInstructions || 'A @ -> 76.76.21.21 · CNAME www -> edge.storeengine.app'}
+                  </div>
+                </div>
+              </div>
 
               {/* Mobile QR Code + OpenGraph Share Preview */}
               <div className="grid grid-cols-1 md:grid-cols-[170px_1fr] gap-3">

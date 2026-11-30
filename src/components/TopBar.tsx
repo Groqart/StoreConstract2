@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
+  ArrowRightLeft,
   Bookmark,
   ChevronDown,
   CloudCheck,
@@ -39,7 +40,9 @@ import {
   CanvasMode,
   EditorComplexity,
   Locale,
+  PageTemplateId,
   SplitViewMode,
+  StorePage,
   WorkspaceLayoutPreset,
 } from '../engine/types';
 import { tr } from '../i18n/translations';
@@ -92,6 +95,10 @@ interface TopBarProps {
   onOpenAiArchitectTab: () => void;
   hasByokKey: boolean;
   sseConnected: boolean;
+  pages?: Record<string, StorePage>;
+  activePage?: PageTemplateId;
+  onPageChange?: (page: PageTemplateId) => void;
+  onOpenTransferProject?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -142,6 +149,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenAiArchitectTab,
   hasByokKey,
   sseConnected,
+  pages,
+  activePage = 'home',
+  onPageChange,
+  onOpenTransferProject,
 }) => {
   const { user, loading: authLoading, signInWithGoogle, signOut } = useAuth();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
@@ -175,6 +186,9 @@ export const TopBar: React.FC<TopBarProps> = ({
       label: tr(locale, 'menuFile'),
       items: [
         { label: tr(locale, 'newProject'), icon: <Sparkles className="w-3.5 h-3.5 text-blue-400" />, action: onOpenNewProject },
+        ...(onOpenTransferProject
+          ? [{ label: tr(locale, 'transferProjectBtn'), icon: <ArrowRightLeft className="w-3.5 h-3.5 text-amber-400" />, action: onOpenTransferProject }]
+          : []),
         { label: tr(locale, 'importCsv'), icon: <Upload className="w-3.5 h-3.5" />, action: onOpenCsvImport },
         { label: tr(locale, 'exportJson'), icon: <Download className="w-3.5 h-3.5" />, action: onExportJson },
         { label: tr(locale, 'publishExport'), icon: <Rocket className="w-3.5 h-3.5" />, action: onOpenPublish },
@@ -198,27 +212,31 @@ export const TopBar: React.FC<TopBarProps> = ({
           icon: <Ruler className="w-3.5 h-3.5" />,
           action: onToggleGuides,
         },
-        {
-          label: tr(locale, 'splitResponsive'),
-          icon: <Columns2 className="w-3.5 h-3.5" />,
-          action: () => {
-            onSplitModeChange('responsive');
-            if (!splitView) onToggleSplitView();
-          },
-        },
-        {
-          label: tr(locale, 'splitAb'),
-          icon: <Columns2 className="w-3.5 h-3.5 text-blue-400" />,
-          action: () => {
-            onSplitModeChange('ab');
-            if (!splitView) onToggleSplitView();
-          },
-        },
-        {
-          label: canvasMode === 'heatmap' ? tr(locale, 'exitHeatmap') : tr(locale, 'conversionHeatmap'),
-          icon: <Flame className="w-3.5 h-3.5" />,
-          action: () => onCanvasModeChange(canvasMode === 'heatmap' ? 'design' : 'heatmap'),
-        },
+        ...(complexity === 'pro'
+          ? [
+              {
+                label: tr(locale, 'splitResponsive'),
+                icon: <Columns2 className="w-3.5 h-3.5" />,
+                action: () => {
+                  onSplitModeChange('responsive');
+                  if (!splitView) onToggleSplitView();
+                },
+              },
+              {
+                label: tr(locale, 'splitAb'),
+                icon: <Columns2 className="w-3.5 h-3.5 text-blue-400" />,
+                action: () => {
+                  onSplitModeChange('ab');
+                  if (!splitView) onToggleSplitView();
+                },
+              },
+              {
+                label: canvasMode === 'heatmap' ? tr(locale, 'exitHeatmap') : tr(locale, 'conversionHeatmap'),
+                icon: <Flame className="w-3.5 h-3.5" />,
+                action: () => onCanvasModeChange(canvasMode === 'heatmap' ? 'design' : 'heatmap'),
+              },
+            ]
+          : []),
         {
           label: canvasMode === 'preview' ? tr(locale, 'exitPreview') : tr(locale, 'interactivePreview'),
           icon: <Eye className="w-3.5 h-3.5" />,
@@ -235,16 +253,20 @@ export const TopBar: React.FC<TopBarProps> = ({
           icon: <Sparkles className="w-3.5 h-3.5 text-violet-400" />,
           action: onOpenAiAudit,
         },
-        {
-          label: tr(locale, 'aiProviderSettingsBtn'),
-          icon: <KeyRound className="w-3.5 h-3.5 text-emerald-400" />,
-          action: onOpenByokSettings,
-        },
-        {
-          label: tr(locale, 'mcpConnectBtn'),
-          icon: <PlugZap className="w-3.5 h-3.5 text-sky-400" />,
-          action: onOpenMcpModal,
-        },
+        ...(complexity === 'pro'
+          ? [
+              {
+                label: tr(locale, 'aiProviderSettingsBtn'),
+                icon: <KeyRound className="w-3.5 h-3.5 text-emerald-400" />,
+                action: onOpenByokSettings,
+              },
+              {
+                label: tr(locale, 'mcpConnectBtn'),
+                icon: <PlugZap className="w-3.5 h-3.5 text-sky-400" />,
+                action: onOpenMcpModal,
+              },
+            ]
+          : []),
         {
           label: complexity === 'pro' ? tr(locale, 'switchToLite') : tr(locale, 'switchToPro'),
           icon: <Layers className="w-3.5 h-3.5" />,
@@ -449,6 +471,30 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
           )}
         </div>
+
+        {/* Multi-page Route Switcher */}
+        {onPageChange && (
+          <div className="relative hidden md:block">
+            <select
+              data-testid="topbar-page-switcher"
+              aria-label="Active page route"
+              value={activePage}
+              onChange={(e) => onPageChange(e.target.value as PageTemplateId)}
+              className="px-2 py-1 rounded bg-[#0D0F13] border border-white/[0.08] hover:border-white/20 text-[11px] text-zinc-200 max-w-[130px] focus:outline-none focus:border-blue-500"
+            >
+              <option value="home">{tr(locale, 'pageHome')}</option>
+              {Object.values(pages ?? {})
+                .filter((p) => !p.isSystemTemplate && p.id !== 'home' && p.id !== 'pdp' && p.id !== 'checkout')
+                .map((p) => (
+                  <option key={p.id} value={p.id}>
+                    /{p.slug} — {p.title}
+                  </option>
+                ))}
+              <option value="pdp">{tr(locale, 'pdpTemplate')}</option>
+              <option value="checkout">{tr(locale, 'checkoutTemplate')}</option>
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Zone 2: Breakpoints + Split View (Responsive / A/B) + Canvas Mode + AI */}
@@ -648,27 +694,6 @@ export const TopBar: React.FC<TopBarProps> = ({
                   className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs text-zinc-300 hover:bg-white/[0.06] flex items-center justify-between"
                 >
                   <span>{tr(locale, 'aiAudit')}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenAiArchitectTab();
-                    setOpenMenu(null);
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs text-zinc-300 hover:bg-white/[0.06]"
-                >
-                  {tr(locale, 'dockTabAiArchitect')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenByokSettings();
-                    setOpenMenu(null);
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-[11px] text-emerald-300 hover:bg-white/[0.06] flex items-center gap-1.5"
-                >
-                  <KeyRound className="w-3 h-3" />
-                  <span>{tr(locale, 'aiProviderSettingsBtn')}</span>
                 </button>
               </div>
             )}

@@ -1,5 +1,5 @@
-import { createInitialStoreDocument, makeDefaultCard, PRODUCT_CATALOG } from './initialData';
-import {
+import { createInitialStoreDocument, makeDefaultCard, PRODUCT_CATALOG } from './initialData.ts';
+import type {
   Locale,
   NichePresetId,
   ProductSku,
@@ -8,7 +8,7 @@ import {
   StorePlugin,
   ThemePresetId,
   ThemeTokens,
-} from './types';
+} from './types.ts';
 
 export interface ThemePresetDefinition {
   id: ThemePresetId;

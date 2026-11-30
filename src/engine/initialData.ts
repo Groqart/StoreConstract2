@@ -1,4 +1,4 @@
-import { CampaignSnapshot, ColorSwatch, ProductSku, StoreDocument } from './types';
+import type { CampaignSnapshot, ColorSwatch, ProductSku, StoreDocument } from './types.ts';
 
 export const PRODUCT_CATALOG: ProductSku[] = [
   {
@@ -238,6 +238,42 @@ export const UI_BLOCK_TEMPLATES = [
     name: 'Lookbook Banner',
     subtitle: 'Widescreen editorial image block',
     category: 'Merchandising',
+  },
+  {
+    id: 'blk-freeform',
+    name: 'Zero Block (Freeform)',
+    subtitle: 'Free positioning, layers & Auto Scale',
+    category: 'Creative',
+  },
+  {
+    id: 'blk-pricing-table',
+    name: 'Pricing Table',
+    subtitle: '3-tier tariff comparison block',
+    category: 'Business',
+  },
+  {
+    id: 'blk-steps-timeline',
+    name: 'Steps & Roadmap',
+    subtitle: '4-stage process timeline',
+    category: 'Business',
+  },
+  {
+    id: 'blk-lead-form',
+    name: 'Lead Capture Form',
+    subtitle: '+7/+375 mask & CRM submission',
+    category: 'Business',
+  },
+  {
+    id: 'blk-interactive-map',
+    name: 'Contacts & Map',
+    subtitle: 'Address, map pin & messengers',
+    category: 'Business',
+  },
+  {
+    id: 'blk-text-media-split',
+    name: 'Text + Media Split',
+    subtitle: '2-column editorial story & photo',
+    category: 'Business',
   },
 ];
 
@@ -503,6 +539,21 @@ export function createInitialStoreDocument(): StoreDocument {
     nodes,
     globalOrder: ['global-promo-ticker', 'global-header', 'global-cart-drawer', 'global-footer'],
     pageOrder: ['page-hero', 'page-trust-badges', 'page-featured-collection', 'page-catalog'],
+    pages: {
+      home: {
+        id: 'home',
+        slug: '',
+        title: 'Home',
+        seoMeta: {
+          title: 'KINETIC STUDIO — Engineered Footwear & Heavyweight Fleece',
+          description:
+            'Architectural silhouettes crafted in small seasonal batches with structured 480gsm cotton and sculpted foam soles.',
+        },
+        pageOrder: ['page-hero', 'page-trust-badges', 'page-featured-collection', 'page-catalog'],
+        isSystemTemplate: true,
+      },
+    },
+    freeformSections: {},
     promoTicker: {
       text: 'FREE EXPRESS SHIPPING OVER $150 · CODE KINETIC15 FOR 15% OFF STUDIO FLEECE',
       bgColor: '#18181B',
@@ -601,6 +652,13 @@ export function createInitialStoreDocument(): StoreDocument {
       showExpressPay: true,
       requirePhone: true,
       ctaLabel: 'Complete Order',
+      paymentGateway: 'yookassa',
+      paymentShopId: 'demo-shop-01',
+      paymentTestMode: true,
+      deliveryMethod: 'free-threshold',
+      deliveryFixedCost: 12,
+      freeDeliveryThreshold: 150,
+      selectedPickupPoint: 'CDEK PVZ · Moscow, Tverskaya 14',
     },
     webhooks: {
       enabled: true,

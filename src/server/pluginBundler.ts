@@ -10,6 +10,8 @@ import {
   resolveCardDisplayFields,
   resolveGridCards,
 } from '../engine/storeEngine.ts';
+import { renderFreeformSectionStaticHtml } from '../engine/freeformEngine.ts';
+import { applyTypograf } from '../utils/typograf.ts';
 import type { ProductSku, StoreDocument, StorePlugin } from '../engine/types.ts';
 
 export interface EsbuildPluginArtifact {
@@ -321,6 +323,9 @@ function buildIsolatedPluginIframeSrcDoc(): string {
       var navigate = function(page, skuId) {
         window.parent.postMessage({ type: 'PLUGIN_NAVIGATE', page: page, skuId: skuId }, '*');
       };
+      var submitLead = function(payload) {
+        window.parent.postMessage({ type: 'PLUGIN_SUBMIT_LEAD', payload: payload }, '*');
+      };
       var ProductArtwork = function(p) {
         var s = p.sku;
         if (!s) return null;
@@ -330,10 +335,10 @@ function buildIsolatedPluginIframeSrcDoc(): string {
       };
       var fn = new Function(
         'React', 'useState', 'useEffect', 'useMemo',
-        'useCatalog', 'useCart', 'useThemeTokens', 'navigate', 'ProductArtwork',
+        'useCatalog', 'useCart', 'useThemeTokens', 'navigate', 'ProductArtwork', 'submitLead',
         msg.compiledCode
       );
-      var Comp = fn(React, useState, useEffect, useMemo, useCatalog, useCart, useThemeTokens, navigate, ProductArtwork);
+      var Comp = fn(React, useState, useEffect, useMemo, useCatalog, useCart, useThemeTokens, navigate, ProductArtwork, submitLead);
       if (!Comp) throw new Error('Plugin compiled to empty export');
       var root = ReactDOM.createRoot(document.getElementById('plugin-root'));
       root.render(React.createElement(Comp, { props: msg.props || {}, sku: msg.sku || null }));
@@ -361,8 +366,11 @@ export function generateIsolatedPublishedHtml(params: {
   catalog: ProductSku[];
   activePlugins: StorePlugin[];
   bundleResult: BundleBuildResult;
+  pageId?: string;
 }): string {
-  const { slug, doc, catalog, bundleResult } = params;
+  const { slug, doc, catalog, bundleResult, pageId = 'home' } = params;
+  const targetPage = pageId !== 'home' ? doc.pages?.[pageId] : doc.pages?.home;
+  const activePageOrder = pageId === 'home' ? doc.pageOrder : (targetPage?.pageOrder ?? doc.pageOrder);
   const resolvedItems = resolveGridCards(doc, catalog);
   const webhooks = doc.webhooks ?? {
     enabled: true,
@@ -413,7 +421,7 @@ export function generateIsolatedPublishedHtml(params: {
           skuId: sku.id,
         });
         return `<div class="isolated-plugin-card" data-slot="${escapeHtml(slotId)}">
-          <iframe id="iframe-${escapeHtml(slotId)}" sandbox="allow-scripts" srcdoc="${iframeSrcDoc}" title="${escapeHtml(display.title)} plugin" style="width:100%;height:290px;border:0;border-radius:10px;overflow:hidden;"></iframe>
+          <iframe id="iframe-${escapeHtml(slotId)}" sandbox="allow-scripts allow-forms" srcdoc="${iframeSrcDoc}" title="${escapeHtml(display.title)} plugin" style="width:100%;height:290px;border:0;border-radius:10px;overflow:hidden;"></iframe>
         </div>`;
       }
 
@@ -435,28 +443,28 @@ export function generateIsolatedPublishedHtml(params: {
     .join('\n      ');
 
   const tickerHtml = doc.nodes['global-promo-ticker']?.visible
-    ? `<div class="promo-ticker" style="background:${doc.promoTicker.bgColor};color:${doc.promoTicker.textColor}">${escapeHtml(doc.promoTicker.text)}</div>`
+    ? `<div class="promo-ticker" style="background:${doc.promoTicker.bgColor};color:${doc.promoTicker.textColor}">${escapeHtml(applyTypograf(doc.promoTicker.text))}</div>`
     : '';
 
-  const heroHtml = `<section class="hero motion-item" style="background:${escapeHtml(doc.hero.accentCardBg || '#f4f4f5')};border:1px solid ${escapeHtml(doc.themeTokens.border)};display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;">
+  const heroHtml = `<section class="hero motion-item" id="page-hero" style="background:${escapeHtml(doc.hero.accentCardBg || '#f4f4f5')};border:1px solid ${escapeHtml(doc.themeTokens.border)};display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;">
       <div style="flex:1 1 320px;">
-        <h1 style="margin:0 0 8px;">${escapeHtml(doc.hero.headline)}</h1>
-        <p style="margin:0;color:${escapeHtml(doc.themeTokens.textMuted || '#52525b')};">${escapeHtml(doc.hero.subtitle)}</p>
-        <button type="button" class="cta" style="width:auto;margin-top:16px;padding:10px 18px;background:${escapeHtml(doc.hero.ctaBg || doc.themeTokens.primaryAction)};color:${escapeHtml(doc.themeTokens.primaryActionText)}">${escapeHtml(doc.hero.ctaLabel)}</button>
+        <h1 style="margin:0 0 8px;">${escapeHtml(applyTypograf(doc.hero.headline))}</h1>
+        <p style="margin:0;color:${escapeHtml(doc.themeTokens.textMuted || '#52525b')};">${escapeHtml(applyTypograf(doc.hero.subtitle))}</p>
+        <button type="button" class="cta" style="width:auto;margin-top:16px;padding:10px 18px;background:${escapeHtml(doc.hero.ctaBg || doc.themeTokens.primaryAction)};color:${escapeHtml(doc.themeTokens.primaryActionText)}">${escapeHtml(applyTypograf(doc.hero.ctaLabel))}</button>
       </div>
       ${doc.hero.heroImageUrl ? `<img src="${escapeHtml(doc.hero.heroImageUrl)}" alt="${escapeHtml(doc.hero.headline)}" style="width:240px;height:165px;object-fit:cover;border-radius:10px;border:1px solid ${escapeHtml(doc.themeTokens.border)};" />` : ''}
     </section>`;
 
-  const trustBadgesHtml = `<section class="trust-badges">${doc.trustBadges.items
+  const trustBadgesHtml = `<section class="trust-badges" id="page-trust-badges">${doc.trustBadges.items
     .map(
       (item) =>
-        `<div class="trust-item"><strong>${escapeHtml(item.title)}</strong><div class="meta">${escapeHtml(item.subtitle)}</div></div>`,
+        `<div class="trust-item"><strong>${escapeHtml(applyTypograf(item.title))}</strong><div class="meta">${escapeHtml(applyTypograf(item.subtitle))}</div></div>`,
     )
     .join('')}</section>`;
 
-  const featuredHtml = `<section class="featured">
-      <h2>${escapeHtml(doc.featuredCollection.title)}</h2>
-      <p class="sub">${escapeHtml(doc.featuredCollection.subtitle)}</p>
+  const featuredHtml = `<section class="featured" id="page-featured-collection">
+      <h2>${escapeHtml(applyTypograf(doc.featuredCollection.title))}</h2>
+      <p class="sub">${escapeHtml(applyTypograf(doc.featuredCollection.subtitle))}</p>
       <div class="featured-grid">${doc.featuredCollection.pinnedSkuIds
         .map((id) => catalog.find((s) => s.id === id))
         .filter((s): s is ProductSku => Boolean(s))
@@ -469,9 +477,9 @@ export function generateIsolatedPublishedHtml(params: {
         .join('')}</div>
     </section>`;
 
-  const catalogHtml = `<section class="grid">${cardsHtml}</section>`;
+  const catalogHtml = `<section class="grid" id="page-catalog">${cardsHtml}</section>`;
 
-  const orderedSectionsHtml = doc.pageOrder
+  const orderedSectionsHtml = activePageOrder
     .filter((id) => doc.nodes[id]?.visible)
     .map((sectionId) => {
       if (sectionId === 'page-hero') return heroHtml;
@@ -480,6 +488,12 @@ export function generateIsolatedPublishedHtml(params: {
       if (sectionId === 'page-catalog') return catalogHtml;
 
       const node = doc.nodes[sectionId];
+      if (node?.kind === 'freeform-section') {
+        const ff = doc.freeformSections?.[sectionId];
+        if (ff) {
+          return renderFreeformSectionStaticHtml(ff, catalog, applyTypograf);
+        }
+      }
       if (node?.kind === 'custom-plugin' && node.pluginId && bundleResult.artifacts[node.pluginId]) {
         const slotId = `slot-${sectionId}`;
         pluginMountConfigs.push({
@@ -487,8 +501,8 @@ export function generateIsolatedPublishedHtml(params: {
           pluginId: node.pluginId,
           props: node.pluginProps ?? {},
         });
-        return `<section class="isolated-plugin-section" data-plugin-id="${escapeHtml(node.pluginId)}" data-slot="${escapeHtml(slotId)}">
-          <iframe id="iframe-${escapeHtml(slotId)}" sandbox="allow-scripts" srcdoc="${iframeSrcDoc}" title="${escapeHtml(node.name)}" style="width:100%;height:140px;border:0;border-radius:10px;overflow:hidden;"></iframe>
+        return `<section class="isolated-plugin-section" id="${escapeHtml(sectionId)}" data-plugin-id="${escapeHtml(node.pluginId)}" data-slot="${escapeHtml(slotId)}">
+          <iframe id="iframe-${escapeHtml(slotId)}" sandbox="allow-scripts allow-forms" srcdoc="${iframeSrcDoc}" title="${escapeHtml(node.name)}" style="width:100%;height:140px;border:0;border-radius:10px;overflow:hidden;"></iframe>
         </section>`;
       }
       return '';
@@ -497,7 +511,7 @@ export function generateIsolatedPublishedHtml(params: {
     .join('\n    ');
 
   const footerHtml = doc.nodes['global-footer']?.visible
-    ? `<footer><strong>${escapeHtml(doc.header.brandName)}</strong><span>${escapeHtml(doc.footer.copyright)}</span></footer>`
+    ? `<footer><strong>${escapeHtml(doc.header.brandName)}</strong><span>${escapeHtml(applyTypograf(doc.footer.copyright))}</span></footer>`
     : '';
 
   const canvasBg = doc.themeTokens.canvasBg || '#FFFFFF';
@@ -516,21 +530,28 @@ export function generateIsolatedPublishedHtml(params: {
     .motion-item { animation: motionFadeIn 0.35s ease-out both; }`
         : '';
 
+  const customPageLinks = Object.values(doc.pages ?? {})
+    .filter((p) => p.id !== 'home' && p.slug)
+    .map((p) => `<a href="/store/${escapeHtml(slug)}/${escapeHtml(p.slug)}">${escapeHtml(p.title)}</a>`);
+  const homeNavLink = `<a href="/store/${escapeHtml(slug)}">Home</a>`;
+  const anchorNavLinks = doc.header.navLinks.map((l) => `<a href="#${escapeHtml(l.toLowerCase())}">${escapeHtml(l)}</a>`);
+
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>${escapeHtml(doc.header.brandName)} — Published Storefront (${escapeHtml(slug)})</title>
-  <meta name="description" content="${escapeHtml(ogDesc)}" />
-  <meta property="og:title" content="${escapeHtml(ogTitle)}" />
-  <meta property="og:description" content="${escapeHtml(ogDesc)}" />
+  <title>${escapeHtml(targetPage?.seoMeta?.title || doc.header.brandName)} — Published Storefront (${escapeHtml(slug)})</title>
+  <meta name="description" content="${escapeHtml(targetPage?.seoMeta?.description || ogDesc)}" />
+  <meta property="og:title" content="${escapeHtml(targetPage?.seoMeta?.title || ogTitle)}" />
+  <meta property="og:description" content="${escapeHtml(targetPage?.seoMeta?.description || ogDesc)}" />
   <meta property="og:type" content="website" />${schemaTag}
   <style>
+    html { scroll-behavior: smooth; }
     body { font-family: ${escapeHtml(doc.themeTokens.fontBody)}, system-ui, -apple-system, sans-serif; margin: 0; background: ${escapeHtml(canvasBg)}; color: ${escapeHtml(textPrimary)}; }
     .promo-ticker { padding: 8px 16px; text-align: center; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
     header { display: flex; justify-content: space-between; align-items: center; padding: 16px 32px; border-bottom: 1px solid ${escapeHtml(borderColor)}; background: ${escapeHtml(canvasBg)}; }
-    nav { display: flex; gap: 20px; font-size: 13px; color: ${escapeHtml(textMuted)}; }
+    nav { display: flex; gap: 20px; font-size: 13px; color: ${escapeHtml(textMuted)}; flex-wrap: wrap; }
     nav a { color: inherit; text-decoration: none; }
     main { max-width: 1120px; margin: 0 auto; padding: 32px 24px; display: flex; flex-direction: column; gap: 24px; }
     .hero { border-radius: ${doc.themeTokens.radiusScale}px; padding: 36px; }
@@ -558,7 +579,7 @@ export function generateIsolatedPublishedHtml(params: {
   ${tickerHtml}
   <header>
     <strong>${escapeHtml(doc.header.brandName)}</strong>
-    <nav>${doc.header.navLinks.map((l) => `<a href="#${escapeHtml(l.toLowerCase())}">${escapeHtml(l)}</a>`).join('')}</nav>
+    <nav>${[homeNavLink, ...customPageLinks, ...anchorNavLinks].join('')}</nav>
     <button type="button" id="bag" onclick="submitOrderWebhook()" style="padding:8px 14px;border-radius:6px;border:1px solid ${escapeHtml(borderColor)};background:${escapeHtml(surface)};color:${escapeHtml(textPrimary)};font-weight:600;cursor:pointer;">Bag (0) · Checkout</button>
   </header>
   <main>
@@ -646,11 +667,32 @@ export function generateIsolatedPublishedHtml(params: {
         });
       } else if (msg.type === 'PLUGIN_ADD_TO_CART') {
         addToBag(msg.skuId, msg.size);
+      } else if (msg.type === 'PLUGIN_SUBMIT_LEAD' && msg.payload) {
+        fetch('/api/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(msg.payload)
+        }).catch(function() {});
       } else if (msg.type === 'PLUGIN_RESIZE' && msg.slotId && msg.height) {
         const iframe = document.getElementById('iframe-' + msg.slotId);
         if (iframe) iframe.style.height = Math.max(96, Number(msg.height) + 8) + 'px';
       }
     });
+    function applyFreeformAutoScale() {
+      document.querySelectorAll('.freeform-section[data-scale-mode="auto-scale"]').forEach(function(sec) {
+        var baseW = Number(sec.getAttribute('data-base-width')) || 1200;
+        var baseH = Number(sec.getAttribute('data-base-height')) || 420;
+        var w = sec.clientWidth || baseW;
+        var scale = Math.min(1.5, w / baseW);
+        var stage = sec.querySelector('.freeform-stage');
+        if (stage) {
+          stage.style.transform = 'scale(' + scale + ')';
+          sec.style.height = Math.max(180, Math.round(baseH * scale)) + 'px';
+        }
+      });
+    }
+    window.addEventListener('resize', applyFreeformAutoScale);
+    applyFreeformAutoScale();
   </script>
 </body>
 </html>`;

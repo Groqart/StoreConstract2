@@ -49,6 +49,33 @@ export const projects = pgTable('projects', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+export const orders = pgTable('orders', {
+  id: text('id').primaryKey(),
+  projectSlug: text('project_slug').notNull(),
+  customerName: text('customer_name').notNull(),
+  phone: text('phone').default('').notNull(),
+  email: text('email').default('').notNull(),
+  address: text('address').default('').notNull(),
+  itemsJson: jsonb('items_json').default([]).notNull(),
+  totalAmount: integer('total_amount_cents').default(0).notNull(),
+  promoCode: text('promo_code'),
+  status: text('status').default('new').notNull(),
+  paymentGateway: text('payment_gateway'),
+  deliveryMethod: text('delivery_method'),
+  pickupPoint: text('pickup_point'),
+  sourceType: text('source_type').default('order').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const projectTransfers = pgTable('project_transfers', {
+  token: text('token').primaryKey(),
+  projectId: text('project_id').notNull(),
+  fromUid: text('from_uid').notNull(),
+  toEmail: text('to_email').notNull(),
+  status: text('status').default('pending').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 export const usersRelations = relations(users, ({ many }) => ({
   plugins: many(plugins),
   projects: many(projects),

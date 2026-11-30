@@ -11,6 +11,70 @@ import {
 } from '../engine/aiProviderClient.ts';
 import type { AiProviderId } from '../engine/types.ts';
 
+export const FREEMIUM_DAILY_QUOTA_LIMIT = 15;
+
+const freemiumUsageByKey = new Map<string, { day: string; count: number }>();
+
+function getUtcDayKey(now = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
+export function getFreemiumQuotaStatus(quotaKey: string, now = new Date()): {
+  limit: number;
+  used: number;
+  remaining: number;
+  day: string;
+} {
+  const day = getUtcDayKey(now);
+  const entry = freemiumUsageByKey.get(quotaKey);
+  const used = entry && entry.day === day ? entry.count : 0;
+  return {
+    limit: FREEMIUM_DAILY_QUOTA_LIMIT,
+    used,
+    remaining: Math.max(0, FREEMIUM_DAILY_QUOTA_LIMIT - used),
+    day,
+  };
+}
+
+export function consumeFreemiumQuota(quotaKey: string, now = new Date()): {
+  allowed: boolean;
+  limit: number;
+  used: number;
+  remaining: number;
+} {
+  const day = getUtcDayKey(now);
+  const entry = freemiumUsageByKey.get(quotaKey);
+  const currentCount = entry && entry.day === day ? entry.count : 0;
+  if (currentCount >= FREEMIUM_DAILY_QUOTA_LIMIT) {
+    return {
+      allowed: false,
+      limit: FREEMIUM_DAILY_QUOTA_LIMIT,
+      used: currentCount,
+      remaining: 0,
+    };
+  }
+  const nextCount = currentCount + 1;
+  freemiumUsageByKey.set(quotaKey, { day, count: nextCount });
+  return {
+    allowed: true,
+    limit: FREEMIUM_DAILY_QUOTA_LIMIT,
+    used: nextCount,
+    remaining: Math.max(0, FREEMIUM_DAILY_QUOTA_LIMIT - nextCount),
+  };
+}
+
+export function resetFreemiumQuotaForTests() {
+  freemiumUsageByKey.clear();
+}
+
+export class FreemiumQuotaExceededError extends Error {
+  statusCode = 429;
+  constructor() {
+    super(`Free daily AI quota reached (${FREEMIUM_DAILY_QUOTA_LIMIT}/day). Add your own BYOK key in AI Settings for unlimited requests.`);
+    this.name = 'FreemiumQuotaExceededError';
+  }
+}
+
 function convertJsonSchemaToGeminiType(typeVal: unknown): Type {
   if (Array.isArray(typeVal)) {
     const firstNonNull = typeVal.find((t) => t !== 'null');
@@ -61,6 +125,7 @@ export async function routeUnifiedAiCompletion(params: {
   apiKey?: string;
   baseUrl?: string;
   allowServerFallback?: boolean;
+  quotaKey?: string;
   request: UnifiedAiRequest;
 }): Promise<UnifiedAiResponse> {
   const { provider, model, request } = params;
@@ -75,6 +140,14 @@ export async function routeUnifiedAiCompletion(params: {
           ? 'Gemini API key is empty.'
           : 'No Gemini BYOK key provided and server GEMINI_API_KEY is not configured.',
       );
+    }
+
+    if (!userKey) {
+      const qKey = params.quotaKey?.trim() || 'anon-local';
+      const quota = consumeFreemiumQuota(qKey);
+      if (!quota.allowed) {
+        throw new FreemiumQuotaExceededError();
+      }
     }
 
     const ai = new GoogleGenAI({

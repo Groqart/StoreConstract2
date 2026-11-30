@@ -1,4 +1,4 @@
-import {
+import type {
   AiMerchandisingAuditResult,
   AutomationActionType,
   AutomationTrigger,
@@ -18,16 +18,19 @@ import {
   StoreAutomationRule,
   StoreDocument,
   StoreNode,
+  StorePage,
   StorePlugin,
   UnitValue,
-} from './types';
+} from './types.ts';
 import {
   createInitialStoreDocument,
   makeDefaultCard,
   PRODUCT_CATALOG,
   PROMO_CODES,
-} from './initialData';
-import { getArtworkSvgString } from './artworkSvg';
+} from './initialData.ts';
+import { getArtworkSvgString } from './artworkSvg.ts';
+import { applyTypograf } from '../utils/typograf.ts';
+import { renderFreeformSectionStaticHtml } from './freeformEngine.ts';
 
 export function migrateStoreDocument(raw: Partial<StoreDocument> | null | undefined): StoreDocument {
   const base = createInitialStoreDocument();
@@ -61,6 +64,31 @@ export function migrateStoreDocument(raw: Partial<StoreDocument> | null | undefi
       mergedNodes[nid] = { ...node, pluginId: 'sys-product-card' };
     }
   }
+  const defaultHomePage: StorePage = {
+    id: 'home',
+    slug: '',
+    title: 'Home',
+    seoMeta: {
+      title: raw.ogTitle ?? base.ogTitle ?? raw.storeName ?? base.storeName,
+      description: raw.ogDescription ?? base.ogDescription ?? '',
+    },
+    pageOrder: Array.isArray(raw.pageOrder) ? raw.pageOrder : base.pageOrder,
+    isSystemTemplate: true,
+  };
+  const mergedPages: Record<string, StorePage> = {
+    home: defaultHomePage,
+    ...(raw.pages ?? {}),
+  };
+  if (mergedPages.home) {
+    mergedPages.home = {
+      ...defaultHomePage,
+      ...mergedPages.home,
+      pageOrder: Array.isArray(raw.pageOrder)
+        ? raw.pageOrder
+        : mergedPages.home.pageOrder ?? base.pageOrder,
+      isSystemTemplate: true,
+    };
+  }
   return {
     ...base,
     ...raw,
@@ -68,6 +96,9 @@ export function migrateStoreDocument(raw: Partial<StoreDocument> | null | undefi
     ogDescription: raw.ogDescription ?? base.ogDescription,
     themeTokens: { ...base.themeTokens, ...(raw.themeTokens ?? {}) },
     nodes: mergedNodes,
+    pages: mergedPages,
+    freeformSections: raw.freeformSections ?? base.freeformSections ?? {},
+    customDomain: raw.customDomain,
     promoTicker: { ...base.promoTicker, ...(raw.promoTicker ?? {}) },
     header: { ...base.header, ...(raw.header ?? {}) },
     hero: { ...base.hero, ...(raw.hero ?? {}) },
@@ -99,6 +130,124 @@ export function migrateStoreDocument(raw: Partial<StoreDocument> | null | undefi
       ? raw.automationRules
       : base.automationRules,
   };
+}
+
+export function getPageOrderForPage(doc: StoreDocument, pageId: string): string[] {
+  if (pageId === 'home') {
+    return doc.pages?.home?.pageOrder ?? doc.pageOrder;
+  }
+  return doc.pages?.[pageId]?.pageOrder ?? [];
+}
+
+export function setPageOrderForPage(
+  doc: StoreDocument,
+  pageId: string,
+  nextOrder: string[],
+): StoreDocument {
+  const next = cloneDoc(doc);
+  if (pageId === 'home') {
+    next.pageOrder = nextOrder;
+  }
+  if (!next.pages) {
+    next.pages = {
+      home: {
+        id: 'home',
+        slug: '',
+        title: 'Home',
+        seoMeta: { title: next.ogTitle || next.storeName, description: next.ogDescription || '' },
+        pageOrder: next.pageOrder,
+        isSystemTemplate: true,
+      },
+    };
+  }
+  if (next.pages[pageId]) {
+    next.pages[pageId] = {
+      ...next.pages[pageId],
+      pageOrder: nextOrder,
+    };
+  }
+  return next;
+}
+
+export function createCustomPage(
+  doc: StoreDocument,
+  title: string,
+  rawSlug?: string,
+): { doc: StoreDocument; pageId: string } {
+  const next = cloneDoc(doc);
+  if (!next.pages) {
+    next.pages = {
+      home: {
+        id: 'home',
+        slug: '',
+        title: 'Home',
+        seoMeta: { title: next.ogTitle || next.storeName, description: next.ogDescription || '' },
+        pageOrder: next.pageOrder,
+        isSystemTemplate: true,
+      },
+    };
+  }
+  const cleanTitle = title.trim() || 'New Page';
+  const baseSlug = (rawSlug || cleanTitle)
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-|-$/g, '') || `page-${Date.now().toString(36)}`;
+
+  let slug = baseSlug;
+  let counter = 2;
+  const existingSlugs = new Set(Object.values(next.pages).map((p) => p.slug));
+  while (existingSlugs.has(slug) || slug === 'pdp' || slug === 'checkout' || slug === 'home') {
+    slug = `${baseSlug}-${counter++}`;
+  }
+
+  const pageId = `page-${slug}`;
+  const introNodeId = `sec-text-${Date.now().toString(36)}`;
+  next.nodes[introNodeId] = {
+    id: introNodeId,
+    name: `${cleanTitle} Overview`,
+    kind: 'custom-plugin',
+    scope: 'page',
+    visible: true,
+    locked: false,
+    parentId: null,
+    childrenIds: [],
+    pluginId: 'sys-text-media-split',
+    pluginProps: {
+      eyebrow: cleanTitle.toUpperCase(),
+      heading: cleanTitle,
+      body: 'Customize this page by adding pricing tables, freeform Zero Blocks, lead forms, or product sections from the Library.',
+      imageUrl: '/assets/stock/interior-lamp.jpg',
+      mediaPosition: 'right',
+    },
+  };
+
+  next.pages[pageId] = {
+    id: pageId,
+    slug,
+    title: cleanTitle,
+    seoMeta: {
+      title: `${cleanTitle} — ${next.header.brandName}`,
+      description: next.ogDescription || '',
+    },
+    pageOrder: [introNodeId],
+    isSystemTemplate: false,
+  };
+
+  return { doc: next, pageId };
+}
+
+export function deleteCustomPage(
+  doc: StoreDocument,
+  pageId: string,
+): { doc: StoreDocument; fallbackPageId: string } {
+  if (pageId === 'home' || pageId === 'pdp' || pageId === 'checkout' || !doc.pages?.[pageId]) {
+    return { doc, fallbackPageId: 'home' };
+  }
+  const next = cloneDoc(doc);
+  if (next.pages) {
+    delete next.pages[pageId];
+  }
+  return { doc: next, fallbackPageId: 'home' };
 }
 
 export function cloneDoc(doc: StoreDocument): StoreDocument {
@@ -1176,6 +1325,10 @@ export function generateReactStorefrontCode(
         sourceCode: plugin?.sourceCode ?? null,
       };
     });
+  const freeformExportSections = doc.pageOrder
+    .filter((id) => doc.nodes[id]?.visible && doc.nodes[id]?.kind === 'freeform-section')
+    .map((id) => doc.freeformSections?.[id])
+    .filter((s): s is NonNullable<typeof s> => Boolean(s));
   const resolvedItems = resolveGridCards(doc, catalog);
   const gridItems = resolvedItems.map(({ cardId, card, sku }) => {
     const display = resolveCardDisplayFields(card, sku);
@@ -1269,6 +1422,7 @@ const FEATURED_ITEMS = ${JSON.stringify(featuredSkus, null, 2)};
 const PAGE_ORDER: string[] = ${JSON.stringify(visiblePageSections)};
 const TRUST_BADGES = ${JSON.stringify(doc.trustBadges.items)};
 const CUSTOM_PLUGIN_SECTIONS = ${JSON.stringify(customSectionPlugins, null, 2)};
+const FREEFORM_SECTIONS = ${JSON.stringify(freeformExportSections, null, 2)};
 const WEBHOOK_CONFIG = ${JSON.stringify(webhooks, null, 2)};${
     schemaLd
       ? `\nconst SCHEMA_ORG_LD = ${JSON.stringify(JSON.parse(schemaLd), null, 2)};`
@@ -1333,8 +1487,8 @@ export function ${componentName}() {
           className="border p-8 flex flex-col md:flex-row md:items-center justify-between gap-6"
         >
           <div className="max-w-xl">
-            <h1 className="text-3xl font-bold tracking-tight">${doc.hero.headline}</h1>
-            <p style={{ color: '${doc.themeTokens.textMuted || '#52525b'}' }} className="mt-2">${doc.hero.subtitle}</p>
+            <h1 className="text-3xl font-bold tracking-tight">${applyTypograf(doc.hero.headline)}</h1>
+            <p style={{ color: '${doc.themeTokens.textMuted || '#52525b'}' }} className="mt-2">${applyTypograf(doc.hero.subtitle)}</p>
             <button
               type="button"
               style={{
@@ -1343,7 +1497,7 @@ export function ${componentName}() {
               }}
               className="mt-5 px-5 py-2.5 rounded-md text-sm font-semibold"
             >
-              ${doc.hero.ctaLabel}
+              ${applyTypograf(doc.hero.ctaLabel)}
             </button>
           </div>${
             doc.hero.heroImageUrl
@@ -1493,6 +1647,48 @@ export function ${componentName}() {
       );
     }
 
+    const freeformSec = FREEFORM_SECTIONS.find((s: any) => s.id === sectionId);
+    if (freeformSec) {
+      return (
+        <section
+          key={sectionId}
+          style={{
+            position: 'relative',
+            overflow: 'hidden',
+            borderRadius: '12px',
+            backgroundColor: freeformSec.backgroundColor || '#F4F4F5',
+            height: \`\${freeformSec.baseHeightPx}px\`,
+          }}
+        >
+          {(freeformSec.elements || []).map((el: any) => (
+            <div
+              key={el.id}
+              style={{
+                position: 'absolute',
+                left: \`\${el.xPct}%\`,
+                top: \`\${el.yPx}px\`,
+                width: \`\${el.widthPct}%\`,
+                height: \`\${el.heightPx}px\`,
+                zIndex: el.zIndex,
+                transform: \`rotate(\${el.rotation || 0}deg)\`,
+                borderRadius: (el.borderRadius || [0, 0, 0, 0]).map((r: number) => \`\${r}px\`).join(' '),
+                background: el.styles?.gradient || el.styles?.backgroundColor || 'transparent',
+                color: el.styles?.color || '#09090B',
+                fontSize: el.styles?.fontSize ? \`\${el.styles.fontSize}px\` : undefined,
+                fontWeight: el.styles?.fontWeight || undefined,
+              }}
+            >
+              {el.type === 'image' ? (
+                <img src={el.src} alt={el.text || 'Layer'} className="w-full h-full object-cover" />
+              ) : (
+                <span>{el.text || ''}</span>
+              )}
+            </div>
+          ))}
+        </section>
+      );
+    }
+
     const customPluginSec = CUSTOM_PLUGIN_SECTIONS.find((p) => p.nodeId === sectionId);
     if (customPluginSec) {
       return (
@@ -1570,7 +1766,10 @@ export function generateStandaloneHtmlBundle(
   doc: StoreDocument,
   catalog: ProductSku[],
   pluginRegistry: Record<string, StorePlugin> = {},
+  pageId = 'home',
 ): string {
+  const activePageOrder =
+    pageId === 'home' ? doc.pageOrder : (doc.pages?.[pageId]?.pageOrder ?? doc.pageOrder);
   const resolvedItems = resolveGridCards(doc, catalog);
   const webhooks = doc.webhooks ?? {
     enabled: true,
@@ -1585,11 +1784,11 @@ export function generateStandaloneHtmlBundle(
     : '';
 
   const tickerHtml = doc.nodes['global-promo-ticker']?.visible
-    ? `<div class="promo-ticker" style="background:${doc.promoTicker.bgColor};color:${doc.promoTicker.textColor}">${escapeHtml(doc.promoTicker.text)}</div>`
+    ? `<div class="promo-ticker" style="background:${doc.promoTicker.bgColor};color:${doc.promoTicker.textColor}">${escapeHtml(applyTypograf(doc.promoTicker.text))}</div>`
     : '';
 
   const footerHtml = doc.nodes['global-footer']?.visible
-    ? `<footer><strong>${escapeHtml(doc.header.brandName)}</strong><span>${escapeHtml(doc.footer.copyright)}</span></footer>`
+    ? `<footer><strong>${escapeHtml(doc.header.brandName)}</strong><span>${escapeHtml(applyTypograf(doc.footer.copyright))}</span></footer>`
     : '';
 
   const cardsHtml = resolvedItems
@@ -1657,16 +1856,16 @@ export function generateStandaloneHtmlBundle(
     )
     .join('')}</section>`;
 
-  const heroHtml = `<section class="hero" data-motion="motion-item" style="background:${escapeHtml(doc.hero.accentCardBg || '#f4f4f5')};border:1px solid ${escapeHtml(doc.themeTokens.border)};display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;">
+  const heroHtml = `<section class="hero" id="page-hero" data-motion="motion-item" style="background:${escapeHtml(doc.hero.accentCardBg || '#f4f4f5')};border:1px solid ${escapeHtml(doc.themeTokens.border)};display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:24px;">
       <div style="flex:1 1 320px;">
-        <h1 style="margin:0 0 8px;">${escapeHtml(doc.hero.headline)}</h1>
-        <p style="margin:0;color:${escapeHtml(doc.themeTokens.textMuted || '#52525b')};">${escapeHtml(doc.hero.subtitle)}</p>
-        <button type="button" class="cta" style="width:auto;margin-top:16px;padding:10px 18px;background:${escapeHtml(doc.hero.ctaBg || doc.themeTokens.primaryAction)};color:${escapeHtml(doc.themeTokens.primaryActionText)}">${escapeHtml(doc.hero.ctaLabel)}</button>
+        <h1 style="margin:0 0 8px;">${escapeHtml(applyTypograf(doc.hero.headline))}</h1>
+        <p style="margin:0;color:${escapeHtml(doc.themeTokens.textMuted || '#52525b')};">${escapeHtml(applyTypograf(doc.hero.subtitle))}</p>
+        <button type="button" class="cta" style="width:auto;margin-top:16px;padding:10px 18px;background:${escapeHtml(doc.hero.ctaBg || doc.themeTokens.primaryAction)};color:${escapeHtml(doc.themeTokens.primaryActionText)}">${escapeHtml(applyTypograf(doc.hero.ctaLabel))}</button>
       </div>
       ${doc.hero.heroImageUrl ? `<img src="${escapeHtml(doc.hero.heroImageUrl)}" alt="${escapeHtml(doc.hero.headline)}" style="width:240px;height:165px;object-fit:cover;border-radius:10px;border:1px solid ${escapeHtml(doc.themeTokens.border)};" />` : ''}
     </section>`;
 
-  const catalogHtml = `<section class="grid">
+  const catalogHtml = `<section class="grid" id="page-catalog">
       ${cardsHtml}
     </section>`;
 
@@ -1674,39 +1873,80 @@ export function generateStandaloneHtmlBundle(
     const p = props ?? {};
     if (pluginId === 'sys-testimonials-grid') {
       return `<section class="custom-plugin-slot motion-item" style="border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:${doc.themeTokens.radiusScale}px;padding:20px;background:${escapeHtml(doc.themeTokens.surface)};">
-        <div style="font-size:16px;font-weight:700;margin-bottom:4px;">${escapeHtml(String(p.heading || 'Verified Customer Reviews'))}</div>
-        <div class="meta" style="margin-bottom:12px;">${escapeHtml(String(p.subtitle || ''))}</div>
+        <div style="font-size:16px;font-weight:700;margin-bottom:4px;">${escapeHtml(applyTypograf(String(p.title || p.heading || 'Verified Customer Reviews')))}</div>
+        <div class="meta" style="margin-bottom:12px;">${escapeHtml(applyTypograf(String(p.subtitle || '')))}</div>
         <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;">
-          <div style="padding:12px;border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:8px;"><strong>★★★★★ ${escapeHtml(String(p.quote1Author || 'Elena K.'))}</strong><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(String(p.quote1Text || ''))}</p></div>
-          <div style="padding:12px;border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:8px;"><strong>★★★★★ ${escapeHtml(String(p.quote2Author || 'Marcus V.'))}</strong><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(String(p.quote2Text || ''))}</p></div>
-          <div style="padding:12px;border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:8px;"><strong>★★★★★ ${escapeHtml(String(p.quote3Author || 'Sora T.'))}</strong><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(String(p.quote3Text || ''))}</p></div>
+          <div style="padding:12px;border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:8px;"><strong>★★★★★ ${escapeHtml(String(p.review1Author || p.quote1Author || 'Elena K.'))}</strong><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(applyTypograf(String(p.review1Quote || p.quote1Text || '')))}</p></div>
+          <div style="padding:12px;border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:8px;"><strong>★★★★★ ${escapeHtml(String(p.review2Author || p.quote2Author || 'Marcus V.'))}</strong><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(applyTypograf(String(p.review2Quote || p.quote2Text || '')))}</p></div>
+          <div style="padding:12px;border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:8px;"><strong>★★★★★ ${escapeHtml(String(p.review3Author || p.quote3Author || 'Sora T.'))}</strong><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(applyTypograf(String(p.review3Quote || p.quote3Text || '')))}</p></div>
         </div>
       </section>`;
     }
     if (pluginId === 'sys-faq-accordion') {
       return `<section class="custom-plugin-slot motion-item" style="border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:${doc.themeTokens.radiusScale}px;padding:20px;background:${escapeHtml(doc.themeTokens.surface)};">
-        <div style="font-size:16px;font-weight:700;margin-bottom:10px;">${escapeHtml(String(p.heading || 'Frequently Asked Questions'))}</div>
-        <details open style="border-top:1px solid ${escapeHtml(doc.themeTokens.border)};padding:8px 0;"><summary style="font-weight:600;cursor:pointer;">${escapeHtml(String(p.q1 || 'How fast is shipping?'))}</summary><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(String(p.a1 || ''))}</p></details>
-        <details style="border-top:1px solid ${escapeHtml(doc.themeTokens.border)};padding:8px 0;"><summary style="font-weight:600;cursor:pointer;">${escapeHtml(String(p.q2 || 'Returns policy?'))}</summary><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(String(p.a2 || ''))}</p></details>
-        <details style="border-top:1px solid ${escapeHtml(doc.themeTokens.border)};padding:8px 0;"><summary style="font-weight:600;cursor:pointer;">${escapeHtml(String(p.q3 || 'International delivery?'))}</summary><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(String(p.a3 || ''))}</p></details>
+        <div style="font-size:16px;font-weight:700;margin-bottom:10px;">${escapeHtml(applyTypograf(String(p.heading || 'Frequently Asked Questions')))}</div>
+        <details open style="border-top:1px solid ${escapeHtml(doc.themeTokens.border)};padding:8px 0;"><summary style="font-weight:600;cursor:pointer;">${escapeHtml(applyTypograf(String(p.q1 || 'How fast is shipping?')))}</summary><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(applyTypograf(String(p.a1 || '')))}</p></details>
+        <details style="border-top:1px solid ${escapeHtml(doc.themeTokens.border)};padding:8px 0;"><summary style="font-weight:600;cursor:pointer;">${escapeHtml(applyTypograf(String(p.q2 || 'Returns policy?')))}</summary><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(applyTypograf(String(p.a2 || '')))}</p></details>
+        <details style="border-top:1px solid ${escapeHtml(doc.themeTokens.border)};padding:8px 0;"><summary style="font-weight:600;cursor:pointer;">${escapeHtml(applyTypograf(String(p.q3 || 'International delivery?')))}</summary><p style="font-size:12px;margin:6px 0 0;">${escapeHtml(applyTypograf(String(p.a3 || '')))}</p></details>
       </section>`;
     }
     if (pluginId === 'sys-flash-banner') {
       return `<section class="custom-plugin-slot motion-item" style="border-radius:${doc.themeTokens.radiusScale}px;padding:20px;background:${escapeHtml(String(p.bgColor || doc.themeTokens.primaryAction))};color:${escapeHtml(String(p.textColor || doc.themeTokens.primaryActionText))};display:flex;align-items:center;justify-content:space-between;gap:16px;">
-        <div><div style="font-size:11px;font-weight:700;text-transform:uppercase;opacity:0.8;">${escapeHtml(String(p.badge || 'FLASH DROP'))}</div><div style="font-size:18px;font-weight:700;">${escapeHtml(String(p.headline || 'Limited Flash Drop'))}</div></div>
+        <div><div style="font-size:11px;font-weight:700;text-transform:uppercase;opacity:0.8;">${escapeHtml(String(p.badgeText || p.badge || 'FLASH DROP'))}</div><div style="font-size:18px;font-weight:700;">${escapeHtml(applyTypograf(String(p.headline || 'Limited Flash Drop')))}</div></div>
         <span style="padding:8px 16px;border-radius:6px;background:rgba(255,255,255,0.16);font-weight:700;font-size:12px;">${escapeHtml(String(p.ctaLabel || 'Shop Flash Sale'))}</span>
       </section>`;
     }
     if (pluginId === 'sys-lookbook-banner') {
       return `<section class="custom-plugin-slot motion-item" style="position:relative;min-height:220px;border-radius:${doc.themeTokens.radiusScale}px;overflow:hidden;border:1px solid ${escapeHtml(doc.themeTokens.border)};background:#18181b;color:#fff;display:flex;align-items:flex-end;padding:24px;">
         ${p.imageUrl ? `<img src="${escapeHtml(String(p.imageUrl))}" alt="${escapeHtml(String(p.headline || 'Lookbook'))}" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0.65;" />` : ''}
-        <div style="position:relative;z-index:2;"><div style="font-size:10px;text-transform:uppercase;letter-spacing:0.14em;opacity:0.85;">${escapeHtml(String(p.eyebrow || 'EDITORIAL'))}</div><h3 style="margin:4px 0;font-size:22px;">${escapeHtml(String(p.headline || 'Seasonal Lookbook'))}</h3><p style="margin:0;font-size:13px;opacity:0.9;">${escapeHtml(String(p.subtitle || ''))}</p></div>
+        <div style="position:relative;z-index:2;"><div style="font-size:10px;text-transform:uppercase;letter-spacing:0.14em;opacity:0.85;">${escapeHtml(String(p.eyebrow || 'EDITORIAL'))}</div><h3 style="margin:4px 0;font-size:22px;">${escapeHtml(applyTypograf(String(p.headline || 'Seasonal Lookbook')))}</h3><p style="margin:0;font-size:13px;opacity:0.9;">${escapeHtml(applyTypograf(String(p.caption || p.subtitle || '')))}</p></div>
+      </section>`;
+    }
+    if (pluginId === 'sys-pricing-table') {
+      return `<section class="custom-plugin-slot motion-item" style="border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:${doc.themeTokens.radiusScale}px;padding:24px;background:${escapeHtml(doc.themeTokens.surface)};">
+        <h2 style="margin:0 0 4px;font-size:18px;text-align:center;">${escapeHtml(applyTypograf(String(p.heading || 'Pricing Plans')))}</h2>
+        <p class="meta" style="text-align:center;margin:0 0 16px;">${escapeHtml(applyTypograf(String(p.subtitle || '')))}</p>
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;">
+          <div style="border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:8px;padding:16px;"><strong>${escapeHtml(String(p.plan1Name || 'Starter'))}</strong><div style="font-size:20px;font-weight:700;margin:8px 0;">${escapeHtml(String(p.plan1Price || '$29 / mo'))}</div></div>
+          <div style="border:2px solid ${escapeHtml(doc.themeTokens.primaryAction)};border-radius:8px;padding:16px;"><strong>${escapeHtml(String(p.plan2Name || 'Studio Pro'))}</strong><div style="font-size:20px;font-weight:700;margin:8px 0;">${escapeHtml(String(p.plan2Price || '$79 / mo'))}</div></div>
+          <div style="border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:8px;padding:16px;"><strong>${escapeHtml(String(p.plan3Name || 'Enterprise'))}</strong><div style="font-size:20px;font-weight:700;margin:8px 0;">${escapeHtml(String(p.plan3Price || '$199 / mo'))}</div></div>
+        </div>
+      </section>`;
+    }
+    if (pluginId === 'sys-steps-timeline') {
+      return `<section class="custom-plugin-slot motion-item" style="border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:${doc.themeTokens.radiusScale}px;padding:24px;background:${escapeHtml(doc.themeTokens.surface)};">
+        <h2 style="margin:0 0 14px;font-size:18px;">${escapeHtml(applyTypograf(String(p.heading || 'How We Work')))}</h2>
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;">
+          <div><strong>01 · ${escapeHtml(applyTypograf(String(p.step1Title || 'Discovery')))}</strong><p class="meta">${escapeHtml(applyTypograf(String(p.step1Desc || '')))}</p></div>
+          <div><strong>02 · ${escapeHtml(applyTypograf(String(p.step2Title || 'Design')))}</strong><p class="meta">${escapeHtml(applyTypograf(String(p.step2Desc || '')))}</p></div>
+          <div><strong>03 · ${escapeHtml(applyTypograf(String(p.step3Title || 'Build')))}</strong><p class="meta">${escapeHtml(applyTypograf(String(p.step3Desc || '')))}</p></div>
+          <div><strong>04 · ${escapeHtml(applyTypograf(String(p.step4Title || 'Launch')))}</strong><p class="meta">${escapeHtml(applyTypograf(String(p.step4Desc || '')))}</p></div>
+        </div>
+      </section>`;
+    }
+    if (pluginId === 'sys-lead-form') {
+      return `<section class="custom-plugin-slot motion-item" style="border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:${doc.themeTokens.radiusScale}px;padding:24px;background:${escapeHtml(doc.themeTokens.surface)};">
+        <h2 style="margin:0 0 4px;font-size:18px;">${escapeHtml(applyTypograf(String(p.heading || 'Request Consultation')))}</h2>
+        <p class="meta" style="margin:0 0 12px;">${escapeHtml(applyTypograf(String(p.subtitle || '')))}</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;"><input placeholder="Name" style="padding:8px 12px;border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:6px;" /><input placeholder="${escapeHtml(String(p.phonePrefix || '+7'))} (999) 000-00-00" style="padding:8px 12px;border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:6px;" /><button type="button" class="cta" style="width:auto;padding:8px 18px;">${escapeHtml(String(p.submitLabel || 'Send Request'))}</button></div>
+      </section>`;
+    }
+    if (pluginId === 'sys-interactive-map') {
+      return `<section class="custom-plugin-slot motion-item" style="border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:${doc.themeTokens.radiusScale}px;padding:24px;background:${escapeHtml(doc.themeTokens.surface)};display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;">
+        <div><h2 style="margin:0 0 6px;font-size:18px;">${escapeHtml(applyTypograf(String(p.heading || 'Visit Our Studio')))}</h2><div style="font-size:13px;">${escapeHtml(String(p.address || ''))}</div><div class="meta">${escapeHtml(String(p.hours || ''))} · ${escapeHtml(String(p.phone || ''))}</div></div>
+        <div style="display:flex;gap:8px;"><a href="https://t.me/${escapeHtml(String(p.telegramHandle || 'kinetic_studio').replace(/^@/, ''))}" style="padding:8px 14px;border-radius:6px;background:#0284c7;color:#fff;text-decoration:none;font-size:12px;">Telegram</a><a href="https://wa.me/${escapeHtml(String(p.whatsappPhone || '79990001234').replace(/[^0-9]/g, ''))}" style="padding:8px 14px;border-radius:6px;background:#059669;color:#fff;text-decoration:none;font-size:12px;">WhatsApp</a></div>
+      </section>`;
+    }
+    if (pluginId === 'sys-text-media-split') {
+      return `<section class="custom-plugin-slot motion-item" style="border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:${doc.themeTokens.radiusScale}px;padding:24px;background:${escapeHtml(doc.themeTokens.surface)};display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;align-items:center;">
+        <div><div class="meta" style="text-transform:uppercase;">${escapeHtml(String(p.eyebrow || 'STUDIO'))}</div><h2 style="margin:6px 0;font-size:18px;">${escapeHtml(applyTypograf(String(p.heading || 'Editorial Story')))}</h2><p style="font-size:13px;line-height:1.6;">${escapeHtml(applyTypograf(String(p.body || '')))}</p></div>
+        ${p.imageUrl ? `<img src="${escapeHtml(String(p.imageUrl))}" alt="${escapeHtml(String(p.heading || 'Media'))}" style="width:100%;height:200px;object-fit:cover;border-radius:8px;" />` : ''}
       </section>`;
     }
     return null;
   };
 
-  const orderedSectionsHtml = doc.pageOrder
+  const orderedSectionsHtml = activePageOrder
     .filter((id) => doc.nodes[id]?.visible)
     .map((sectionId) => {
       if (sectionId === 'page-hero') return heroHtml;
@@ -1714,21 +1954,29 @@ export function generateStandaloneHtmlBundle(
       if (sectionId === 'page-featured-collection') return featuredHtml;
       if (sectionId === 'page-catalog') return catalogHtml;
       const node = doc.nodes[sectionId];
+      if (node?.kind === 'freeform-section') {
+        const ffSection = doc.freeformSections?.[sectionId];
+        if (ffSection) {
+          return renderFreeformSectionStaticHtml(ffSection, catalog, applyTypograf);
+        }
+      }
       if (node?.kind === 'custom-plugin') {
         const richSystemHtml = renderSystemBlockFallbackHtml(node.pluginId, node.pluginProps ?? {});
         if (richSystemHtml) return richSystemHtml;
         const plugin = node.pluginId ? pluginRegistry[node.pluginId] : undefined;
         const propsSummary = escapeHtml(
-          String(
-            node.pluginProps?.headline ||
-              node.pluginProps?.title ||
-              node.pluginProps?.heading ||
-              node.pluginProps?.sectionTitle ||
-              plugin?.name ||
-              node.name,
+          applyTypograf(
+            String(
+              node.pluginProps?.headline ||
+                node.pluginProps?.title ||
+                node.pluginProps?.heading ||
+                node.pluginProps?.sectionTitle ||
+                plugin?.name ||
+                node.name,
+            ),
           ),
         );
-        return `<section class="custom-plugin-slot motion-item" data-plugin-id="${escapeHtml(node.pluginId || 'custom')}" data-node-id="${escapeHtml(sectionId)}">
+        return `<section class="custom-plugin-slot motion-item" id="${escapeHtml(sectionId)}" data-plugin-id="${escapeHtml(node.pluginId || 'custom')}" data-node-id="${escapeHtml(sectionId)}">
           <div style="border:1px solid ${escapeHtml(doc.themeTokens.border)};border-radius:${doc.themeTokens.radiusScale}px;padding:18px;background:${escapeHtml(doc.themeTokens.surface)};">
             <div style="font-size:11px;font-family:monospace;color:${escapeHtml(doc.themeTokens.textMuted || '#71717a')};text-transform:uppercase;">Plugin · ${escapeHtml(plugin?.name || node.name)}</div>
             <h3 style="margin:6px 0 0;font-size:16px;">${propsSummary}</h3>
@@ -1848,6 +2096,21 @@ export function generateStandaloneHtmlBundle(
         body: JSON.stringify({ target: WEBHOOK.target, storeId: WEBHOOK.chatOrStoreId, items: cartItems })
       });
     }
+    function applyFreeformAutoScale() {
+      document.querySelectorAll('.freeform-section[data-scale-mode="auto-scale"]').forEach(function(sec) {
+        var baseW = Number(sec.getAttribute('data-base-width')) || 1200;
+        var baseH = Number(sec.getAttribute('data-base-height')) || 420;
+        var w = sec.clientWidth || baseW;
+        var scale = Math.min(1.5, w / baseW);
+        var stage = sec.querySelector('.freeform-stage');
+        if (stage) {
+          stage.style.transform = 'scale(' + scale + ')';
+          sec.style.height = Math.max(180, Math.round(baseH * scale)) + 'px';
+        }
+      });
+    }
+    window.addEventListener('resize', applyFreeformAutoScale);
+    applyFreeformAutoScale();
   </script>
 </body>
 </html>`;

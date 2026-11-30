@@ -2,11 +2,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Editor, { type Monaco } from '@monaco-editor/react';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
   Code2,
   FileJson,
   GitFork,
   Globe,
+  Layers,
   Maximize2,
   Minimize2,
   Plus,
@@ -26,7 +29,14 @@ import {
   parsePropsSchemaJson,
   validatePluginCodeSecurity,
 } from '../engine/pluginEngine';
+import {
+  BuilderPrimitiveKind,
+  compileNoCodePrimitivesToPlugin,
+  createBuilderPrimitive,
+  NoCodeBlockPrimitive,
+} from '../engine/noCodeBlockBuilder';
 import { eventLogger } from '../engine/eventLogger';
+import { tr } from '../i18n/translations';
 
 let monacoConfigured = false;
 function configureMonacoForPlugins(monaco: Monaco) {
@@ -93,7 +103,9 @@ export const PluginIdeDrawer: React.FC<PluginIdeDrawerProps> = ({
   onPublishToNetwork,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<'code' | 'schema'>('code');
+  const [activeTab, setActiveTab] = useState<'visual' | 'code' | 'schema'>(
+    plugin.isSystem ? 'code' : 'visual',
+  );
   const [name, setName] = useState(plugin.name);
   const [description, setDescription] = useState(plugin.description ?? '');
   const [category, setCategory] = useState<StorePlugin['category']>(plugin.category ?? 'Custom');
@@ -102,6 +114,14 @@ export const PluginIdeDrawer: React.FC<PluginIdeDrawerProps> = ({
   const [schemaText, setSchemaText] = useState(() =>
     JSON.stringify(plugin.propsSchema ?? [], null, 2),
   );
+  const [primitives, setPrimitives] = useState<NoCodeBlockPrimitive[]>(() => [
+    createBuilderPrimitive('badge'),
+    createBuilderPrimitive('heading'),
+    createBuilderPrimitive('text'),
+    createBuilderPrimitive('button'),
+  ]);
+  const [visualAccent, setVisualAccent] = useState('#2563EB');
+  const [visualBg, setVisualBg] = useState('#FFFFFF');
   const [publishBusy, setPublishBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{
     type: 'success' | 'error';
@@ -263,6 +283,37 @@ export const PluginIdeDrawer: React.FC<PluginIdeDrawerProps> = ({
     setSchemaText(JSON.stringify(next, null, 2));
   };
 
+  const applyPrimitivesToCode = (
+    nextPrimitives: NoCodeBlockPrimitive[],
+    nextAccent = visualAccent,
+    nextBg = visualBg,
+  ) => {
+    setPrimitives(nextPrimitives);
+    if (isReadOnly) return;
+    const compiled = compileNoCodePrimitivesToPlugin({
+      blockName: name || plugin.name,
+      primitives: nextPrimitives,
+      accentColor: nextAccent,
+      bgColor: nextBg,
+    });
+    setSourceCode(compiled.sourceCode);
+    setSchemaText(JSON.stringify(compiled.propsSchema, null, 2));
+  };
+
+  const handleAddPrimitive = (kind: BuilderPrimitiveKind) => {
+    const next = [...primitives, createBuilderPrimitive(kind)];
+    applyPrimitivesToCode(next);
+  };
+
+  const handleMovePrimitive = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= primitives.length) return;
+    const next = [...primitives];
+    const [item] = next.splice(idx, 1);
+    next.splice(target, 0, item);
+    applyPrimitivesToCode(next);
+  };
+
   const ideShell = (
     <div
       data-testid="plugin-ide-drawer"
@@ -386,6 +437,20 @@ export const PluginIdeDrawer: React.FC<PluginIdeDrawerProps> = ({
           <div className="flex items-center gap-1">
             <button
               type="button"
+              data-testid="ide-tab-visual"
+              onClick={() => setActiveTab('visual')}
+              className={`px-2.5 py-1 rounded flex items-center gap-1.5 font-medium ${
+                activeTab === 'visual'
+                  ? 'bg-zinc-800 text-white'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 text-emerald-400" />
+              <span>{tr(locale, 'visualBuilderTab')}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="ide-tab-code"
               onClick={() => setActiveTab('code')}
               className={`px-2.5 py-1 rounded flex items-center gap-1.5 font-medium ${
                 activeTab === 'code'
@@ -398,6 +463,7 @@ export const PluginIdeDrawer: React.FC<PluginIdeDrawerProps> = ({
             </button>
             <button
               type="button"
+              data-testid="ide-tab-schema"
               onClick={() => setActiveTab('schema')}
               className={`px-2.5 py-1 rounded flex items-center gap-1.5 font-medium ${
                 activeTab === 'schema'
@@ -479,7 +545,212 @@ export const PluginIdeDrawer: React.FC<PluginIdeDrawerProps> = ({
 
         {/* Editor Area */}
         <div className="flex-1 min-h-0 flex">
-          {activeTab === 'code' ? (
+          {activeTab === 'visual' ? (
+            <div data-testid="visual-block-builder" className="flex-1 min-w-0 grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] divide-y lg:divide-y-0 lg:divide-x divide-white/[0.08] overflow-hidden">
+              {/* Left: Primitives Stack */}
+              <div className="p-4 overflow-y-auto space-y-3 bg-[#12151B]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-semibold text-white">
+                      {locale === 'ru' ? 'Конструктор блока без кода' : 'No-Code Block Stack'}
+                    </h3>
+                    <p className="text-[11px] text-zinc-400">
+                      {locale === 'ru'
+                        ? 'Собирайте блок из готовых примитивов — JSX и настройки создадутся автоматически'
+                        : 'Assemble elements visually — React JSX & Inspector props update automatically'}
+                    </p>
+                  </div>
+                  {isReadOnly && (
+                    <button
+                      type="button"
+                      onClick={() => onForkPlugin(plugin)}
+                      className="px-2.5 py-1 rounded bg-violet-600 text-white text-[11px] font-semibold"
+                    >
+                      {locale === 'ru' ? 'Форкнуть для правок' : 'Fork to Edit'}
+                    </button>
+                  )}
+                </div>
+
+                {!isReadOnly && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {(['badge', 'heading', 'text', 'timer', 'button', 'image'] as const).map((kind) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        data-testid={`ncb-add-${kind}`}
+                        onClick={() => handleAddPrimitive(kind)}
+                        className="px-2 py-1 rounded bg-white/[0.06] hover:bg-blue-600/25 border border-white/10 text-[11px] text-zinc-200 flex items-center gap-1 capitalize"
+                      >
+                        <Plus className="w-3 h-3 text-blue-400" />
+                        <span>{kind}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2 p-2.5 rounded-lg bg-[#0E1014] border border-white/[0.08] text-[11px]">
+                  <label className="flex items-center justify-between text-zinc-300">
+                    <span>{locale === 'ru' ? 'Акцент' : 'Accent Color'}</span>
+                    <input
+                      type="color"
+                      disabled={isReadOnly}
+                      value={visualAccent}
+                      onChange={(e) => {
+                        setVisualAccent(e.target.value);
+                        applyPrimitivesToCode(primitives, e.target.value, visualBg);
+                      }}
+                      className="w-6 h-5 rounded bg-transparent border-0 cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-zinc-300">
+                    <span>{locale === 'ru' ? 'Фон блока' : 'Surface BG'}</span>
+                    <input
+                      type="color"
+                      disabled={isReadOnly}
+                      value={visualBg}
+                      onChange={(e) => {
+                        setVisualBg(e.target.value);
+                        applyPrimitivesToCode(primitives, visualAccent, e.target.value);
+                      }}
+                      className="w-6 h-5 rounded bg-transparent border-0 cursor-pointer"
+                    />
+                  </label>
+                </div>
+
+                <div className="space-y-2">
+                  {primitives.map((prim, idx) => (
+                    <div
+                      key={prim.id}
+                      data-testid={`ncb-item-${idx}`}
+                      className="p-2.5 rounded-lg bg-[#0E1014] border border-white/[0.08] space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-300 font-mono text-[10px] uppercase">
+                          {prim.kind}
+                        </span>
+                        {!isReadOnly && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleMovePrimitive(idx, -1)}
+                              disabled={idx === 0}
+                              className="p-1 text-zinc-400 hover:text-white disabled:opacity-30"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMovePrimitive(idx, 1)}
+                              disabled={idx === primitives.length - 1}
+                              className="p-1 text-zinc-400 hover:text-white disabled:opacity-30"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                applyPrimitivesToCode(primitives.filter((p) => p.id !== prim.id))
+                              }
+                              className="p-1 text-zinc-500 hover:text-rose-400"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        disabled={isReadOnly}
+                        value={prim.kind === 'image' ? prim.imageUrl || '' : prim.content}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          applyPrimitivesToCode(
+                            primitives.map((item) =>
+                              item.id === prim.id
+                                ? prim.kind === 'image'
+                                  ? { ...item, imageUrl: val }
+                                  : { ...item, content: val }
+                                : item,
+                            ),
+                          );
+                        }}
+                        className="w-full bg-[#161920] border border-white/10 rounded px-2.5 py-1 text-xs text-zinc-100"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Right: Instant Visual Preview */}
+              <div className="p-4 bg-[#0D0F13] overflow-y-auto flex flex-col gap-3">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                  {locale === 'ru' ? 'Живой предпросмотр сборки' : 'Live Block Preview'}
+                </div>
+                <div
+                  style={{ backgroundColor: visualBg, borderColor: visualAccent }}
+                  className="rounded-xl border p-5 flex flex-col gap-3 shadow-lg"
+                >
+                  {primitives.map((prim) => {
+                    if (prim.kind === 'badge') {
+                      return (
+                        <span
+                          key={prim.id}
+                          style={{ backgroundColor: visualAccent }}
+                          className="inline-block w-fit px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase text-white"
+                        >
+                          {prim.content}
+                        </span>
+                      );
+                    }
+                    if (prim.kind === 'heading') {
+                      return (
+                        <h3 key={prim.id} className="text-lg font-bold text-zinc-950 tracking-tight">
+                          {prim.content}
+                        </h3>
+                      );
+                    }
+                    if (prim.kind === 'text') {
+                      return (
+                        <p key={prim.id} className="text-xs text-zinc-600 leading-relaxed">
+                          {prim.content}
+                        </p>
+                      );
+                    }
+                    if (prim.kind === 'timer') {
+                      return (
+                        <div key={prim.id} className="flex items-center gap-2 text-xs font-mono font-semibold text-zinc-900">
+                          <span>{prim.content}</span>
+                          <span style={{ backgroundColor: visualAccent }} className="px-2 py-0.5 rounded text-white">
+                            00:45:00
+                          </span>
+                        </div>
+                      );
+                    }
+                    if (prim.kind === 'image') {
+                      return (
+                        <img
+                          key={prim.id}
+                          src={prim.imageUrl || '/assets/stock/lookbook-editorial.jpg'}
+                          alt={prim.content}
+                          className="w-full h-36 object-cover rounded-lg border border-zinc-200"
+                        />
+                      );
+                    }
+                    return (
+                      <button
+                        key={prim.id}
+                        type="button"
+                        style={{ backgroundColor: visualAccent }}
+                        className="px-4 py-2 rounded-md text-xs font-semibold text-white w-fit"
+                      >
+                        {prim.content}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : activeTab === 'code' ? (
             <div className="flex-1 min-w-0 flex flex-col">
               <div className="px-4 py-1.5 bg-[#0D0F13] border-b border-white/[0.05] text-[10px] font-mono text-zinc-400 flex items-center justify-between">
                 <span>

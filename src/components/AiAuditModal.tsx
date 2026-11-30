@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowRightLeft,
@@ -59,7 +59,17 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AiMerchandisingAuditResult | null>(null);
   const [appliedIds, setAppliedIds] = useState<Record<string, boolean>>({});
+  const [quota, setQuota] = useState<{ used: number; limit: number; remaining: number } | null>(null);
   const activeConfig = byokConfig ?? loadByokConfig();
+
+  useEffect(() => {
+    fetch('/api/ai/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.freemiumQuota) setQuota(data.freemiumQuota);
+      })
+      .catch(() => {});
+  }, []);
 
   const runAudit = async () => {
     setLoading(true);
@@ -146,7 +156,11 @@ export const AiAuditModal: React.FC<AiAuditModalProps> = ({
               className="px-1.5 py-0.5 rounded bg-[#0D0F13] border border-white/10 font-mono text-[10px] text-zinc-300 shrink-0"
             >
               {activeConfig.provider}:{activeConfig.model}
-              {activeConfig.apiKey.trim() ? ' (BYOK)' : ' (Fallback)'}
+              {activeConfig.apiKey.trim()
+                ? ' (BYOK)'
+                : quota
+                  ? ` (${quota.remaining}/${quota.limit})`
+                  : ' (Free)'}
             </span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">

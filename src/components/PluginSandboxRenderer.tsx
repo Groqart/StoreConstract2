@@ -54,38 +54,41 @@ button,input,select,textarea{font:inherit;color:inherit;background:transparent}
 button{cursor:pointer}
 img,svg{display:block;max-width:100%}
 .flex{display:flex}.inline-flex{display:inline-flex}.inline-block{display:inline-block}.block{display:block}.hidden{display:none}
-.grid{display:grid}.grid-cols-1{grid-template-columns:repeat(1,minmax(0,1fr))}.grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.grid{display:grid}.grid-cols-1{grid-cols-1:1;grid-template-columns:repeat(1,minmax(0,1fr))}.grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}.grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media(min-width:640px){.sm\\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.sm\\:grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}.sm\\:text-xl{font-size:1.25rem;line-height:1.75rem}.sm\\:text-sm{font-size:0.875rem;line-height:1.25rem}}
-@media(min-width:768px){.md\\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.md\\:grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(min-width:768px){.md\\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.md\\:grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}.md\\:grid-cols-4{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}
 .items-center{align-items:center}.items-start{align-items:flex-start}.items-end{align-items:flex-end}.items-baseline{align-items:baseline}
 .justify-between{justify-content:space-between}.justify-center{justify-content:center}
-.gap-1{gap:0.25rem}.gap-1\\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\\.5{gap:0.625rem}.gap-3{gap:0.75rem}.gap-4{gap:1rem}
-.space-y-1>*+*{margin-top:0.25rem}.space-y-1\\.5>*+*{margin-top:0.375rem}.space-y-2>*+*{margin-top:0.5rem}.space-y-3>*+*{margin-top:0.75rem}
-.mt-0\\.5{margin-top:0.125rem}.mt-1{margin-top:0.25rem}.mt-2{margin-top:0.5rem}.mt-auto{margin-top:auto}.ml-1{margin-left:0.25rem}.ml-2{margin-left:0.5rem}.mr-1{margin-right:0.25rem}
+.gap-1{gap:0.25rem}.gap-1\\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\\.5{gap:0.625rem}.gap-3{gap:0.75rem}.gap-4{gap:1rem}.gap-5{gap:1.25rem}.gap-6{gap:1.5rem}
+.space-y-1>*+*{margin-top:0.25rem}.space-y-1\\.5>*+*{margin-top:0.375rem}.space-y-2>*+*{margin-top:0.5rem}.space-y-2\\.5>*+*{margin-top:0.625rem}.space-y-3>*+*{margin-top:0.75rem}.space-y-4>*+*{margin-top:1rem}
+.mt-0\\.5{margin-top:0.125rem}.mt-1{margin-top:0.25rem}.mt-2{margin-top:0.5rem}.mt-auto{margin-top:auto}.ml-1{margin-left:0.25rem}.ml-2{margin-left:0.5rem}.mr-1{margin-right:0.25rem}.mx-auto{margin-left:auto;margin-right:auto}
 .p-2{padding:0.5rem}.p-3{padding:0.75rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.p-6{padding:1.5rem}
-.px-1\\.5{padding-left:0.375rem;padding-right:0.375rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.px-5{padding-left:1.25rem;padding-right:1.25rem}
-.py-0\\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\\.5{padding-top:0.625rem;padding-bottom:0.625rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.py-4{padding-top:1rem;padding-bottom:1rem}
-.pt-1{padding-top:0.25rem}.pb-3{padding-bottom:0.75rem}
-.w-full{width:100%}.w-auto{width:auto}.w-2{width:0.5rem}.w-6{width:1.5rem}.w-7{width:1.75rem}
-.h-full{height:100%}.h-2{height:0.5rem}.h-6{height:1.5rem}.h-7{height:1.75rem}.h-32{height:8rem}
-.min-w-0{min-width:0}.min-h-\\[210px\\]{min-height:210px}.max-h-full{max-height:100%}.max-w-md{max-width:28rem}
+.px-1\\.5{padding-left:0.375rem;padding-right:0.375rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.px-5{padding-left:1.25rem;padding-right:1.25rem}.px-6{padding-left:1.5rem;padding-right:1.5rem}
+.py-0\\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\\.5{padding-top:0.625rem;padding-bottom:0.625rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.py-4{padding-top:1rem;padding-bottom:1rem}.py-5{padding-top:1.25rem;padding-bottom:1.25rem}
+.pt-1{padding-top:0.25rem}.pt-2{padding-top:0.5rem}.pb-1{padding-bottom:0.25rem}.pb-3{padding-bottom:0.75rem}
+.w-full{width:100%}.w-auto{width:auto}.w-2{width:0.5rem}.w-3{width:0.75rem}.w-4{width:1rem}.w-6{width:1.5rem}.w-7{width:1.75rem}.w-8{width:2rem}
+.h-full{height:100%}.h-2{height:0.5rem}.h-3{height:0.75rem}.h-4{height:1rem}.h-6{height:1.5rem}.h-7{height:1.75rem}.h-8{height:2rem}.h-32{height:8rem}.h-48{height:12rem}
+.min-w-0{min-width:0}.min-h-\\[180px\\]{min-height:180px}.min-h-\\[210px\\]{min-height:210px}.max-h-full{max-height:100%}.max-w-md{max-width:28rem}.max-w-lg{max-width:32rem}.max-w-4xl{max-width:56rem}
+.aspect-\\[4\\/3\\]{aspect-ratio:4 / 3}
 .relative{position:relative}.absolute{position:absolute}.inset-0{inset:0}.top-2{top:0.5rem}.left-2{left:0.5rem}.z-10{z-index:10}
 .overflow-hidden{overflow:hidden}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .border{border-width:1px}.border-2{border-width:2px}.border-t{border-top-width:1px}
-.rounded{border-radius:0.25rem}.rounded-md{border-radius:0.375rem}.rounded-lg{border-radius:0.5rem}.rounded-full{border-radius:9999px}
+.rounded{border-radius:0.25rem}.rounded-md{border-radius:0.375rem}.rounded-lg{border-radius:0.5rem}.rounded-xl{border-radius:0.75rem}.rounded-full{border-radius:9999px}
 .text-left{text-align:left}.text-center{text-align:center}
-.text-\\[9px\\]{font-size:9px;line-height:1.2}.text-\\[10px\\]{font-size:10px;line-height:1.3}.text-\\[11px\\]{font-size:11px;line-height:1.4}.text-xs{font-size:0.75rem;line-height:1.1rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-base{font-size:1rem;line-height:1.5rem}.text-lg{font-size:1.125rem;line-height:1.75rem}
+.text-\\[9px\\]{font-size:9px;line-height:1.2}.text-\\[10px\\]{font-size:10px;line-height:1.3}.text-\\[11px\\]{font-size:11px;line-height:1.4}.text-xs{font-size:0.75rem;line-height:1.1rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-base{font-size:1rem;line-height:1.5rem}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-xl{font-size:1.25rem;line-height:1.75rem}.text-2xl{font-size:1.5rem;line-height:2rem}
 .font-medium{font-weight:500}.font-semibold{font-weight:600}.font-bold{font-weight:700}.font-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
 .uppercase{text-transform:uppercase}.tracking-tight{letter-spacing:-0.025em}.tracking-wide{letter-spacing:0.025em}.tracking-wider{letter-spacing:0.05em}.tracking-widest{letter-spacing:0.1em}
 .leading-tight{line-height:1.25}.leading-relaxed{line-height:1.6}.line-through{text-decoration-line:line-through}.tabular-nums{font-variant-numeric:tabular-nums}
 .object-cover{object-fit:cover}.object-contain{object-fit:contain}
-.text-white{color:#ffffff}.text-zinc-200{color:#e4e4e7}.text-zinc-300{color:#d4d4d8}.text-zinc-400{color:#a1a1aa}.text-zinc-500{color:#71717a}.text-zinc-700{color:#3f3f46}.text-zinc-800{color:#27272a}.text-zinc-900{color:#18181b}.text-zinc-950{color:#09090b}
-.text-amber-500{color:#f59e0b}.text-amber-600{color:#d97706}.text-rose-400{color:#fb7185}.text-emerald-400{color:#34d399}
+.text-white{color:#ffffff}.text-zinc-200{color:#e4e4e7}.text-zinc-300{color:#d4d4d8}.text-zinc-400{color:#a1a1aa}.text-zinc-500{color:#71717a}.text-zinc-600{color:#52525b}.text-zinc-700{color:#3f3f46}.text-zinc-800{color:#27272a}.text-zinc-900{color:#18181b}.text-zinc-950{color:#09090b}
+.text-amber-500{color:#f59e0b}.text-amber-600{color:#d97706}.text-rose-400{color:#fb7185}.text-emerald-400{color:#34d399}.text-emerald-600{color:#059669}.text-emerald-800{color:#065f46}.text-blue-600{color:#2563eb}
 .bg-white{background-color:#ffffff}.bg-white\\/10{background-color:rgba(255,255,255,0.1)}.bg-white\\/15{background-color:rgba(255,255,255,0.15)}
 .bg-zinc-50{background-color:#fafafa}.bg-zinc-100{background-color:#f4f4f5}.bg-zinc-900{background-color:#18181b}.bg-zinc-950{background-color:#09090b}
-.border-zinc-200{border-color:#e4e4e7}.border-zinc-900{border-color:#18181b}
-.transition-opacity{transition:opacity 150ms ease}.hover\\:opacity-90:hover{opacity:0.9}.disabled\\:opacity-40:disabled{opacity:0.4}
+.bg-emerald-50{background-color:#ecfdf5}.bg-emerald-600{background-color:#059669}.bg-blue-50{background-color:#eff6ff}.bg-blue-600{background-color:#2563eb}
+.border-zinc-200{border-color:#e4e4e7}.border-zinc-300{border-color:#d4d4d8}.border-zinc-900{border-color:#18181b}.border-emerald-200{border-color:#a7f3d0}.border-blue-500{border-color:#3b82f6}
+.shadow-sm{box-shadow:0 1px 2px 0 rgba(0,0,0,0.05)}.shadow-md{box-shadow:0 4px 6px -1px rgba(0,0,0,0.1)}
+.transition-opacity{transition:opacity 150ms ease}.hover\\:opacity-90:hover{opacity:0.9}.disabled\\:opacity-40:disabled{opacity:0.4}.disabled\\:opacity-50:disabled{opacity:0.5}
 `;
 
 function buildSandboxSrcDoc(compiledCode: string, token: string): string {
@@ -255,6 +258,10 @@ function buildSandboxSrcDoc(compiledCode: string, token: string): string {
     post('PLUGIN_NAVIGATE', { page: page, skuId: skuId });
   }
 
+  function submitLead(payload) {
+    post('PLUGIN_SUBMIT_LEAD', { payload: payload });
+  }
+
   function ProductArtwork(p) {
     var sku = p && p.sku;
     var className = (p && p.className) || 'max-h-full w-auto object-contain';
@@ -347,7 +354,11 @@ function buildSandboxSrcDoc(compiledCode: string, token: string): string {
       } else if (key.indexOf('on') === 0 && typeof val === 'function') {
         var evtName = key.slice(2).toLowerCase();
         if (evtName === 'doubleclick') evtName = 'dblclick';
-        el.addEventListener(evtName, val);
+        if (evtName === 'change' && (tag === 'input' || tag === 'textarea')) {
+          el.addEventListener('input', val);
+        } else {
+          el.addEventListener(evtName, val);
+        }
       } else if (key === 'disabled' || key === 'checked' || key === 'readOnly') {
         if (val) el.setAttribute(key.toLowerCase(), '');
         el[key] = Boolean(val);
@@ -402,8 +413,27 @@ function buildSandboxSrcDoc(compiledCode: string, token: string): string {
         sku: hostState.sku
       });
       var dom = renderVNode(vnode, false);
+      var activeEl = document.activeElement;
+      var focusInfo = null;
+      if (activeEl && rootEl.contains(activeEl) && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
+        var allInputs = rootEl.querySelectorAll('input,textarea');
+        var activeIdx = Array.prototype.indexOf.call(allInputs, activeEl);
+        focusInfo = { idx: activeIdx, selStart: activeEl.selectionStart, selEnd: activeEl.selectionEnd };
+      }
       rootEl.innerHTML = '';
       if (dom) rootEl.appendChild(dom);
+      if (focusInfo && focusInfo.idx >= 0) {
+        var nextInputs = rootEl.querySelectorAll('input,textarea');
+        var target = nextInputs[focusInfo.idx];
+        if (target) {
+          target.focus();
+          try {
+            if (typeof focusInfo.selStart === 'number') {
+              target.setSelectionRange(focusInfo.selStart, focusInfo.selEnd);
+            }
+          } catch (_) {}
+        }
+      }
       flushEffects();
       measureHeight();
     } catch (err) {
@@ -429,6 +459,7 @@ function buildSandboxSrcDoc(compiledCode: string, token: string): string {
         'useThemeTokens',
         'navigate',
         'ProductArtwork',
+        'submitLead',
         COMPILED_CODE
       );
       var Comp = factory(
@@ -440,7 +471,8 @@ function buildSandboxSrcDoc(compiledCode: string, token: string): string {
         useCart,
         useThemeTokens,
         navigate,
-        ProductArtwork
+        ProductArtwork,
+        submitLead
       );
       if (typeof Comp !== 'function') {
         throw new Error('Plugin must export a default React component function.');
@@ -624,6 +656,21 @@ export const PluginSandboxRenderer: React.FC<PluginSandboxRendererProps> = ({
           }
           break;
         }
+        case 'PLUGIN_SUBMIT_LEAD': {
+          const payload = data.payload && typeof data.payload === 'object' ? data.payload : null;
+          if (payload) {
+            void fetch('/api/orders', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            })
+              .then(() => {
+                window.dispatchEvent(new CustomEvent('store-order-created'));
+              })
+              .catch(() => {});
+          }
+          break;
+        }
         case 'PLUGIN_CLICK': {
           onSelectNode?.();
           break;
@@ -721,7 +768,7 @@ export const PluginSandboxRenderer: React.FC<PluginSandboxRendererProps> = ({
     <iframe
       ref={iframeRef}
       key={`${plugin.id}:${plugin.version}:${compiled.compiledCode?.length ?? 0}`}
-      sandbox="allow-scripts"
+      sandbox="allow-scripts allow-forms"
       title={`Plugin Sandbox: ${plugin.name}`}
       data-testid={`plugin-sandbox-iframe-${plugin.id}`}
       srcDoc={srcDoc}

@@ -3,14 +3,18 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  ArrowDown,
+  ArrowUp,
   ArrowUpCircle,
   ChevronRight,
   Code2,
   Database,
   GitFork,
   Laptop,
+  Layers,
   Link2,
   Link2Off,
+  Pilcrow,
   Plus,
   Puzzle,
   RotateCcw,
@@ -22,12 +26,18 @@ import {
 } from 'lucide-react';
 import {
   Breakpoint,
+  CardBindingField,
   CardBindings,
   CardConfig,
   CssUnit,
+  DeliveryMethodId,
   EditorComplexity,
+  FreeformElement,
+  FreeformScaleMode,
+  FreeformSectionConfig,
   InteractionState,
   Locale,
+  PaymentGatewayId,
   ProductSku,
   SmartCardPreset,
   StoreDocument,
@@ -47,6 +57,9 @@ import {
   hasPluginUpdate,
   updateNodePluginProps,
 } from '../engine/pluginEngine';
+import { clampFreeformElementBounds, reorderFreeformLayer } from '../engine/freeformEngine';
+import { ICON_CATALOG } from '../utils/iconCatalog';
+import { applyTypograf } from '../utils/typograf';
 import { DynamicSchemaRenderer } from './DynamicSchemaRenderer';
 import { tr } from '../i18n/translations';
 
@@ -54,6 +67,7 @@ interface InspectorPanelProps {
   doc: StoreDocument;
   catalog: ProductSku[];
   selectedId: string;
+  selectedFreeformElementId?: string | null;
   breakpoint: Breakpoint;
   complexity: EditorComplexity;
   locale: Locale;
@@ -62,6 +76,7 @@ interface InspectorPanelProps {
   marketplaceMap: Record<string, StorePlugin>;
   onActiveStateChange: (state: InteractionState) => void;
   onSelect: (id: string) => void;
+  onSelectFreeformElement?: (elementId: string | null) => void;
   onUpdateDoc: (updater: (prev: StoreDocument) => StoreDocument) => void;
   onOpenPluginIde: (pluginId: string, targetNodeId?: string) => void;
   onForkNodePlugin: (pluginId: string, targetNodeId: string) => void;
@@ -73,6 +88,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   doc,
   catalog,
   selectedId,
+  selectedFreeformElementId = null,
   breakpoint,
   complexity,
   locale,
@@ -81,6 +97,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   marketplaceMap,
   onActiveStateChange,
   onSelect,
+  onSelectFreeformElement,
   onUpdateDoc,
   onOpenPluginIde,
   onForkNodePlugin,
@@ -241,11 +258,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       const effectiveProps = getEffectiveNodePluginProps(doc, card.id, cardPlugin);
       return (
         <div className="space-y-4">
-          {renderPluginHeader(cardPlugin, card.id)}
+          {isPro && renderPluginHeader(cardPlugin, card.id)}
           <div className="space-y-2">
             {renderSectionTitle(
-              locale === 'ru' ? 'Параметры плагина' : 'Plugin Properties',
-              `${cardPlugin.propsSchema.length} props`,
+              locale === 'ru' ? 'Параметры дизайна' : 'Card Parameters',
+              isPro ? `${cardPlugin.propsSchema.length} props` : undefined,
             )}
             <DynamicSchemaRenderer
               schema={cardPlugin.propsSchema}
@@ -282,7 +299,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
     return (
       <div className="space-y-4">
-        {cardPlugin && renderPluginHeader(cardPlugin, card.id)}
+        {isPro && cardPlugin && renderPluginHeader(cardPlugin, card.id)}
 
         {/* 1. Interaction State Switcher */}
         <div className="pb-3 border-b border-white/[0.07]">
@@ -320,7 +337,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {/* 2. Smart Card Preset (4 Presets: Minimal, Market, Quick Buy, Editorial) */}
         <div className="pb-3 border-b border-white/[0.07]">
-          {renderSectionTitle(tr(locale, 'smartCardPreset'))}
+          {renderSectionTitle(isPro ? tr(locale, 'smartCardPreset') : tr(locale, 'liteCardDesign'))}
           <div className="grid grid-cols-2 gap-1 bg-[#0E1014] border border-white/[0.08] rounded-md p-1">
             {(
               [
@@ -397,15 +414,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {/* 3. Data Binding & Conditional Rules */}
         <div className="pb-3 border-b border-white/[0.07] space-y-2.5">
-          {renderSectionTitle(tr(locale, 'dataBinding'), tr(locale, 'catalogSku'))}
+          {renderSectionTitle(
+            isPro ? tr(locale, 'dataBinding') : tr(locale, 'liteProduct'),
+            isPro ? tr(locale, 'catalogSku') : undefined,
+          )}
 
           <div className="space-y-1.5">
             <label className="text-[11px] text-zinc-400 flex items-center justify-between">
-              <span>{tr(locale, 'boundProduct')}</span>
-              <span className="font-mono text-[10px] text-violet-300 flex items-center gap-1">
-                <Database className="w-3 h-3" />
-                {sku.sku}
-              </span>
+              <span>{isPro ? tr(locale, 'boundProduct') : tr(locale, 'liteProduct')}</span>
+              {isPro && (
+                <span className="font-mono text-[10px] text-violet-300 flex items-center gap-1">
+                  <Database className="w-3 h-3" />
+                  {sku.sku}
+                </span>
+              )}
             </label>
             <select
               value={card.skuId}
@@ -456,50 +478,52 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
           )}
 
-          <div className="space-y-1.5 pt-1">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-zinc-300">{tr(locale, 'titleSource')}</span>
-              <button
-                type="button"
-                onClick={() =>
-                  patchCard({
-                    bindings: {
-                      ...card.bindings,
-                      titleField:
-                        card.bindings.titleField === 'product.title'
-                          ? 'product.sku'
-                          : 'product.title',
-                    },
-                  })
-                }
-                className="px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-500/30 text-violet-300 font-mono text-[10px] hover:bg-violet-500/25"
-              >
-                {`{${card.bindings.titleField}}`}
-              </button>
-            </div>
+          {isPro && (
+            <div className="space-y-1.5 pt-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-zinc-300">{tr(locale, 'titleSource')}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    patchCard({
+                      bindings: {
+                        ...card.bindings,
+                        titleField:
+                          card.bindings.titleField === 'product.title'
+                            ? 'product.sku'
+                            : 'product.title',
+                      },
+                    })
+                  }
+                  className="px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-500/30 text-violet-300 font-mono text-[10px] hover:bg-violet-500/25"
+                >
+                  {`{${card.bindings.titleField}}`}
+                </button>
+              </div>
 
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="text-zinc-300 whitespace-nowrap shrink-0">{tr(locale, 'badgeSource')}</span>
-              <select
-                value={card.bindings.badgeField}
-                onChange={(e) =>
-                  patchCard({
-                    bindings: {
-                      ...card.bindings,
-                      badgeField: e.target.value as CardBindings['badgeField'],
-                    },
-                  })
-                }
-                aria-label="Badge binding source"
-                className="max-w-[138px] bg-violet-500/15 border border-violet-500/30 rounded px-1.5 py-0.5 text-[10px] font-mono text-violet-200 truncate"
-              >
-                <option value="product.badge">{'{product.badge}'}</option>
-                <option value="product.discountPercent">{'{product.discountPercent}'}</option>
-                <option value="product.stock">{'{product.stock}'}</option>
-                <option value="product.category">{'{product.category}'}</option>
-              </select>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-zinc-300 whitespace-nowrap shrink-0">{tr(locale, 'badgeSource')}</span>
+                <select
+                  value={card.bindings.badgeField}
+                  onChange={(e) =>
+                    patchCard({
+                      bindings: {
+                        ...card.bindings,
+                        badgeField: e.target.value as CardBindings['badgeField'],
+                      },
+                    })
+                  }
+                  aria-label="Badge binding source"
+                  className="max-w-[138px] bg-violet-500/15 border border-violet-500/30 rounded px-1.5 py-0.5 text-[10px] font-mono text-violet-200 truncate"
+                >
+                  <option value="product.badge">{'{product.badge}'}</option>
+                  <option value="product.discountPercent">{'{product.discountPercent}'}</option>
+                  <option value="product.stock">{'{product.stock}'}</option>
+                  <option value="product.category">{'{product.category}'}</option>
+                </select>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Conditional Visibility Rules */}
           <div className="pt-2 border-t border-white/[0.06] space-y-1.5">
@@ -710,24 +734,30 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 aria-label="Button radius value"
                 className="w-full bg-transparent px-2 py-1 text-xs font-mono tabular-nums text-zinc-100 focus:outline-none"
               />
-              <select
-                value={card.buttonRadius.unit}
-                onChange={(e) =>
-                  patchCard({
-                    useGlobalTokens: false,
-                    buttonRadius: convertUnitValue(
-                      card.buttonRadius,
-                      e.target.value as CssUnit,
-                    ),
-                  })
-                }
-                aria-label="Button radius unit"
-                className="bg-[#181C24] border-l border-white/[0.08] px-1.5 py-1 text-[11px] font-mono text-zinc-300 focus:outline-none"
-              >
-                <option value="px">px</option>
-                <option value="%">%</option>
-                <option value="rem">rem</option>
-              </select>
+              {isPro ? (
+                <select
+                  value={card.buttonRadius.unit}
+                  onChange={(e) =>
+                    patchCard({
+                      useGlobalTokens: false,
+                      buttonRadius: convertUnitValue(
+                        card.buttonRadius,
+                        e.target.value as CssUnit,
+                      ),
+                    })
+                  }
+                  aria-label="Button radius unit"
+                  className="bg-[#181C24] border-l border-white/[0.08] px-1.5 py-1 text-[11px] font-mono text-zinc-300 focus:outline-none"
+                >
+                  <option value="px">px</option>
+                  <option value="%">%</option>
+                  <option value="rem">rem</option>
+                </select>
+              ) : (
+                <span className="bg-[#181C24] border-l border-white/[0.08] px-1.5 py-1 text-[11px] font-mono text-zinc-400">
+                  px
+                </span>
+              )}
             </div>
           </div>
 
@@ -1314,7 +1344,24 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       <div className="space-y-3">
         {renderSectionTitle(tr(locale, 'heroBannerTitle'), <BreakpointBadge />)}
         <div className="space-y-1">
-          <label className="text-[11px] text-zinc-400">{tr(locale, 'headlineField')}</label>
+          <div className="flex items-center justify-between">
+            <label className="text-[11px] text-zinc-400">{tr(locale, 'headlineField')}</label>
+            <button
+              type="button"
+              data-testid="typograf-hero-headline"
+              onClick={() =>
+                onUpdateDoc((prev) => ({
+                  ...prev,
+                  hero: { ...prev.hero, headline: applyTypograf(prev.hero.headline) },
+                }))
+              }
+              title={tr(locale, 'typografTooltip')}
+              className="px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-blue-600/25 border border-white/10 text-[10px] font-mono text-blue-300 flex items-center gap-1"
+            >
+              <Pilcrow className="w-2.5 h-2.5" />
+              <span>{tr(locale, 'typografBtn')}</span>
+            </button>
+          </div>
           <input
             type="text"
             value={doc.hero.headline}
@@ -1328,7 +1375,24 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           />
         </div>
         <div className="space-y-1">
-          <label className="text-[11px] text-zinc-400">{tr(locale, 'subtitleField')}</label>
+          <div className="flex items-center justify-between">
+            <label className="text-[11px] text-zinc-400">{tr(locale, 'subtitleField')}</label>
+            <button
+              type="button"
+              data-testid="typograf-hero-subtitle"
+              onClick={() =>
+                onUpdateDoc((prev) => ({
+                  ...prev,
+                  hero: { ...prev.hero, subtitle: applyTypograf(prev.hero.subtitle) },
+                }))
+              }
+              title={tr(locale, 'typografTooltip')}
+              className="px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-blue-600/25 border border-white/10 text-[10px] font-mono text-blue-300 flex items-center gap-1"
+            >
+              <Pilcrow className="w-2.5 h-2.5" />
+              <span>{tr(locale, 'typografBtn')}</span>
+            </button>
+          </div>
           <textarea
             rows={3}
             value={doc.hero.subtitle}
@@ -1411,7 +1475,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
 
         <div className="flex items-center justify-between text-xs gap-2">
-          <span className="text-zinc-400">{tr(locale, 'paddingYField')}</span>
+          <span className="text-zinc-400">{isPro ? tr(locale, 'paddingYField') : tr(locale, 'liteVerticalSpacing')}</span>
           <div className="flex items-center gap-1.5 w-32 min-w-0 shrink-0">
             <input
               type="range"
@@ -1548,8 +1612,27 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         const effectiveProps = getEffectiveNodePluginProps(doc, selectedNode.id, tickerPlugin);
         return (
           <div className="space-y-3">
-            {renderSectionTitle(tr(locale, 'promoTickerTitle'), tr(locale, 'globalBadge'))}
-            {renderPluginHeader(tickerPlugin, selectedNode.id)}
+            {renderSectionTitle(tr(locale, 'promoTickerTitle'), isPro ? tr(locale, 'globalBadge') : undefined)}
+            {isPro && renderPluginHeader(tickerPlugin, selectedNode.id)}
+            {typeof effectiveProps.text === 'string' && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  data-testid="typograf-promo-ticker"
+                  onClick={() =>
+                    onUpdateDoc((prev) =>
+                      updateNodePluginProps(prev, selectedNode.id, {
+                        text: applyTypograf(String(effectiveProps.text)),
+                      }),
+                    )
+                  }
+                  className="px-2 py-0.5 rounded bg-white/[0.06] hover:bg-blue-600/25 border border-white/10 text-[10px] font-mono text-blue-300 flex items-center gap-1"
+                >
+                  <Pilcrow className="w-2.5 h-2.5" />
+                  <span>{tr(locale, 'typografBtn')}</span>
+                </button>
+              </div>
+            )}
             <DynamicSchemaRenderer
               schema={tickerPlugin.propsSchema}
               values={effectiveProps}
@@ -1564,9 +1647,28 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       }
       return (
         <div className="space-y-3">
-          {renderSectionTitle(tr(locale, 'promoTickerTitle'), tr(locale, 'globalBadge'))}
+          {renderSectionTitle(tr(locale, 'promoTickerTitle'), isPro ? tr(locale, 'globalBadge') : undefined)}
           <div className="space-y-1">
-            <label className="text-[11px] text-zinc-400">{tr(locale, 'announcementText')}</label>
+            <div className="flex items-center justify-between">
+              <label className="text-[11px] text-zinc-400">{tr(locale, 'announcementText')}</label>
+              <button
+                type="button"
+                data-testid="typograf-promo-ticker"
+                onClick={() =>
+                  onUpdateDoc((prev) => ({
+                    ...prev,
+                    promoTicker: {
+                      ...prev.promoTicker,
+                      text: applyTypograf(prev.promoTicker.text),
+                    },
+                  }))
+                }
+                className="px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-blue-600/25 border border-white/10 text-[10px] font-mono text-blue-300 flex items-center gap-1"
+              >
+                <Pilcrow className="w-2.5 h-2.5" />
+                <span>{tr(locale, 'typografBtn')}</span>
+              </button>
+            </div>
             <textarea
               rows={2}
               value={doc.promoTicker.text}
@@ -1897,8 +1999,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         const effectiveProps = getEffectiveNodePluginProps(doc, selectedNode.id, trustPlugin);
         return (
           <div className="space-y-3">
-            {renderSectionTitle(tr(locale, 'trustBadgesTitle'), `v${trustPlugin.version}`)}
-            {renderPluginHeader(trustPlugin, selectedNode.id)}
+            {renderSectionTitle(tr(locale, 'trustBadgesTitle'), isPro ? `v${trustPlugin.version}` : undefined)}
+            {isPro && renderPluginHeader(trustPlugin, selectedNode.id)}
             <DynamicSchemaRenderer
               schema={trustPlugin.propsSchema}
               values={effectiveProps}
@@ -1946,6 +2048,508 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       );
     }
 
+    if (selectedNode.kind === 'freeform-section') {
+      const section = doc.freeformSections?.[selectedNode.id];
+      if (!section) {
+        return (
+          <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">
+            Freeform section data missing.
+          </div>
+        );
+      }
+
+      const patchSection = (updater: (prevSec: FreeformSectionConfig) => FreeformSectionConfig) => {
+        onUpdateDoc((prev) => {
+          const cur = prev.freeformSections?.[selectedNode.id];
+          if (!cur) return prev;
+          return {
+            ...prev,
+            freeformSections: {
+              ...(prev.freeformSections ?? {}),
+              [selectedNode.id]: updater(cur),
+            },
+          };
+        });
+      };
+
+      const sortedLayers = [...section.elements].sort((a, b) => b.zIndex - a.zIndex);
+      const selectedEl = section.elements.find((el) => el.id === selectedFreeformElementId) ?? null;
+
+      const patchSelectedEl = (updater: (el: FreeformElement) => FreeformElement) => {
+        if (!selectedEl) return;
+        patchSection((prevSec) => ({
+          ...prevSec,
+          elements: prevSec.elements.map((el) =>
+            el.id === selectedEl.id ? clampFreeformElementBounds(updater(el)) : el,
+          ),
+        }));
+      };
+
+      return (
+        <div className="space-y-4">
+          {renderSectionTitle(tr(locale, 'freeformSectionTitle'), section.scaleMode === 'auto-scale' ? 'AUTO' : 'GRID')}
+
+          {/* Section Canvas Controls */}
+          <div className="pb-3 border-b border-white/[0.07] space-y-2.5">
+            <div className="flex items-center justify-between text-xs gap-2">
+              <span className="text-zinc-400">{tr(locale, 'scaleModeLabel')}</span>
+              <select
+                data-testid="freeform-scale-mode-select"
+                value={section.scaleMode}
+                onChange={(e) =>
+                  patchSection((s) => ({
+                    ...s,
+                    scaleMode: e.target.value as FreeformScaleMode,
+                  }))
+                }
+                className="w-36 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
+              >
+                <option value="auto-scale">{tr(locale, 'scaleModeAuto')}</option>
+                <option value="fixed-grid">{tr(locale, 'scaleModeFixed')}</option>
+              </select>
+            </div>
+
+            <div className="flex items-center justify-between text-xs gap-2">
+              <span className="text-zinc-400">{locale === 'ru' ? 'Высота холста (px)' : 'Canvas Height (px)'}</span>
+              <input
+                type="number"
+                min={220}
+                max={1200}
+                step={20}
+                value={section.baseHeightPx}
+                onChange={(e) =>
+                  patchSection((s) => ({
+                    ...s,
+                    baseHeightPx: Math.max(220, Math.min(1200, Number(e.target.value) || 420)),
+                  }))
+                }
+                className="w-24 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs font-mono text-zinc-100"
+              />
+            </div>
+
+            <div className="flex items-center justify-between text-xs gap-2">
+              <span className="text-zinc-400">{tr(locale, 'backgroundField')}</span>
+              <div className="flex items-center gap-1.5 w-32 bg-[#0E1014] border border-white/[0.1] rounded px-1.5 py-1">
+                <input
+                  type="color"
+                  value={section.backgroundColor}
+                  onChange={(e) =>
+                    patchSection((s) => ({ ...s, backgroundColor: e.target.value }))
+                  }
+                  className="w-5 h-4 bg-transparent border-0 cursor-pointer p-0"
+                />
+                <span className="font-mono text-[11px] text-zinc-200 uppercase">
+                  {section.backgroundColor}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Layer Stack */}
+          <div className="pb-3 border-b border-white/[0.07] space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] text-zinc-400">
+              <span className="flex items-center gap-1 font-medium text-zinc-300">
+                <Layers className="w-3 h-3 text-blue-400" />
+                <span>{locale === 'ru' ? 'Слои Zero Block' : 'Zero Block Layers'}</span>
+              </span>
+              <span className="font-mono text-[10px]">{sortedLayers.length}</span>
+            </div>
+            <div className="space-y-1 max-h-36 overflow-y-auto">
+              {sortedLayers.map((el) => {
+                const isActive = selectedEl?.id === el.id;
+                const label =
+                  el.text?.slice(0, 18) ||
+                  el.iconName ||
+                  (el.type === 'sku-badge' ? `SKU: ${el.skuId}` : el.type.toUpperCase());
+                return (
+                  <button
+                    key={el.id}
+                    type="button"
+                    onClick={() => onSelectFreeformElement?.(el.id)}
+                    className={`w-full px-2 py-1 rounded text-left text-[11px] flex items-center justify-between gap-2 ${
+                      isActive
+                        ? 'bg-blue-600/25 border border-blue-500/40 text-white'
+                        : 'bg-[#0E1014] border border-white/[0.06] text-zinc-300 hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span className="truncate">{label}</span>
+                    <span className="font-mono text-[9px] text-zinc-500">z{el.zIndex}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Selected Freeform Element Properties */}
+          {selectedEl && (
+            <div className="space-y-3" data-testid="freeform-element-inspector">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-blue-300 uppercase">
+                  {selectedEl.type} · z{selectedEl.zIndex}
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    title="Move forward"
+                    onClick={() =>
+                      patchSection((s) => ({
+                        ...s,
+                        elements: reorderFreeformLayer(s.elements, selectedEl.id, 'forward'),
+                      }))
+                    }
+                    className="p-1 rounded bg-[#0E1014] border border-white/10 text-zinc-300 hover:text-white"
+                  >
+                    <ArrowUp className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Move backward"
+                    onClick={() =>
+                      patchSection((s) => ({
+                        ...s,
+                        elements: reorderFreeformLayer(s.elements, selectedEl.id, 'backward'),
+                      }))
+                    }
+                    className="p-1 rounded bg-[#0E1014] border border-white/10 text-zinc-300 hover:text-white"
+                  >
+                    <ArrowDown className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Delete element"
+                    onClick={() => {
+                      patchSection((s) => ({
+                        ...s,
+                        elements: s.elements.filter((item) => item.id !== selectedEl.id),
+                      }));
+                      onSelectFreeformElement?.(null);
+                    }}
+                    className="p-1 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300 hover:bg-rose-500/25"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Coordinates */}
+              <div className="grid grid-cols-2 gap-1.5 text-xs">
+                <label className="space-y-0.5">
+                  <span className="text-[10px] text-zinc-500">X (%)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={96}
+                    step={0.5}
+                    value={selectedEl.xPct}
+                    onChange={(e) =>
+                      patchSelectedEl((el) => ({ ...el, xPct: Number(e.target.value) || 0 }))
+                    }
+                    className="w-full bg-[#0E1014] border border-white/10 rounded px-2 py-1 text-xs font-mono text-zinc-100"
+                  />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="text-[10px] text-zinc-500">Y (px)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={1000}
+                    step={2}
+                    value={selectedEl.yPx}
+                    onChange={(e) =>
+                      patchSelectedEl((el) => ({ ...el, yPx: Number(e.target.value) || 0 }))
+                    }
+                    className="w-full bg-[#0E1014] border border-white/10 rounded px-2 py-1 text-xs font-mono text-zinc-100"
+                  />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="text-[10px] text-zinc-500">W (%)</span>
+                  <input
+                    type="number"
+                    min={4}
+                    max={100}
+                    step={0.5}
+                    value={selectedEl.widthPct}
+                    onChange={(e) =>
+                      patchSelectedEl((el) => ({ ...el, widthPct: Number(e.target.value) || 10 }))
+                    }
+                    className="w-full bg-[#0E1014] border border-white/10 rounded px-2 py-1 text-xs font-mono text-zinc-100"
+                  />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="text-[10px] text-zinc-500">H (px)</span>
+                  <input
+                    type="number"
+                    min={24}
+                    max={800}
+                    step={2}
+                    value={selectedEl.heightPx}
+                    onChange={(e) =>
+                      patchSelectedEl((el) => ({ ...el, heightPx: Number(e.target.value) || 40 }))
+                    }
+                    className="w-full bg-[#0E1014] border border-white/10 rounded px-2 py-1 text-xs font-mono text-zinc-100"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5 text-xs">
+                <label className="space-y-0.5">
+                  <span className="text-[10px] text-zinc-500">{locale === 'ru' ? 'Поворот (°)' : 'Rotation (°)'}</span>
+                  <input
+                    type="number"
+                    min={-180}
+                    max={180}
+                    value={selectedEl.rotation || 0}
+                    onChange={(e) =>
+                      patchSelectedEl((el) => ({ ...el, rotation: Number(e.target.value) || 0 }))
+                    }
+                    className="w-full bg-[#0E1014] border border-white/10 rounded px-2 py-1 text-xs font-mono text-zinc-100"
+                  />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="text-[10px] text-zinc-500">{locale === 'ru' ? 'Прозрачность' : 'Opacity'}</span>
+                  <input
+                    type="number"
+                    min={0.1}
+                    max={1}
+                    step={0.05}
+                    value={selectedEl.styles.opacity ?? 1}
+                    onChange={(e) =>
+                      patchSelectedEl((el) => ({
+                        ...el,
+                        styles: { ...el.styles, opacity: Number(e.target.value) || 1 },
+                      }))
+                    }
+                    className="w-full bg-[#0E1014] border border-white/10 rounded px-2 py-1 text-xs font-mono text-zinc-100"
+                  />
+                </label>
+              </div>
+
+              {/* 4-corner Border Radius */}
+              <div className="space-y-1">
+                <span className="text-[10px] text-zinc-500">
+                  {locale === 'ru' ? 'Скругление углов (TL / TR / BR / BL)' : 'Corner Radii (TL / TR / BR / BL)'}
+                </span>
+                <div className="grid grid-cols-4 gap-1">
+                  {[0, 1, 2, 3].map((cornerIdx) => (
+                    <input
+                      key={cornerIdx}
+                      type="number"
+                      min={0}
+                      max={160}
+                      value={selectedEl.borderRadius?.[cornerIdx] ?? 0}
+                      onChange={(e) => {
+                        const val = Math.max(0, Number(e.target.value) || 0);
+                        patchSelectedEl((el) => {
+                          const nextBr: [number, number, number, number] = [
+                            ...(el.borderRadius ?? [0, 0, 0, 0]),
+                          ] as [number, number, number, number];
+                          nextBr[cornerIdx] = val;
+                          return { ...el, borderRadius: nextBr };
+                        });
+                      }}
+                      className="w-full bg-[#0E1014] border border-white/10 rounded px-1.5 py-1 text-[11px] font-mono text-zinc-100 text-center"
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {/* Content fields by element type */}
+              {(selectedEl.type === 'text' || selectedEl.type === 'button') && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] text-zinc-400">
+                      {locale === 'ru' ? 'Текст слоя' : 'Layer Text'}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="typograf-freeform-text"
+                      onClick={() =>
+                        patchSelectedEl((el) => ({
+                          ...el,
+                          text: applyTypograf(el.text || ''),
+                        }))
+                      }
+                      className="px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-blue-600/25 border border-white/10 text-[10px] font-mono text-blue-300 flex items-center gap-1"
+                    >
+                      <Pilcrow className="w-2.5 h-2.5" />
+                      <span>{tr(locale, 'typografBtn')}</span>
+                    </button>
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={selectedEl.text || ''}
+                    onChange={(e) =>
+                      patchSelectedEl((el) => ({ ...el, text: e.target.value }))
+                    }
+                    className="w-full bg-[#0E1014] border border-white/10 rounded px-2 py-1 text-xs text-zinc-100 resize-none"
+                  />
+                  {selectedEl.type === 'button' && (
+                    <input
+                      type="text"
+                      value={selectedEl.linkUrl || ''}
+                      placeholder="#page-catalog"
+                      onChange={(e) =>
+                        patchSelectedEl((el) => ({ ...el, linkUrl: e.target.value }))
+                      }
+                      className="w-full bg-[#0E1014] border border-white/10 rounded px-2 py-1 text-xs font-mono text-zinc-100"
+                    />
+                  )}
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <span className="text-zinc-400">Font (px)</span>
+                    <input
+                      type="number"
+                      min={10}
+                      max={72}
+                      value={selectedEl.styles.fontSize || 16}
+                      onChange={(e) =>
+                        patchSelectedEl((el) => ({
+                          ...el,
+                          styles: { ...el.styles, fontSize: Number(e.target.value) || 16 },
+                        }))
+                      }
+                      className="w-20 bg-[#0E1014] border border-white/10 rounded px-2 py-1 text-xs font-mono text-zinc-100"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {selectedEl.type === 'image' && (
+                <div className="space-y-1.5">
+                  <span className="text-[11px] text-zinc-400">Image URL</span>
+                  <input
+                    type="text"
+                    value={selectedEl.src || ''}
+                    onChange={(e) =>
+                      patchSelectedEl((el) => ({ ...el, src: e.target.value }))
+                    }
+                    className="w-full bg-[#0E1014] border border-white/10 rounded px-2 py-1 text-xs font-mono text-zinc-100"
+                  />
+                </div>
+              )}
+
+              {selectedEl.type === 'shape' && (
+                <div className="space-y-1.5">
+                  <span className="text-[11px] text-zinc-400">CSS Gradient / Fill</span>
+                  <input
+                    type="text"
+                    value={selectedEl.styles.gradient || ''}
+                    placeholder="linear-gradient(135deg, #18181B, #2563EB)"
+                    onChange={(e) =>
+                      patchSelectedEl((el) => ({
+                        ...el,
+                        styles: { ...el.styles, gradient: e.target.value || undefined },
+                      }))
+                    }
+                    className="w-full bg-[#0E1014] border border-white/10 rounded px-2 py-1 text-[11px] font-mono text-zinc-100"
+                  />
+                </div>
+              )}
+
+              {selectedEl.type === 'sku-badge' && (
+                <div className="space-y-2">
+                  <select
+                    value={selectedEl.skuId || catalog[0]?.id}
+                    onChange={(e) =>
+                      patchSelectedEl((el) => ({ ...el, skuId: e.target.value }))
+                    }
+                    className="w-full bg-[#0E1014] border border-white/10 rounded px-2 py-1 text-xs text-zinc-100"
+                  >
+                    {catalog.map((sku) => (
+                      <option key={sku.id} value={sku.id}>
+                        {sku.title} (${sku.price})
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={selectedEl.bindingField || 'product.price'}
+                    onChange={(e) =>
+                      patchSelectedEl((el) => ({
+                        ...el,
+                        bindingField: e.target.value as CardBindingField,
+                      }))
+                    }
+                    className="w-full bg-[#0E1014] border border-white/10 rounded px-2 py-1 text-xs font-mono text-zinc-100"
+                  >
+                    <option value="product.price">product.price</option>
+                    <option value="product.title">product.title</option>
+                    <option value="product.badge">product.badge</option>
+                    <option value="product.stock">product.stock</option>
+                  </select>
+                </div>
+              )}
+
+              {selectedEl.type === 'icon' && (
+                <div className="space-y-2">
+                  <select
+                    value={selectedEl.iconName || 'Sparkles'}
+                    onChange={(e) =>
+                      patchSelectedEl((el) => ({ ...el, iconName: e.target.value }))
+                    }
+                    className="w-full bg-[#0E1014] border border-white/10 rounded px-2 py-1 text-xs text-zinc-100"
+                  >
+                    {ICON_CATALOG.map((ic) => (
+                      <option key={ic.name} value={ic.name}>
+                        {locale === 'ru' ? ic.labelRu : ic.label} ({ic.name})
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <span className="text-zinc-400">Stroke</span>
+                    <input
+                      type="range"
+                      min={1}
+                      max={3}
+                      step={0.2}
+                      value={selectedEl.styles.strokeWidth ?? 1.8}
+                      onChange={(e) =>
+                        patchSelectedEl((el) => ({
+                          ...el,
+                          styles: { ...el.styles, strokeWidth: Number(e.target.value) },
+                        }))
+                      }
+                      className="w-28 accent-blue-500"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Shared Colors */}
+              <div className="grid grid-cols-2 gap-1.5">
+                <label className="flex items-center justify-between px-2 py-1 rounded bg-[#0E1014] border border-white/10 text-[11px]">
+                  <span className="text-zinc-400">Color</span>
+                  <input
+                    type="color"
+                    value={selectedEl.styles.color || '#09090B'}
+                    onChange={(e) =>
+                      patchSelectedEl((el) => ({
+                        ...el,
+                        styles: { ...el.styles, color: e.target.value },
+                      }))
+                    }
+                    className="w-5 h-4 bg-transparent border-0 p-0 cursor-pointer"
+                  />
+                </label>
+                <label className="flex items-center justify-between px-2 py-1 rounded bg-[#0E1014] border border-white/10 text-[11px]">
+                  <span className="text-zinc-400">Bg</span>
+                  <input
+                    type="color"
+                    value={selectedEl.styles.backgroundColor || '#FFFFFF'}
+                    onChange={(e) =>
+                      patchSelectedEl((el) => ({
+                        ...el,
+                        styles: { ...el.styles, backgroundColor: e.target.value },
+                      }))
+                    }
+                    className="w-5 h-4 bg-transparent border-0 p-0 cursor-pointer"
+                  />
+                </label>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
     if (selectedNode.kind === 'custom-plugin') {
       const customPlugin = selectedNode.pluginId ? pluginRegistry[selectedNode.pluginId] : undefined;
       if (!customPlugin) {
@@ -1958,8 +2562,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       const effectiveProps = getEffectiveNodePluginProps(doc, selectedNode.id, customPlugin);
       return (
         <div className="space-y-3">
-          {renderSectionTitle(customPlugin.name, `v${customPlugin.version}`)}
-          {renderPluginHeader(customPlugin, selectedNode.id)}
+          {renderSectionTitle(customPlugin.name, isPro ? `v${customPlugin.version}` : undefined)}
+          {isPro && renderPluginHeader(customPlugin, selectedNode.id)}
           <DynamicSchemaRenderer
             schema={customPlugin.propsSchema}
             values={effectiveProps}
@@ -2132,7 +2736,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     if (selectedNode.kind === 'checkout-template') {
       return (
         <div className="space-y-3">
-          {renderSectionTitle(tr(locale, 'checkoutTemplate'), '/pay')}
+          {renderSectionTitle(tr(locale, 'checkoutTemplate'), isPro ? '/pay' : undefined)}
           <div className="flex items-center justify-between text-xs gap-2">
             <span className="text-zinc-400">{tr(locale, 'headingField')}</span>
             <input
@@ -2183,6 +2787,119 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               />
             </label>
           ))}
+
+          {/* Payment Acquiring Gateway */}
+          <div className="pt-2 border-t border-white/[0.07] space-y-2">
+            <div className="flex items-center justify-between text-xs gap-2">
+              <span className="text-zinc-400">{tr(locale, 'paymentGatewayLabel')}</span>
+              <select
+                data-testid="inspector-payment-gateway"
+                value={doc.checkout.paymentGateway ?? 'yookassa'}
+                onChange={(e) =>
+                  onUpdateDoc((prev) => ({
+                    ...prev,
+                    checkout: {
+                      ...prev.checkout,
+                      paymentGateway: e.target.value as PaymentGatewayId,
+                    },
+                  }))
+                }
+                className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
+              >
+                <option value="yookassa">ЮKassa</option>
+                <option value="tinkoff">Тинькофф</option>
+                <option value="cloudpayments">CloudPayments</option>
+                <option value="stripe">Stripe</option>
+              </select>
+            </div>
+            <div className="flex items-center justify-between text-xs gap-2">
+              <span className="text-zinc-400">{tr(locale, 'paymentShopIdLabel')}</span>
+              <input
+                type="text"
+                value={doc.checkout.paymentShopId ?? ''}
+                placeholder="shop_90412"
+                onChange={(e) =>
+                  onUpdateDoc((prev) => ({
+                    ...prev,
+                    checkout: { ...prev.checkout, paymentShopId: e.target.value },
+                  }))
+                }
+                className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs font-mono text-zinc-100"
+              />
+            </div>
+            <label className="flex items-center justify-between text-xs cursor-pointer">
+              <span className="text-zinc-300">{tr(locale, 'paymentTestModeLabel')}</span>
+              <input
+                type="checkbox"
+                data-testid="inspector-payment-test-mode"
+                checked={doc.checkout.paymentTestMode ?? true}
+                onChange={(e) =>
+                  onUpdateDoc((prev) => ({
+                    ...prev,
+                    checkout: { ...prev.checkout, paymentTestMode: e.target.checked },
+                  }))
+                }
+                className="accent-blue-500 w-3.5 h-3.5"
+              />
+            </label>
+          </div>
+
+          {/* Delivery Method & PVZ */}
+          <div className="pt-2 border-t border-white/[0.07] space-y-2">
+            <div className="flex items-center justify-between text-xs gap-2">
+              <span className="text-zinc-400">{tr(locale, 'deliveryMethodLabel')}</span>
+              <select
+                data-testid="inspector-delivery-method"
+                value={doc.checkout.deliveryMethod ?? 'free-threshold'}
+                onChange={(e) =>
+                  onUpdateDoc((prev) => ({
+                    ...prev,
+                    checkout: {
+                      ...prev.checkout,
+                      deliveryMethod: e.target.value as DeliveryMethodId,
+                    },
+                  }))
+                }
+                className="w-32 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
+              >
+                <option value="fixed">{locale === 'ru' ? 'Фикс. ставка' : 'Fixed Rate'}</option>
+                <option value="free-threshold">{locale === 'ru' ? 'Бесплатно от суммы' : 'Free over Threshold'}</option>
+                <option value="cdek">{locale === 'ru' ? 'СДЭК (ПВЗ)' : 'CDEK Pickup'}</option>
+                <option value="boxberry">{locale === 'ru' ? 'Boxberry (ПВЗ)' : 'Boxberry Pickup'}</option>
+              </select>
+            </div>
+            <div className="flex items-center justify-between text-xs gap-2">
+              <span className="text-zinc-400">{locale === 'ru' ? 'Стоимость доставки ($)' : 'Delivery Fee ($)'}</span>
+              <input
+                type="number"
+                min={0}
+                value={doc.checkout.deliveryFixedCost ?? 12}
+                onChange={(e) =>
+                  onUpdateDoc((prev) => ({
+                    ...prev,
+                    checkout: { ...prev.checkout, deliveryFixedCost: Number(e.target.value) || 0 },
+                  }))
+                }
+                className="w-24 bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs font-mono text-zinc-100"
+              />
+            </div>
+            {(doc.checkout.deliveryMethod === 'cdek' || doc.checkout.deliveryMethod === 'boxberry') && (
+              <div className="space-y-1">
+                <span className="text-[11px] text-zinc-400">{tr(locale, 'pickupPointLabel')}</span>
+                <input
+                  type="text"
+                  value={doc.checkout.selectedPickupPoint ?? 'ПВЗ №142 · Тверская ул., 18'}
+                  onChange={(e) =>
+                    onUpdateDoc((prev) => ({
+                      ...prev,
+                      checkout: { ...prev.checkout, selectedPickupPoint: e.target.value },
+                    }))
+                  }
+                  className="w-full bg-[#0E1014] border border-white/[0.1] rounded px-2 py-1 text-xs text-zinc-100"
+                />
+              </div>
+            )}
+          </div>
         </div>
       );
     }
@@ -2198,7 +2915,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           onClick={() => onSelect('page-grid')}
           className="w-full py-1.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-xs font-medium transition-colors"
         >
-          {tr(locale, 'inspectItemGrid')}
+          {isPro ? tr(locale, 'inspectItemGrid') : tr(locale, 'liteProductGrid')}
         </button>
       </div>
     );

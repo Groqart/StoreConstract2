@@ -2,6 +2,7 @@ import React, { useRef, useSyncExternalStore } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  ClipboardList,
   Code2,
   GitBranch,
   Plus,
@@ -12,6 +13,7 @@ import {
 import {
   AiProviderConfig,
   BottomDockTab,
+  EditorComplexity,
   Locale,
   ProductSku,
   RsiMemory,
@@ -26,6 +28,7 @@ import { OutputLogPanel } from './OutputLogPanel';
 import { DataTablePanel } from './DataTablePanel';
 import { EventLogicPanel } from './EventLogicPanel';
 import { AiArchitectPanel } from './AiArchitectPanel';
+import { OrdersPanel } from './OrdersPanel';
 import { tr } from '../i18n/translations';
 
 interface BottomDockPanelProps {
@@ -33,6 +36,9 @@ interface BottomDockPanelProps {
   activeTab: BottomDockTab;
   height: number;
   locale: Locale;
+  complexity?: EditorComplexity;
+  projectId: string;
+  ordersRefreshKey?: number;
   // IDE props
   activePlugin: StorePlugin | null;
   availablePlugins: StorePlugin[];
@@ -85,6 +91,9 @@ export const BottomDockPanel: React.FC<BottomDockPanelProps> = ({
   activeTab,
   height,
   locale,
+  complexity = 'pro',
+  projectId,
+  ordersRefreshKey = 0,
   activePlugin,
   availablePlugins,
   ideFullscreen,
@@ -155,13 +164,30 @@ export const BottomDockPanel: React.FC<BottomDockPanelProps> = ({
     window.addEventListener('pointerup', onUp);
   };
 
-  const tabs: {
+  const isLite = complexity === 'lite';
+
+  const allTabs: {
     id: BottomDockTab;
     label: string;
     icon: React.ReactNode;
     badge?: string | number;
     badgeTone?: 'error' | 'info' | 'active';
+    liteAllowed?: boolean;
   }[] = [
+    {
+      id: 'orders',
+      label: tr(locale, 'dockTabOrders'),
+      icon: <ClipboardList className="w-3.5 h-3.5 text-emerald-400" />,
+      liteAllowed: true,
+    },
+    {
+      id: 'data-table',
+      label: tr(locale, 'dockTabDataTable'),
+      icon: <Table2 className="w-3.5 h-3.5 text-sky-400" />,
+      badge: catalog.length,
+      badgeTone: 'info',
+      liteAllowed: true,
+    },
     {
       id: 'ide',
       label: tr(locale, 'dockTabIde'),
@@ -184,13 +210,6 @@ export const BottomDockPanel: React.FC<BottomDockPanelProps> = ({
       badgeTone: errorCount > 0 ? 'error' : 'info',
     },
     {
-      id: 'data-table',
-      label: tr(locale, 'dockTabDataTable'),
-      icon: <Table2 className="w-3.5 h-3.5 text-sky-400" />,
-      badge: catalog.length,
-      badgeTone: 'info',
-    },
-    {
       id: 'event-logic',
       label: tr(locale, 'dockTabEventLogic'),
       icon: <GitBranch className="w-3.5 h-3.5 text-violet-400" />,
@@ -201,6 +220,8 @@ export const BottomDockPanel: React.FC<BottomDockPanelProps> = ({
       badgeTone: triggeredRuleIds.length > 0 ? 'active' : 'info',
     },
   ];
+
+  const tabs = isLite ? allTabs.filter((t) => t.liteAllowed) : allTabs;
 
   return (
     <>
@@ -273,9 +294,11 @@ export const BottomDockPanel: React.FC<BottomDockPanelProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <span className="hidden md:inline text-[10px] font-mono text-zinc-500">
-              Ctrl+~
-            </span>
+            {!isLite && (
+              <span className="hidden md:inline text-[10px] font-mono text-zinc-500">
+                Ctrl+~
+              </span>
+            )}
             <button
               type="button"
               data-testid="bottom-dock-toggle-btn"
@@ -291,7 +314,14 @@ export const BottomDockPanel: React.FC<BottomDockPanelProps> = ({
         {/* Dock Body */}
         {open && (
           <div className="flex-1 min-h-0 overflow-hidden select-text">
-            {activeTab === 'ide' && (
+            {activeTab === 'orders' && (
+              <OrdersPanel
+                projectId={projectId}
+                locale={locale}
+                refreshKey={ordersRefreshKey}
+              />
+            )}
+            {activeTab === 'ide' && !isLite && (
               activePlugin && !ideFullscreen ? (
                 <PluginIdeDrawer
                   plugin={activePlugin}

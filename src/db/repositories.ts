@@ -1,15 +1,106 @@
 import { desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { randomUUID } from 'crypto';
 import { db, isDatabaseConfigured } from './index.ts';
-import { plugins, projects, users } from './schema.ts';
+import { orders, plugins, projects, projectTransfers, users } from './schema.ts';
 import { COMMUNITY_SEED_PLUGINS } from '../engine/systemPlugins.ts';
-import type { PluginPropSchema, ProductSku, StoreDocument, StorePlugin } from '../engine/types.ts';
+import type {
+  OrderItemSnapshot,
+  OrderStatus,
+  PluginPropSchema,
+  ProductSku,
+  StoreDocument,
+  StoreOrder,
+  StorePlugin,
+} from '../engine/types.ts';
 
 // In-memory fallback store used when PostgreSQL is not provisioned/connected
 const memoryUsers = new Map<string, typeof users.$inferSelect>();
 const memoryPlugins = new Map<string, typeof plugins.$inferSelect>();
 const memoryProjects = new Map<string, typeof projects.$inferSelect>();
+const memoryOrders = new Map<string, StoreOrder>();
+const memoryTransfers = new Map<
+  string,
+  {
+    token: string;
+    projectId: string;
+    fromUid: string;
+    toEmail: string;
+    targetEmail: string;
+    expiresAt: string;
+    status: string;
+    createdAt: string;
+    snapshot?: {
+      doc?: unknown;
+      catalog?: unknown[];
+      userPlugins?: unknown[];
+      storeName?: string;
+    };
+  }
+>();
 let memoryUserSeq = 1;
 let memoryPluginsSeeded = false;
+let memoryOrdersSeeded = false;
+
+function ensureMemoryOrdersSeeded() {
+  if (memoryOrdersSeeded) return;
+  memoryOrdersSeeded = true;
+  const seedOrders: StoreOrder[] = [
+    {
+      id: 'ORD-1042',
+      projectSlug: 'kinetic-studio',
+      customerName: 'Alexey Morozov',
+      phone: '+7 (999) 241-88-10',
+      email: 'alexey@studio.example',
+      address: 'CDEK PVZ · Moscow, Tverskaya 14',
+      itemsJson: [
+        {
+          skuId: 'sku-01',
+          sku: 'SNK-AR90-GRY',
+          title: 'Aero Runner 90',
+          size: '42',
+          quantity: 1,
+          unitPrice: 128,
+        },
+      ],
+      totalAmount: 128,
+      promoCode: null,
+      status: 'paid',
+      paymentGateway: 'yookassa',
+      deliveryMethod: 'cdek',
+      pickupPoint: 'CDEK PVZ · Moscow, Tverskaya 14',
+      sourceType: 'order',
+      createdAt: new Date(Date.now() - 3600 * 1000 * 5).toISOString(),
+    },
+    {
+      id: 'ORD-1041',
+      projectSlug: 'kinetic-studio',
+      customerName: 'Maria Sokolova',
+      phone: '+7 (916) 510-33-45',
+      email: 'maria@design.example',
+      address: 'Saint Petersburg, Nevsky 48',
+      itemsJson: [
+        {
+          skuId: 'sku-02',
+          sku: 'HDY-SAG-420',
+          title: 'Heavyweight Fleece Hoodie',
+          size: 'M',
+          quantity: 2,
+          unitPrice: 84,
+        },
+      ],
+      totalAmount: 142.8,
+      promoCode: 'KINETIC15',
+      status: 'new',
+      paymentGateway: 'tinkoff',
+      deliveryMethod: 'free-threshold',
+      sourceType: 'order',
+      createdAt: new Date(Date.now() - 3600 * 1000 * 2).toISOString(),
+    },
+  ];
+  for (const ord of seedOrders) {
+    memoryOrders.set(ord.id, ord);
+  }
+}
 
 function ensureMemoryPluginsSeeded() {
   if (memoryPluginsSeeded) return;
@@ -511,4 +602,317 @@ export async function getPublishedProjectBySlug(slug: string) {
     console.warn('Database offline in getPublishedProjectBySlug, using in-memory fallback:', error);
     return memFallback();
   }
+}
+
+function dbOrderToStoreOrder(row: typeof orders.$inferSelect): StoreOrder {
+  return {
+    id: row.id,
+    projectSlug: row.projectSlug,
+    customerName: row.customerName,
+    phone: row.phone,
+    email: row.email,
+    address: row.address,
+    itemsJson: (Array.isArray(row.itemsJson) ? row.itemsJson : []) as OrderItemSnapshot[],
+    totalAmount: Number((row.totalAmount / 100).toFixed(2)),
+    promoCode: row.promoCode,
+    status: (row.status as OrderStatus) || 'new',
+    paymentGateway: row.paymentGateway ?? undefined,
+    deliveryMethod: row.deliveryMethod ?? undefined,
+    pickupPoint: row.pickupPoint ?? undefined,
+    sourceType: row.sourceType === 'lead' ? 'lead' : 'order',
+    createdAt: row.createdAt ? row.createdAt.toISOString() : new Date().toISOString(),
+  };
+}
+
+export async function listOrders(projectSlug?: string): Promise<StoreOrder[]> {
+  const memFallback = () => {
+    ensureMemoryOrdersSeeded();
+    return Array.from(memoryOrders.values())
+      .filter((o) => !projectSlug || o.projectSlug === projectSlug || projectSlug === 'all')
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  };
+
+  if (!isDatabaseConfigured) {
+    return memFallback();
+  }
+
+  try {
+    const rows =
+      projectSlug && projectSlug !== 'all'
+        ? await db
+            .select()
+            .from(orders)
+            .where(eq(orders.projectSlug, projectSlug))
+            .orderBy(desc(orders.createdAt))
+        : await db.select().from(orders).orderBy(desc(orders.createdAt));
+
+    if (rows.length === 0) {
+      return memFallback();
+    }
+    return rows.map(dbOrderToStoreOrder);
+  } catch (error) {
+    console.warn('Database offline in listOrders, using in-memory fallback:', error);
+    return memFallback();
+  }
+}
+
+export async function createOrderRecord(params: {
+  projectSlug: string;
+  customerName: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  itemsJson?: OrderItemSnapshot[];
+  totalAmount?: number;
+  promoCode?: string | null;
+  status?: OrderStatus;
+  paymentGateway?: string;
+  deliveryMethod?: string;
+  pickupPoint?: string;
+  sourceType?: 'order' | 'lead';
+}): Promise<StoreOrder> {
+  const id = `ORD-${Math.floor(1000 + Math.random() * 9000)}-${Date.now().toString(36).slice(-3).toUpperCase()}`;
+  const createdAt = new Date();
+  const order: StoreOrder = {
+    id,
+    projectSlug: params.projectSlug || 'kinetic-studio',
+    customerName: params.customerName.trim(),
+    phone: (params.phone || '').trim(),
+    email: (params.email || '').trim(),
+    address: (params.address || '').trim(),
+    itemsJson: Array.isArray(params.itemsJson) ? params.itemsJson : [],
+    totalAmount: Number(Number(params.totalAmount || 0).toFixed(2)),
+    promoCode: params.promoCode ?? null,
+    status: params.status || 'new',
+    paymentGateway: params.paymentGateway,
+    deliveryMethod: params.deliveryMethod,
+    pickupPoint: params.pickupPoint,
+    sourceType: params.sourceType === 'lead' ? 'lead' : 'order',
+    createdAt: createdAt.toISOString(),
+  };
+
+  const memFallback = () => {
+    ensureMemoryOrdersSeeded();
+    memoryOrders.set(order.id, order);
+    return order;
+  };
+
+  if (!isDatabaseConfigured) {
+    return memFallback();
+  }
+
+  try {
+    const result = await db
+      .insert(orders)
+      .values({
+        id: order.id,
+        projectSlug: order.projectSlug,
+        customerName: order.customerName,
+        phone: order.phone,
+        email: order.email,
+        address: order.address,
+        itemsJson: order.itemsJson,
+        totalAmount: Math.round(order.totalAmount * 100),
+        promoCode: order.promoCode ?? null,
+        status: order.status,
+        paymentGateway: order.paymentGateway ?? null,
+        deliveryMethod: order.deliveryMethod ?? null,
+        pickupPoint: order.pickupPoint ?? null,
+        sourceType: order.sourceType ?? 'order',
+        createdAt,
+      })
+      .returning();
+    memoryOrders.set(order.id, order);
+    return result[0] ? dbOrderToStoreOrder(result[0]) : order;
+  } catch (error) {
+    console.warn('Database offline in createOrderRecord, using in-memory fallback:', error);
+    return memFallback();
+  }
+}
+
+export async function updateOrderStatus(id: string, status: OrderStatus): Promise<StoreOrder | null> {
+  const memFallback = () => {
+    ensureMemoryOrdersSeeded();
+    const existing = memoryOrders.get(id);
+    if (!existing) return null;
+    const updated: StoreOrder = { ...existing, status };
+    memoryOrders.set(id, updated);
+    return updated;
+  };
+
+  if (!isDatabaseConfigured) {
+    return memFallback();
+  }
+
+  try {
+    const updated = await db
+      .update(orders)
+      .set({ status })
+      .where(eq(orders.id, id))
+      .returning();
+    if (updated[0]) {
+      const converted = dbOrderToStoreOrder(updated[0]);
+      memoryOrders.set(id, converted);
+      return converted;
+    }
+    return memFallback();
+  } catch (error) {
+    console.warn('Database offline in updateOrderStatus, using in-memory fallback:', error);
+    return memFallback();
+  }
+}
+
+export async function createProjectTransfer(params: {
+  projectId: string;
+  fromUid: string;
+  toEmail: string;
+  snapshot?: {
+    doc?: unknown;
+    catalog?: unknown[];
+    userPlugins?: unknown[];
+    storeName?: string;
+  };
+}) {
+  const token = `tr-${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+  const normalizedEmail = params.toEmail.trim().toLowerCase();
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  const record = {
+    token,
+    projectId: params.projectId,
+    fromUid: params.fromUid,
+    toEmail: normalizedEmail,
+    targetEmail: normalizedEmail,
+    expiresAt,
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+    snapshot: params.snapshot,
+  };
+
+  memoryTransfers.set(token, record);
+
+  if (isDatabaseConfigured) {
+    try {
+      await db.insert(projectTransfers).values({
+        token: record.token,
+        projectId: record.projectId,
+        fromUid: record.fromUid,
+        toEmail: record.toEmail,
+        status: 'pending',
+      });
+    } catch (error) {
+      console.warn('Database offline in createProjectTransfer, keeping in-memory token:', error);
+    }
+  }
+
+  return {
+    token: record.token,
+    projectId: record.projectId,
+    fromUid: record.fromUid,
+    toEmail: record.toEmail,
+    targetEmail: record.targetEmail,
+    expiresAt: record.expiresAt,
+    status: record.status,
+    createdAt: record.createdAt,
+  };
+}
+
+export async function acceptProjectTransfer(params: {
+  token: string;
+  newOwnerUid: string;
+  newOwnerEmail: string;
+}): Promise<{
+  ok: boolean;
+  projectId?: string;
+  toEmail?: string;
+  doc?: unknown;
+  catalog?: unknown[];
+  userPlugins?: unknown[];
+  storeName?: string;
+  error?: string;
+}> {
+  const token = params.token.trim();
+  const mem = memoryTransfers.get(token);
+
+  let targetProjectId = mem?.projectId;
+  let targetEmail = mem?.toEmail;
+  let status = mem?.status;
+
+  if (isDatabaseConfigured && !targetProjectId) {
+    try {
+      const rows = await db
+        .select()
+        .from(projectTransfers)
+        .where(eq(projectTransfers.token, token))
+        .limit(1);
+      if (rows[0]) {
+        targetProjectId = rows[0].projectId;
+        targetEmail = rows[0].toEmail;
+        status = rows[0].status;
+      }
+    } catch {
+      // fall back to memory
+    }
+  }
+
+  if (!targetProjectId) {
+    return { ok: false, error: 'Transfer token not found or expired.' };
+  }
+  if (status === 'accepted') {
+    return { ok: false, error: 'Transfer token was already accepted.' };
+  }
+
+  // Update project owner in memory & DB while preserving plugins & media
+  const memProj = memoryProjects.get(targetProjectId);
+  if (memProj) {
+    memoryProjects.set(targetProjectId, {
+      ...memProj,
+      ownerUid: params.newOwnerUid,
+      updatedAt: new Date(),
+    });
+  }
+  if (mem) {
+    memoryTransfers.set(token, { ...mem, status: 'accepted' });
+  }
+
+  let snapshotDoc: unknown = mem?.snapshot?.doc ?? memProj?.doc;
+  let snapshotCatalog: unknown[] | undefined = mem?.snapshot?.catalog ?? (memProj?.catalog as unknown[] | undefined);
+  let snapshotPlugins: unknown[] | undefined = mem?.snapshot?.userPlugins;
+  let snapshotStoreName: string | undefined = mem?.snapshot?.storeName ?? memProj?.name;
+
+  if (isDatabaseConfigured) {
+    try {
+      await db
+        .update(projects)
+        .set({ ownerUid: params.newOwnerUid, updatedAt: new Date() })
+        .where(eq(projects.id, targetProjectId));
+      await db
+        .update(projectTransfers)
+        .set({ status: 'accepted' })
+        .where(eq(projectTransfers.token, token));
+      if (!snapshotDoc) {
+        const projRows = await db
+          .select()
+          .from(projects)
+          .where(eq(projects.id, targetProjectId))
+          .limit(1);
+        if (projRows[0]) {
+          snapshotDoc = projRows[0].doc;
+          snapshotCatalog = projRows[0].catalog as unknown[];
+          snapshotStoreName = projRows[0].name;
+        }
+      }
+    } catch (error) {
+      console.warn('Database offline in acceptProjectTransfer:', error);
+    }
+  }
+
+  return {
+    ok: true,
+    projectId: targetProjectId,
+    toEmail: targetEmail,
+    doc: snapshotDoc,
+    catalog: snapshotCatalog,
+    userPlugins: snapshotPlugins ?? [],
+    storeName: snapshotStoreName,
+  };
 }

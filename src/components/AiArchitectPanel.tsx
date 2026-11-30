@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Brain,
@@ -115,6 +115,28 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
   const [optimizingCro, setOptimizingCro] = useState(false);
   const [croProposal, setCroProposal] = useState<RsiAutoOptimizeProposal | null>(null);
   const [croError, setCroError] = useState<string | null>(null);
+  const [freemiumQuota, setFreemiumQuota] = useState<{
+    used: number;
+    limit: number;
+    remaining: number;
+  } | null>(null);
+
+  const refreshAiStatus = async () => {
+    try {
+      const res = await fetch('/api/ai/status');
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.freemiumQuota) {
+        setFreemiumQuota(data.freemiumQuota);
+      }
+    } catch {
+      // ignore offline
+    }
+  };
+
+  useEffect(() => {
+    void refreshAiStatus();
+  }, []);
 
   const presets = locale === 'ru' ? PROMPT_PRESETS_RU : PROMPT_PRESETS_EN;
   const targetPluginForLogs =
@@ -211,6 +233,7 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
     }
 
     setGenerating(false);
+    void refreshAiStatus();
   };
 
   const handleImproveFromLogs = async () => {
@@ -272,6 +295,7 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
       eventLogger.error('AIArchitect', msg);
     } finally {
       setOptimizingCro(false);
+      void refreshAiStatus();
     }
   };
 
@@ -343,7 +367,19 @@ export const AiArchitectPanel: React.FC<AiArchitectPanelProps> = ({
               </button>
             </div>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {!byokConfig.apiKey.trim() && freemiumQuota && (
+              <span
+                data-testid="architect-freemium-quota-badge"
+                className={`px-2 py-1 rounded border text-[10px] font-mono ${
+                  freemiumQuota.remaining > 0
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                    : 'bg-rose-500/15 border-rose-500/40 text-rose-200'
+                }`}
+              >
+                {tr(locale, 'freemiumQuotaLabel')}: {freemiumQuota.remaining}/{freemiumQuota.limit}
+              </span>
+            )}
             <button
               type="button"
               data-testid="architect-byok-btn"

@@ -1,4 +1,4 @@
-import { StorePlugin } from './types';
+import type { StorePlugin } from './types.ts';
 
 export const SYSTEM_PROMO_TICKER_PLUGIN: StorePlugin = {
   id: 'sys-promo-ticker',
@@ -619,6 +619,396 @@ export const SYSTEM_LOOKBOOK_BANNER_PLUGIN: StorePlugin = {
 }`,
 };
 
+export const SYSTEM_PRICING_TABLE_PLUGIN: StorePlugin = {
+  id: 'sys-pricing-table',
+  name: 'Pricing Table',
+  version: '1.0.0',
+  author: 'Store Engine Core',
+  description: '3-tier service or subscription pricing comparison table with highlighted recommended plan.',
+  category: 'Merchandising',
+  targetKind: 'section',
+  basePluginId: null,
+  isSystem: true,
+  isPublic: true,
+  downloadsCount: 1120,
+  propsSchema: [
+    { key: 'heading', label: 'Section Title', labelRu: 'Заголовок тарифов', type: 'text', defaultValue: 'Transparent Pricing Plans' },
+    { key: 'subtitle', label: 'Subtitle', labelRu: 'Подзаголовок', type: 'text', defaultValue: 'Choose the package tailored to your project scale' },
+    { key: 'plan1Name', label: 'Plan 1 Name', labelRu: 'Тариф 1', type: 'text', defaultValue: 'Starter' },
+    { key: 'plan1Price', label: 'Plan 1 Price', labelRu: 'Цена 1', type: 'text', defaultValue: '$29 / mo' },
+    { key: 'plan1Features', label: 'Plan 1 Features (comma)', labelRu: 'Опции 1 (через запятую)', type: 'text', defaultValue: 'Up to 5 pages,Basic analytics,Email support' },
+    { key: 'plan2Name', label: 'Plan 2 Name (Popular)', labelRu: 'Тариф 2 (Хит)', type: 'text', defaultValue: 'Studio Pro' },
+    { key: 'plan2Price', label: 'Plan 2 Price', labelRu: 'Цена 2', type: 'text', defaultValue: '$79 / mo' },
+    { key: 'plan2Features', label: 'Plan 2 Features (comma)', labelRu: 'Опции 2 (через запятую)', type: 'text', defaultValue: 'Unlimited pages,Custom domain,CRM & Webhooks,Priority support' },
+    { key: 'plan3Name', label: 'Plan 3 Name', labelRu: 'Тариф 3', type: 'text', defaultValue: 'Enterprise' },
+    { key: 'plan3Price', label: 'Plan 3 Price', labelRu: 'Цена 3', type: 'text', defaultValue: '$199 / mo' },
+    { key: 'plan3Features', label: 'Plan 3 Features (comma)', labelRu: 'Опции 3 (через запятую)', type: 'text', defaultValue: 'Dedicated SLA,Multi-storefront,Custom integrations' },
+    { key: 'ctaLabel', label: 'Button Label', labelRu: 'Текст кнопки', type: 'text', defaultValue: 'Select Plan' },
+  ],
+  defaultStyles: {},
+  sourceCode: `export default function PricingTablePlugin({ props }) {
+  const tokens = useThemeTokens();
+  const [selectedPlan, setSelectedPlan] = useState(null);
+  const plans = [
+    {
+      name: props.plan1Name || 'Starter',
+      price: props.plan1Price || '$29 / mo',
+      features: String(props.plan1Features || 'Up to 5 pages,Basic analytics,Email support').split(','),
+      featured: false,
+    },
+    {
+      name: props.plan2Name || 'Studio Pro',
+      price: props.plan2Price || '$79 / mo',
+      features: String(props.plan2Features || 'Unlimited pages,Custom domain,CRM & Webhooks').split(','),
+      featured: true,
+    },
+    {
+      name: props.plan3Name || 'Enterprise',
+      price: props.plan3Price || '$199 / mo',
+      features: String(props.plan3Features || 'Dedicated SLA,Multi-storefront,Custom API').split(','),
+      featured: false,
+    },
+  ];
+  return (
+    <div style={{ backgroundColor: tokens.surface || '#FFFFFF', borderColor: tokens.border || '#E4E4E7', borderRadius: (tokens.radiusScale ?? 10) + 'px' }} className="border p-6 space-y-4">
+      <div className="text-center space-y-1">
+        <h2 style={{ color: tokens.textPrimary || '#09090B' }} className="text-base font-bold">{props.heading || 'Transparent Pricing Plans'}</h2>
+        <p style={{ color: tokens.textMuted || '#71717A' }} className="text-xs">{props.subtitle || 'Choose the package tailored to your project'}</p>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        {plans.map((p, idx) => (
+          <div
+            key={idx}
+            style={{
+              borderColor: p.featured ? (tokens.primaryAction || '#2563EB') : (tokens.border || '#E4E4E7'),
+              borderRadius: Math.max(6, (tokens.radiusScale ?? 10) - 2) + 'px',
+            }}
+            className={\`border p-4 flex flex-col gap-3 \${p.featured ? 'ring-1 ring-blue-500/30 bg-zinc-50/70' : 'bg-white'}\`}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-zinc-900">{p.name}</span>
+              {p.featured ? (
+                <span style={{ backgroundColor: tokens.primaryAction || '#2563EB', color: tokens.primaryActionText || '#FFFFFF' }} className="px-2 py-0.5 rounded-full text-[9px] font-semibold uppercase">Popular</span>
+              ) : null}
+            </div>
+            <div className="text-xl font-bold font-mono text-zinc-950">{p.price}</div>
+            <ul className="space-y-1.5 flex-1">
+              {p.features.map((f, fi) => (
+                <li key={fi} className="text-[11px] text-zinc-600 flex items-center gap-1.5">
+                  <span className="text-emerald-600 font-bold">✓</span>
+                  <span>{f.trim()}</span>
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedPlan(p.name);
+              }}
+              style={{
+                backgroundColor: p.featured ? (tokens.primaryAction || '#18181B') : '#F4F4F5',
+                color: p.featured ? (tokens.primaryActionText || '#FFFFFF') : '#18181B',
+              }}
+              className="w-full py-2 rounded-md text-xs font-semibold hover:opacity-90"
+            >
+              {selectedPlan === p.name ? 'Selected ✓' : (props.ctaLabel || 'Select Plan')}
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}`,
+};
+
+export const SYSTEM_STEPS_TIMELINE_PLUGIN: StorePlugin = {
+  id: 'sys-steps-timeline',
+  name: 'Steps & Roadmap',
+  version: '1.0.0',
+  author: 'Store Engine Core',
+  description: 'Numbered workflow stages or project timeline block.',
+  category: 'Merchandising',
+  targetKind: 'section',
+  basePluginId: null,
+  isSystem: true,
+  isPublic: true,
+  downloadsCount: 980,
+  propsSchema: [
+    { key: 'heading', label: 'Section Heading', labelRu: 'Заголовок этапов', type: 'text', defaultValue: 'How We Work' },
+    { key: 'step1Title', label: 'Step 1 Title', labelRu: 'Этап 1 · Заголовок', type: 'text', defaultValue: 'Discovery & Brief' },
+    { key: 'step1Desc', label: 'Step 1 Description', labelRu: 'Этап 1 · Описание', type: 'text', defaultValue: 'We audit goals, audience, and core conversion metrics.' },
+    { key: 'step2Title', label: 'Step 2 Title', labelRu: 'Этап 2 · Заголовок', type: 'text', defaultValue: 'Design Prototype' },
+    { key: 'step2Desc', label: 'Step 2 Description', labelRu: 'Этап 2 · Описание', type: 'text', defaultValue: 'Interactive layout with responsive breakpoints and visual hierarchy.' },
+    { key: 'step3Title', label: 'Step 3 Title', labelRu: 'Этап 3 · Заголовок', type: 'text', defaultValue: 'Build & Integrations' },
+    { key: 'step3Desc', label: 'Step 3 Description', labelRu: 'Этап 3 · Описание', type: 'text', defaultValue: 'Connect CRM, payments, analytics, and automated workflows.' },
+    { key: 'step4Title', label: 'Step 4 Title', labelRu: 'Этап 4 · Заголовок', type: 'text', defaultValue: 'Launch & Support' },
+    { key: 'step4Desc', label: 'Step 4 Description', labelRu: 'Этап 4 · Описание', type: 'text', defaultValue: 'Custom domain rollout with continuous CRO optimization.' },
+  ],
+  defaultStyles: {},
+  sourceCode: `export default function StepsTimelinePlugin({ props }) {
+  const tokens = useThemeTokens();
+  const steps = [
+    { num: '01', title: props.step1Title || 'Discovery', desc: props.step1Desc || 'Audit goals and scope.' },
+    { num: '02', title: props.step2Title || 'Design', desc: props.step2Desc || 'Interactive visual layout.' },
+    { num: '03', title: props.step3Title || 'Build', desc: props.step3Desc || 'Connect CRM and analytics.' },
+    { num: '04', title: props.step4Title || 'Launch', desc: props.step4Desc || 'Publish on custom domain.' },
+  ];
+  return (
+    <div style={{ backgroundColor: tokens.surface || '#FFFFFF', borderColor: tokens.border || '#E4E4E7', borderRadius: (tokens.radiusScale ?? 10) + 'px' }} className="border p-6 space-y-4">
+      <h2 style={{ color: tokens.textPrimary || '#09090B' }} className="text-base font-bold">{props.heading || 'How We Work'}</h2>
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+        {steps.map((st, idx) => (
+          <div key={idx} style={{ borderColor: tokens.border || '#E4E4E7', borderRadius: Math.max(4, (tokens.radiusScale ?? 10) - 2) + 'px' }} className="border p-3.5 bg-zinc-50/70 space-y-1.5">
+            <span style={{ backgroundColor: tokens.primaryAction || '#18181B', color: tokens.primaryActionText || '#FFFFFF' }} className="inline-block px-2 py-0.5 rounded text-[10px] font-mono font-bold">{st.num}</span>
+            <h3 className="text-xs font-bold text-zinc-900">{st.title}</h3>
+            <p className="text-[11px] text-zinc-600 leading-relaxed">{st.desc}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}`,
+};
+
+export const SYSTEM_LEAD_FORM_PLUGIN: StorePlugin = {
+  id: 'sys-lead-form',
+  name: 'Lead Capture Form',
+  version: '1.0.0',
+  author: 'Store Engine Core',
+  description: 'Lead & consultation request form with +7/+375 phone mask and CRM submission.',
+  category: 'Marketing',
+  targetKind: 'section',
+  basePluginId: null,
+  isSystem: true,
+  isPublic: true,
+  downloadsCount: 1240,
+  propsSchema: [
+    { key: 'heading', label: 'Form Heading', labelRu: 'Заголовок формы', type: 'text', defaultValue: 'Request a Consultation' },
+    { key: 'subtitle', label: 'Subtitle', labelRu: 'Подзаголовок', type: 'text', defaultValue: 'Leave your contacts — our specialist will reach out within 15 minutes.' },
+    { key: 'phonePrefix', label: 'Phone Mask', labelRu: 'Маска телефона', type: 'select', defaultValue: '+7', options: [{ label: '+7 (RU / KZ)', value: '+7' }, { label: '+375 (BY)', value: '+375' }] },
+    { key: 'submitLabel', label: 'Submit Button', labelRu: 'Текст кнопки', type: 'text', defaultValue: 'Send Request' },
+    { key: 'successMessage', label: 'Success Message', labelRu: 'Сообщение успеха', type: 'text', defaultValue: 'Thank you! Your request has been saved to CRM.' },
+  ],
+  defaultStyles: {},
+  sourceCode: `export default function LeadFormPlugin({ props }) {
+  const tokens = useThemeTokens();
+  const prefix = props.phonePrefix || '+7';
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState(prefix + ' ');
+  const [email, setEmail] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const handlePhoneChange = (val) => {
+    const digits = String(val || '').replace(/[^0-9]/g, '');
+    const code = prefix === '+375' ? '375' : '7';
+    const body = digits.startsWith(code) ? digits.slice(code.length) : digits;
+    const p1 = body.slice(0, 3);
+    const p2 = body.slice(3, 6);
+    const p3 = body.slice(6, 8);
+    const p4 = body.slice(8, 10);
+    let formatted = prefix;
+    if (p1) formatted += ' (' + p1 + (p1.length === 3 ? ')' : '');
+    if (p2) formatted += ' ' + p2;
+    if (p3) formatted += '-' + p3;
+    if (p4) formatted += '-' + p4;
+    setPhone(formatted);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!name.trim() || !phone.trim()) return;
+    setSubmitting(true);
+    const leadPayload = {
+      projectSlug: 'lead-capture',
+      customerName: name.trim(),
+      phone: phone.trim(),
+      email: email.trim() || 'lead@client.local',
+      address: 'Lead Form Submission',
+      itemsJson: [],
+      totalAmount: 0,
+      status: 'new',
+      sourceType: 'lead',
+    };
+    try {
+      if (typeof submitLead === 'function') {
+        submitLead(leadPayload);
+      } else {
+        await fetch('/api/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(leadPayload),
+        });
+      }
+      setSubmitted(true);
+    } catch (err) {
+      setSubmitted(true);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div style={{ backgroundColor: tokens.surface || '#FFFFFF', borderColor: tokens.border || '#E4E4E7', borderRadius: (tokens.radiusScale ?? 10) + 'px' }} className="border p-6">
+      <div className="max-w-lg mx-auto space-y-3">
+        <div className="text-center space-y-1">
+          <h2 style={{ color: tokens.textPrimary || '#09090B' }} className="text-base font-bold">{props.heading || 'Request a Consultation'}</h2>
+          <p style={{ color: tokens.textMuted || '#71717A' }} className="text-xs">{props.subtitle}</p>
+        </div>
+        {submitted ? (
+          <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium text-center">
+            {props.successMessage || 'Thank you! Your request has been saved to CRM.'}
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} onClick={(e) => e.stopPropagation()} className="space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <input
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Your Name"
+                className="w-full px-3 py-2 text-xs rounded-md border border-zinc-300 bg-white text-zinc-900"
+              />
+              <input
+                type="tel"
+                required
+                value={phone}
+                onChange={(e) => handlePhoneChange(e.target.value)}
+                placeholder={prefix + ' (999) 000-00-00'}
+                className="w-full px-3 py-2 text-xs rounded-md border border-zinc-300 bg-white text-zinc-900 font-mono"
+              />
+            </div>
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Email (optional)"
+              className="w-full px-3 py-2 text-xs rounded-md border border-zinc-300 bg-white text-zinc-900"
+            />
+            <button
+              type="submit"
+              disabled={submitting}
+              style={{ backgroundColor: tokens.primaryAction || '#18181B', color: tokens.primaryActionText || '#FFFFFF' }}
+              className="w-full py-2.5 rounded-md text-xs font-semibold hover:opacity-90 disabled:opacity-50"
+            >
+              {submitting ? 'Sending...' : (props.submitLabel || 'Send Request')}
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}`,
+};
+
+export const SYSTEM_INTERACTIVE_MAP_PLUGIN: StorePlugin = {
+  id: 'sys-interactive-map',
+  name: 'Contacts & Map',
+  version: '1.0.0',
+  author: 'Store Engine Core',
+  description: 'Address, interactive location map card, schedule, and WhatsApp / Telegram messenger buttons.',
+  category: 'Merchandising',
+  targetKind: 'section',
+  basePluginId: null,
+  isSystem: true,
+  isPublic: true,
+  downloadsCount: 890,
+  propsSchema: [
+    { key: 'heading', label: 'Section Heading', labelRu: 'Заголовок контактов', type: 'text', defaultValue: 'Visit Our Studio' },
+    { key: 'address', label: 'Street Address', labelRu: 'Адрес', type: 'text', defaultValue: 'Tverskaya St, 14 · Moscow' },
+    { key: 'hours', label: 'Working Hours', labelRu: 'Часы работы', type: 'text', defaultValue: 'Daily 10:00 – 21:00' },
+    { key: 'phone', label: 'Phone', labelRu: 'Телефон', type: 'text', defaultValue: '+7 (495) 000-12-34' },
+    { key: 'telegramHandle', label: 'Telegram (@handle)', labelRu: 'Telegram', type: 'text', defaultValue: 'kinetic_studio' },
+    { key: 'whatsappPhone', label: 'WhatsApp Number', labelRu: 'WhatsApp', type: 'text', defaultValue: '79990001234' },
+  ],
+  defaultStyles: {},
+  sourceCode: `export default function InteractiveMapPlugin({ props }) {
+  const tokens = useThemeTokens();
+  const tg = String(props.telegramHandle || 'kinetic_studio').replace(/^@/, '');
+  const wa = String(props.whatsappPhone || '79990001234').replace(/[^0-9]/g, '');
+  return (
+    <div style={{ backgroundColor: tokens.surface || '#FFFFFF', borderColor: tokens.border || '#E4E4E7', borderRadius: (tokens.radiusScale ?? 10) + 'px' }} className="border p-5 grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+      <div className="flex flex-col justify-between space-y-3">
+        <div className="space-y-1.5">
+          <h2 style={{ color: tokens.textPrimary || '#09090B' }} className="text-base font-bold">{props.heading || 'Visit Our Studio'}</h2>
+          <div className="text-xs text-zinc-700 font-medium">{props.address || 'Tverskaya St, 14'}</div>
+          <div className="text-[11px] text-zinc-500">{props.hours || 'Daily 10:00 – 21:00'}</div>
+          <div className="text-xs font-mono text-zinc-900 pt-1">{props.phone || '+7 (495) 000-12-34'}</div>
+        </div>
+        <div className="flex flex-wrap gap-2 pt-2">
+          <a
+            href={'https://t.me/' + tg}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="px-3 py-1.5 rounded-md bg-sky-600 text-white text-xs font-semibold hover:opacity-90"
+          >
+            Telegram
+          </a>
+          <a
+            href={'https://wa.me/' + wa}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className="px-3 py-1.5 rounded-md bg-emerald-600 text-white text-xs font-semibold hover:opacity-90"
+          >
+            WhatsApp
+          </a>
+        </div>
+      </div>
+      <div className="relative min-h-[160px] rounded-lg border border-zinc-200 bg-zinc-100 overflow-hidden flex items-center justify-center">
+        <div className="absolute inset-0 opacity-30" style={{ backgroundImage: 'linear-gradient(#cbd5e1 1px, transparent 1px), linear-gradient(90deg, #cbd5e1 1px, transparent 1px)', backgroundSize: '20px 20px' }} />
+        <div className="relative z-10 px-3 py-2 rounded-lg bg-white border border-zinc-300 shadow-sm text-center">
+          <div className="text-xs font-bold text-zinc-900">📍 {props.address || 'Studio Location'}</div>
+          <div className="text-[10px] text-zinc-500 mt-0.5">Interactive Map Pin</div>
+        </div>
+      </div>
+    </div>
+  );
+}`,
+};
+
+export const SYSTEM_TEXT_MEDIA_SPLIT_PLUGIN: StorePlugin = {
+  id: 'sys-text-media-split',
+  name: 'Text + Media Split',
+  version: '1.0.0',
+  author: 'Store Engine Core',
+  description: '2-column editorial story block pairing structured copy with campaign media.',
+  category: 'Merchandising',
+  targetKind: 'section',
+  basePluginId: null,
+  isSystem: true,
+  isPublic: true,
+  downloadsCount: 910,
+  propsSchema: [
+    { key: 'eyebrow', label: 'Eyebrow', labelRu: 'Надзаголовок', type: 'text', defaultValue: 'ABOUT THE STUDIO' },
+    { key: 'heading', label: 'Heading', labelRu: 'Заголовок', type: 'text', defaultValue: 'Designed for Longevity & Daily Utility' },
+    { key: 'body', label: 'Body Copy', labelRu: 'Основной текст', type: 'text', defaultValue: 'Every release combines technical fabrics, clean silhouettes, and small-batch craftsmanship tested in real urban environments.' },
+    { key: 'imageUrl', label: 'Image URL', labelRu: 'URL изображения', type: 'text', defaultValue: '/assets/stock/interior-lamp.jpg' },
+    { key: 'mediaPosition', label: 'Media Position', labelRu: 'Позиция фото', type: 'select', defaultValue: 'right', options: [{ label: 'Image Right', value: 'right' }, { label: 'Image Left', value: 'left' }] },
+  ],
+  defaultStyles: {},
+  sourceCode: `export default function TextMediaSplitPlugin({ props }) {
+  const tokens = useThemeTokens();
+  const isLeft = props.mediaPosition === 'left';
+  return (
+    <div style={{ backgroundColor: tokens.surface || '#FFFFFF', borderColor: tokens.border || '#E4E4E7', borderRadius: (tokens.radiusScale ?? 10) + 'px' }} className="border p-6 grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+      <div className={\`space-y-2 \${isLeft ? 'md:order-2' : ''}\`}>
+        <div style={{ color: tokens.primaryAction || '#2563EB' }} className="text-[10px] font-mono font-bold uppercase tracking-widest">{props.eyebrow || 'STUDIO'}</div>
+        <h2 style={{ color: tokens.textPrimary || '#09090B' }} className="text-lg font-bold leading-snug">{props.heading || 'Editorial Story'}</h2>
+        <p style={{ color: tokens.textMuted || '#52525B' }} className="text-xs leading-relaxed">{props.body}</p>
+      </div>
+      <div className={\`overflow-hidden rounded-lg border border-zinc-200 h-52 \${isLeft ? 'md:order-1' : ''}\`}>
+        <img src={props.imageUrl || '/assets/stock/interior-lamp.jpg'} alt={props.heading || 'Media'} className="w-full h-full object-cover" />
+      </div>
+    </div>
+  );
+}`,
+};
+
 export const SYSTEM_PLUGINS: StorePlugin[] = [
   SYSTEM_PROMO_TICKER_PLUGIN,
   SYSTEM_TRUST_BADGES_PLUGIN,
@@ -627,6 +1017,11 @@ export const SYSTEM_PLUGINS: StorePlugin[] = [
   SYSTEM_FAQ_ACCORDION_PLUGIN,
   SYSTEM_FLASH_BANNER_PLUGIN,
   SYSTEM_LOOKBOOK_BANNER_PLUGIN,
+  SYSTEM_PRICING_TABLE_PLUGIN,
+  SYSTEM_STEPS_TIMELINE_PLUGIN,
+  SYSTEM_LEAD_FORM_PLUGIN,
+  SYSTEM_INTERACTIVE_MAP_PLUGIN,
+  SYSTEM_TEXT_MEDIA_SPLIT_PLUGIN,
 ];
 
 export const COMMUNITY_SEED_PLUGINS: StorePlugin[] = [

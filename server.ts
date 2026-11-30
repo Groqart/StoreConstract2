@@ -3,6 +3,7 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { randomUUID } from 'crypto';
+import { promises as dnsPromises } from 'dns';
 import { GoogleGenAI, Type } from '@google/genai';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
@@ -12,13 +13,18 @@ import {
   type AuthenticatedRequest,
 } from './src/middleware/auth.ts';
 import {
+  acceptProjectTransfer,
+  createOrderRecord,
+  createProjectTransfer,
   getOrCreateUser,
   getPluginById,
   getPublishedProjectBySlug,
   incrementPluginDownloads,
+  listOrders,
   listPublicPlugins,
   listUserProjects,
   saveProjectRecord,
+  updateOrderStatus,
   upsertPlugin,
 } from './src/db/repositories.ts';
 import { validatePluginCodeSecurity } from './src/engine/pluginEngine.ts';
@@ -26,10 +32,22 @@ import {
   compilePluginsWithEsbuild,
   generateIsolatedPublishedHtml,
 } from './src/server/pluginBundler.ts';
-import { routeUnifiedAiCompletion } from './src/server/aiRouter.ts';
+import {
+  consumeFreemiumQuota,
+  FREEMIUM_DAILY_QUOTA_LIMIT,
+  FreemiumQuotaExceededError,
+  getFreemiumQuotaStatus,
+  routeUnifiedAiCompletion,
+} from './src/server/aiRouter.ts';
 import { WorkspaceBridge, type ServerLogEntry } from './src/server/workspaceBridge.ts';
 import { createStoreMcpServer } from './src/server/mcpServer.ts';
-import type { AiProviderId, ProductSku, StoreDocument, StorePlugin } from './src/engine/types.ts';
+import type {
+  AiProviderId,
+  OrderStatus,
+  ProductSku,
+  StoreDocument,
+  StorePlugin,
+} from './src/engine/types.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -63,12 +81,16 @@ interface AuditCatalogInput {
   revenue: number;
 }
 
-const publishedMemoryCache = new Map<string, { html: string; bundleJs: string; updatedAt: string }>();
+const publishedMemoryCache = new Map<
+  string,
+  { html: string; pagesHtml?: Record<string, string>; bundleJs: string; updatedAt: string }
+>();
 
 const workspaceBridge = new WorkspaceBridge({
   onPublishPersist: async ({ slug, doc, catalog, pluginsToBundle, bundleJs, html }) => {
     publishedMemoryCache.set(slug, {
       html,
+      pagesHtml: {},
       bundleJs,
       updatedAt: new Date().toISOString(),
     });
@@ -337,6 +359,20 @@ async function createServer() {
         bundleResult,
       });
 
+      const pagesHtml: Record<string, string> = {};
+      for (const page of Object.values(doc.pages ?? {})) {
+        if (page.id !== 'home' && page.slug) {
+          pagesHtml[page.slug] = generateIsolatedPublishedHtml({
+            slug: cleanSlug,
+            doc,
+            catalog,
+            activePlugins: pluginsToBundle,
+            bundleResult,
+            pageId: page.id,
+          });
+        }
+      }
+
       const isolatedCardSlots = Object.values(doc.cards).filter(
         (c) => c.pluginId && c.pluginId !== 'sys-product-card' && bundleResult.artifacts[c.pluginId],
       ).length;
@@ -353,6 +389,7 @@ async function createServer() {
 
       publishedMemoryCache.set(cleanSlug, {
         html,
+        pagesHtml,
         bundleJs: bundleResult.bundleJs,
         updatedAt: new Date().toISOString(),
       });
@@ -385,6 +422,7 @@ async function createServer() {
         slug: cleanSlug,
         url: `/store/${cleanSlug}`,
         liveUrl: `/store/${cleanSlug}`,
+        pageUrls: Object.keys(pagesHtml).map((ps) => `/store/${cleanSlug}/${ps}`),
         bundleSizeBytes: bundleResult.bundleSizeBytes,
         bundleSizeKb: Number((bundleResult.bundleSizeBytes / 1024).toFixed(1)),
         compileTimeMs: bundleResult.compileTimeMs,
@@ -398,7 +436,7 @@ async function createServer() {
     }
   });
 
-  // Serve compiled isolated storefront at /store/:slug
+  // Serve compiled isolated storefront at /store/:slug and /store/:slug/:pageSlug
   app.get('/store/:slug', async (req, res) => {
     const slug = req.params.slug;
     try {
@@ -420,14 +458,305 @@ async function createServer() {
     return res.status(404).send(`<!doctype html><html><body style="font-family:system-ui;padding:48px;text-align:center;"><h1>Store "${slug}" not published yet</h1><p>Click <strong>Publish</strong> inside Store Engine 2.0 to compile and deploy this storefront.</p></body></html>`);
   });
 
-  app.get('/api/ai/status', (_req, res) => {
+  app.get('/store/:slug/:pageSlug', async (req, res) => {
+    const { slug, pageSlug } = req.params;
+    const mem = publishedMemoryCache.get(slug);
+    if (mem?.pagesHtml?.[pageSlug]) {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      return res.send(mem.pagesHtml[pageSlug]);
+    }
+    try {
+      const record = await getPublishedProjectBySlug(slug);
+      const doc = record?.doc as StoreDocument | undefined;
+      const catalog = (record?.catalog as ProductSku[] | undefined) ?? [];
+      const targetPage = Object.values(doc?.pages ?? {}).find((p) => p.slug === pageSlug);
+      if (doc && targetPage) {
+        const bundleResult = await compilePluginsWithEsbuild([]);
+        const pageHtml = generateIsolatedPublishedHtml({
+          slug,
+          doc,
+          catalog,
+          activePlugins: [],
+          bundleResult,
+          pageId: targetPage.id,
+        });
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return res.send(pageHtml);
+      }
+    } catch {
+      // fall through to 404
+    }
+    return res.status(404).send(`<!doctype html><html><body style="font-family:system-ui;padding:48px;text-align:center;"><h1>Page "/${pageSlug}" not found</h1><p><a href="/store/${slug}">Return to storefront home</a></p></body></html>`);
+  });
+
+  // Media Stock Search Proxy (Unsplash / Pexels + curated studio library fallback)
+  app.get('/api/media/stock-search', async (req, res) => {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const queryLower = q.toLowerCase();
+
+    const unsplashKey = process.env.UNSPLASH_ACCESS_KEY?.trim();
+    const pexelsKey = process.env.PEXELS_API_KEY?.trim();
+
+    if (unsplashKey && q) {
+      try {
+        const resp = await fetch(
+          `https://api.unsplash.com/search/photos?query=${encodeURIComponent(q)}&per_page=12`,
+          { headers: { Authorization: `Client-ID ${unsplashKey}` } },
+        );
+        if (resp.ok) {
+          const data = (await resp.json()) as { results?: any[] };
+          const items = (data.results ?? []).map((img: any) => ({
+            id: `uns-${img.id}`,
+            title: img.alt_description || img.description || q,
+            url: img.urls?.regular || img.urls?.small,
+            thumbUrl: img.urls?.small || img.urls?.thumb,
+            author: img.user?.name || 'Unsplash',
+            source: 'unsplash',
+            tags: [q],
+          }));
+          return res.json({ items, provider: 'unsplash' });
+        }
+      } catch {
+        // fall back to local curated catalog
+      }
+    }
+
+    if (pexelsKey && q) {
+      try {
+        const resp = await fetch(
+          `https://api.pexels.com/v1/search?query=${encodeURIComponent(q)}&per_page=12`,
+          { headers: { Authorization: pexelsKey } },
+        );
+        if (resp.ok) {
+          const data = (await resp.json()) as { photos?: any[] };
+          const items = (data.photos ?? []).map((p: any) => ({
+            id: `pxl-${p.id}`,
+            title: p.alt || q,
+            url: p.src?.large || p.src?.medium,
+            thumbUrl: p.src?.medium || p.src?.small,
+            author: p.photographer || 'Pexels',
+            source: 'pexels',
+            tags: [q],
+          }));
+          return res.json({ items, provider: 'pexels' });
+        }
+      } catch {
+        // fall back to local curated catalog
+      }
+    }
+
+    const curatedStock = [
+      { id: 'stk-sneaker', title: 'Minimal Sneaker Studio Shot', url: '/assets/stock/sneaker-studio.jpg', thumbUrl: '/assets/stock/sneaker-studio.jpg', author: 'Studio Archive', source: 'local-stock', tags: ['shoes', 'sneaker', 'fashion', 'footwear', 'sport', 'кроссовки', 'обувь'] },
+      { id: 'stk-lookbook', title: 'Editorial Fashion Lookbook', url: '/assets/stock/lookbook-editorial.jpg', thumbUrl: '/assets/stock/lookbook-editorial.jpg', author: 'Studio Archive', source: 'local-stock', tags: ['fashion', 'apparel', 'editorial', 'hoodie', 'мода', 'одежда', 'лукбук'] },
+      { id: 'stk-lamp', title: 'Sculptural Architectural Lamp', url: '/assets/stock/interior-lamp.jpg', thumbUrl: '/assets/stock/interior-lamp.jpg', author: 'Studio Archive', source: 'local-stock', tags: ['home', 'interior', 'lamp', 'decor', 'architecture', 'интерьер', 'лампа'] },
+      { id: 'stk-tech', title: 'Matte Audio Headphones', url: '/assets/stock/tech-headphones.jpg', thumbUrl: '/assets/stock/tech-headphones.jpg', author: 'Studio Archive', source: 'local-stock', tags: ['tech', 'audio', 'headphones', 'gadget', 'техника', 'наушники'] },
+      { id: 'stk-serum', title: 'Minimalist Skincare Serum', url: '/assets/stock/cosmetics-serum.jpg', thumbUrl: '/assets/stock/cosmetics-serum.jpg', author: 'Studio Archive', source: 'local-stock', tags: ['beauty', 'cosmetics', 'serum', 'skincare', 'косметика', 'уход'] },
+      { id: 'stk-drop', title: 'Monochrome Capsule Backdrop', url: '/assets/aistudio/image_abf9172b_1d47fc28.jpg', thumbUrl: '/assets/aistudio/image_abf9172b_1d47fc28.jpg', author: 'Studio Archive', source: 'local-stock', tags: ['minimal', 'dark', 'studio', 'hero', 'баннер', 'минимализм'] },
+    ];
+
+    const filtered = queryLower
+      ? curatedStock.filter(
+          (item) =>
+            item.title.toLowerCase().includes(queryLower) ||
+            item.tags.some((t) => t.toLowerCase().includes(queryLower)),
+        )
+      : curatedStock;
+
     return res.json({
-      serverKeyConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      items: filtered.length > 0 ? filtered : curatedStock,
+      provider: 'studio-stock',
     });
   });
 
-  // Milestone 1: Unified BYOK AI Router (Gemini, OpenAI, Anthropic, OpenRouter)
-  app.post('/api/ai/complete', async (req, res) => {
+  // Mini-CRM Orders & Leads API
+  app.get('/api/orders', async (req, res) => {
+    try {
+      const projectSlug = typeof req.query.projectSlug === 'string' ? req.query.projectSlug : undefined;
+      const items = await listOrders(projectSlug);
+      return res.json({ orders: items });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to list orders.',
+      });
+    }
+  });
+
+  app.post('/api/orders', async (req, res) => {
+    try {
+      const body = req.body ?? {};
+      const customerName = String(body.customerName || '').trim();
+      if (!customerName) {
+        return res.status(400).json({ error: 'customerName is required.' });
+      }
+      const order = await createOrderRecord({
+        projectSlug: String(body.projectSlug || 'kinetic-studio'),
+        customerName,
+        phone: String(body.phone || ''),
+        email: String(body.email || ''),
+        address: String(body.address || ''),
+        itemsJson: Array.isArray(body.itemsJson) ? body.itemsJson : [],
+        totalAmount: Number(body.totalAmount || 0),
+        promoCode: body.promoCode ? String(body.promoCode) : null,
+        status:
+          body.status === 'paid' || body.status === 'shipped' ? body.status : 'new',
+        paymentGateway: body.paymentGateway ? String(body.paymentGateway) : undefined,
+        deliveryMethod: body.deliveryMethod ? String(body.deliveryMethod) : undefined,
+        pickupPoint: body.pickupPoint ? String(body.pickupPoint) : undefined,
+        sourceType: body.sourceType === 'lead' ? 'lead' : 'order',
+      });
+      return res.status(201).json({ order });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to create order.',
+      });
+    }
+  });
+
+  app.patch('/api/orders/:id', async (req, res) => {
+    try {
+      const status = req.body?.status as OrderStatus | undefined;
+      if (status !== 'new' && status !== 'paid' && status !== 'shipped') {
+        return res.status(400).json({ error: 'status must be new, paid, or shipped.' });
+      }
+      const updated = await updateOrderStatus(req.params.id, status);
+      if (!updated) {
+        return res.status(404).json({ error: 'Order not found.' });
+      }
+      return res.json({ order: updated });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to update order.',
+      });
+    }
+  });
+
+  // Project Ownership Transfer API
+  app.post('/api/projects/:id/transfer', optionalAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const toEmail = String(req.body?.targetEmail || req.body?.toEmail || '').trim();
+      if (!toEmail || !toEmail.includes('@')) {
+        return res.status(400).json({ error: 'Valid recipient email is required.' });
+      }
+      const fromUid = req.user?.uid || 'anonymous-preview';
+      const transfer = await createProjectTransfer({
+        projectId: req.params.id,
+        fromUid,
+        toEmail,
+        snapshot: req.body?.doc
+          ? {
+              doc: req.body.doc,
+              catalog: Array.isArray(req.body.catalog) ? req.body.catalog : undefined,
+              userPlugins: Array.isArray(req.body.userPlugins) ? req.body.userPlugins : undefined,
+              storeName: typeof req.body.doc?.storeName === 'string' ? req.body.doc.storeName : undefined,
+            }
+          : undefined,
+      });
+      return res.status(201).json({
+        transfer,
+        acceptUrl: `/?transferToken=${encodeURIComponent(transfer.token)}`,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to initiate project transfer.',
+      });
+    }
+  });
+
+  app.post('/api/projects/transfer/accept', optionalAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const token = String(req.body?.token || '').trim();
+      if (!token) {
+        return res.status(400).json({ error: 'Transfer token is required.' });
+      }
+      const newOwnerUid = req.user?.uid || `transferred-${Date.now().toString(36)}`;
+      const newOwnerEmail = req.user?.email || String(req.body?.email || 'recipient@studio.local');
+      const result = await acceptProjectTransfer({
+        token,
+        newOwnerUid,
+        newOwnerEmail,
+      });
+      if (!result.ok) {
+        return res.status(404).json({ error: result.error });
+      }
+      return res.json(result);
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to accept transfer.',
+      });
+    }
+  });
+
+  // Custom Domain DNS Verification API
+  app.post('/api/domains/verify', async (req, res) => {
+    const rawDomain = String(req.body?.domain || '')
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\//, '')
+      .replace(/\/.*$/, '');
+
+    if (!rawDomain || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(rawDomain)) {
+      return res.status(400).json({
+        verified: false,
+        error: 'Enter a valid domain name (e.g. shop.brand.com).',
+      });
+    }
+
+    try {
+      const [cnames, ips] = await Promise.allSettled([
+        dnsPromises.resolveCname(rawDomain),
+        dnsPromises.resolve4(rawDomain),
+      ]);
+
+      const cnameList = cnames.status === 'fulfilled' ? cnames.value : [];
+      const ipList = ips.status === 'fulfilled' ? ips.value : [];
+      const pointsToPlatform = cnameList.some(
+        (c) => c.includes('store-engine') || c.includes('run.app') || c.includes('localhost'),
+      );
+
+      if (pointsToPlatform || ipList.length > 0) {
+        return res.json({
+          domain: rawDomain,
+          verified: pointsToPlatform || ipList.length > 0,
+          cnameRecords: cnameList,
+          aRecords: ipList,
+          checkedAt: new Date().toISOString(),
+          message: pointsToPlatform
+            ? 'CNAME verified and pointing to Store Engine Edge.'
+            : `DNS A-record found (${ipList[0]}). SSL provisioning ready.`,
+        });
+      }
+
+      return res.json({
+        domain: rawDomain,
+        verified: false,
+        cnameRecords: [],
+        aRecords: [],
+        checkedAt: new Date().toISOString(),
+        message: 'No A or CNAME record detected yet. Add CNAME → edge.storeengine.app and retry.',
+      });
+    } catch (err) {
+      return res.json({
+        domain: rawDomain,
+        verified: false,
+        cnameRecords: [],
+        aRecords: [],
+        checkedAt: new Date().toISOString(),
+        message: err instanceof Error ? err.message : 'DNS lookup did not find a matching record.',
+      });
+    }
+  });
+
+  app.get('/api/ai/status', optionalAuth, (req: AuthenticatedRequest, res) => {
+    const quotaKey = req.user?.uid || req.ip || 'anon-local';
+    return res.json({
+      serverKeyConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      freemiumQuota: getFreemiumQuotaStatus(quotaKey),
+      dailyQuotaLimit: FREEMIUM_DAILY_QUOTA_LIMIT,
+    });
+  });
+
+  // Milestone 1: Unified BYOK AI Router (Gemini, OpenAI, Anthropic, OpenRouter) + Freemium Quota
+  app.post('/api/ai/complete', optionalAuth, async (req: AuthenticatedRequest, res) => {
     try {
       const { provider, model, apiKey, baseUrl, allowServerFallback, request } = req.body as {
         provider?: AiProviderId;
@@ -440,16 +769,27 @@ async function createServer() {
       if (!provider || !request || !Array.isArray(request.messages)) {
         return res.status(400).json({ error: 'provider and request.messages are required.' });
       }
+      const quotaKey = req.user?.uid || req.ip || 'anon-local';
       const result = await routeUnifiedAiCompletion({
         provider,
         model: model || 'gemini-4-hydrogen',
         apiKey,
         baseUrl,
         allowServerFallback,
+        quotaKey,
         request,
       });
-      return res.json(result);
+      return res.json({
+        ...result,
+        freemiumQuota: getFreemiumQuotaStatus(quotaKey),
+      });
     } catch (err) {
+      if (err instanceof FreemiumQuotaExceededError) {
+        return res.status(429).json({
+          error: err.message,
+          quotaExceeded: true,
+        });
+      }
       return res.status(502).json({
         error: err instanceof Error ? err.message : 'AI provider completion failed.',
       });
@@ -665,11 +1005,19 @@ async function createServer() {
     await entry.transport.handlePostMessage(req, res, req.body);
   });
 
-  app.post('/api/ai/merchandising-audit', async (req, res) => {
+  app.post('/api/ai/merchandising-audit', optionalAuth, async (req: AuthenticatedRequest, res) => {
     if (!process.env.GEMINI_API_KEY) {
       return res.status(500).json({
         error:
           'GEMINI_API_KEY is not configured. Please add your Gemini API key in Settings > Secrets.',
+      });
+    }
+    const quotaKey = req.user?.uid || req.ip || 'anon-local';
+    const quota = consumeFreemiumQuota(quotaKey);
+    if (!quota.allowed) {
+      return res.status(429).json({
+        error: `Free daily AI quota reached (${FREEMIUM_DAILY_QUOTA_LIMIT}/day). Add your own BYOK key in AI Settings for unlimited requests.`,
+        quotaExceeded: true,
       });
     }
 

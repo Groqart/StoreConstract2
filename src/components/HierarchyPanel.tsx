@@ -5,10 +5,12 @@ import {
   CreditCard,
   Eye,
   EyeOff,
+  FilePlus2,
   FileText,
   Filter,
   Globe,
   GripVertical,
+  Layers,
   LayoutGrid,
   Lock,
   Megaphone,
@@ -22,18 +24,29 @@ import {
   Sparkles,
   Square,
   Star,
+  Trash2,
   Unlock,
 } from 'lucide-react';
-import { Locale, PageTemplateId, StoreDocument, StoreNode } from '../engine/types';
+import {
+  EditorComplexity,
+  Locale,
+  PageTemplateId,
+  StoreDocument,
+  StoreNode,
+} from '../engine/types';
+import { getPageOrderForPage } from '../engine/storeEngine';
 import { tr } from '../i18n/translations';
 
 interface HierarchyPanelProps {
   doc: StoreDocument;
   selectedId: string;
   activePage: PageTemplateId;
+  complexity?: EditorComplexity;
   locale: Locale;
   onSelect: (nodeId: string) => void;
   onPageChange: (page: PageTemplateId) => void;
+  onCreatePage?: (title: string) => void;
+  onDeletePage?: (pageId: string) => void;
   onToggleVisibility: (nodeId: string) => void;
   onToggleLock: (nodeId: string) => void;
   onAddQuickCard: () => void;
@@ -44,21 +57,36 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
   doc,
   selectedId,
   activePage,
+  complexity = 'pro',
   locale,
   onSelect,
   onPageChange,
+  onCreatePage,
+  onDeletePage,
   onToggleVisibility,
   onToggleLock,
   onAddQuickCard,
   onReorderSection,
 }) => {
   const [query, setQuery] = useState('');
+  const [creatingPage, setCreatingPage] = useState(false);
+  const [newPageTitle, setNewPageTitle] = useState('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({
     'page-catalog': true,
     'page-grid': true,
   });
   const [draggedSectionId, setDraggedSectionId] = useState<string | null>(null);
   const [dragOverSectionId, setDragOverSectionId] = useState<string | null>(null);
+
+  const isLite = complexity === 'lite';
+  const customPages = Object.values(doc.pages ?? {}).filter(
+    (p) => p.id !== 'home' && !p.isSystemTemplate,
+  );
+  const isCustomPage =
+    activePage !== 'home' && activePage !== 'pdp' && activePage !== 'checkout';
+  const activeSectionOrder = isCustomPage
+    ? getPageOrderForPage(doc, activePage)
+    : doc.pageOrder;
 
   const toggleExpand = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -96,6 +124,8 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
         return <CreditCard className="w-3.5 h-3.5 text-emerald-400" />;
       case 'card':
         return <Square className="w-3 h-3 text-zinc-400" />;
+      case 'freeform-section':
+        return <Layers className="w-3.5 h-3.5 text-blue-400" />;
       case 'custom-plugin':
         return <Puzzle className="w-3.5 h-3.5 text-violet-400" />;
     }
@@ -116,7 +146,8 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
     const hasChildren = node.childrenIds.length > 0;
     const isExpanded = query.trim().length > 0 || !!expanded[node.id];
     const isSelected = selectedId === node.id;
-    const isDropTarget = isPageSection && dragOverSectionId === node.id && draggedSectionId !== node.id;
+    const isDropTarget =
+      isPageSection && dragOverSectionId === node.id && draggedSectionId !== node.id;
 
     return (
       <div
@@ -169,7 +200,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
           <button
             type="button"
             onClick={() => {
-              if (node.scope === 'page' && activePage !== 'home') {
+              if (node.scope === 'page' && (activePage === 'pdp' || activePage === 'checkout')) {
                 onPageChange('home');
               }
               onSelect(node.id);
@@ -198,7 +229,9 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
             )}
 
             <span className="shrink-0">{getNodeIcon(node)}</span>
-            <span className="truncate font-medium">{node.name}</span>
+            <span className="truncate font-medium">
+              {isLite && node.id === 'page-grid' ? tr(locale, 'liteProductGrid') : node.name}
+            </span>
           </button>
 
           <div
@@ -253,6 +286,14 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
     );
   };
 
+  const handleSubmitNewPage = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPageTitle.trim() || !onCreatePage) return;
+    onCreatePage(newPageTitle.trim());
+    setNewPageTitle('');
+    setCreatingPage(false);
+  };
+
   return (
     <section
       aria-label="Structure hierarchy"
@@ -301,21 +342,123 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
           </div>
         </div>
 
+        {/* Active Page Sections (Home or Selected Custom Page) */}
         <div className="pt-2 border-t border-white/[0.06]">
           <div className="px-2 pb-1 flex items-center justify-between text-[11px] font-medium text-zinc-400">
-            <span>{tr(locale, 'homeSections')}</span>
-            <span className="font-mono text-[10px] text-zinc-500">/</span>
+            <span className="truncate">
+              {isCustomPage
+                ? doc.pages?.[activePage]?.title || activePage
+                : tr(locale, 'homeSections')}
+            </span>
+            {!isLite && (
+              <span className="font-mono text-[10px] text-zinc-500">
+                {isCustomPage ? `/${doc.pages?.[activePage]?.slug || activePage}` : '/'}
+              </span>
+            )}
           </div>
           <div className="space-y-0.5">
-            {doc.pageOrder.map((pid) => {
+            {activeSectionOrder.map((pid) => {
               const node = doc.nodes[pid];
               return node ? renderNodeRow(node, 0, true) : null;
             })}
           </div>
         </div>
 
-        {/* Store Page Templates */}
-        <div className="pt-2 border-t border-white/[0.06] space-y-0.5">
+        {/* Pages Switcher & Multi-Page Creator */}
+        <div className="pt-2 border-t border-white/[0.06] space-y-1">
+          <div className="px-2 pb-0.5 flex items-center justify-between">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+              {locale === 'ru' ? 'Страницы сайта' : 'Site Pages'}
+            </span>
+            {onCreatePage && (
+              <button
+                type="button"
+                data-testid="hierarchy-new-page-btn"
+                onClick={() => setCreatingPage((v) => !v)}
+                className="px-1.5 py-0.5 rounded bg-blue-600/20 hover:bg-blue-600/35 text-blue-300 text-[10px] font-semibold flex items-center gap-1"
+              >
+                <FilePlus2 className="w-2.5 h-2.5" />
+                <span>{tr(locale, 'newPageBtn')}</span>
+              </button>
+            )}
+          </div>
+
+          {creatingPage && (
+            <form onSubmit={handleSubmitNewPage} className="px-1 pb-1 flex gap-1">
+              <input
+                autoFocus
+                type="text"
+                data-testid="new-page-title-input"
+                value={newPageTitle}
+                onChange={(e) => setNewPageTitle(e.target.value)}
+                placeholder={tr(locale, 'pageNamePlaceholder')}
+                className="min-w-0 flex-1 bg-[#0E1014] border border-blue-500/50 rounded px-2 py-1 text-[11px] text-white focus:outline-none"
+              />
+              <button
+                type="submit"
+                data-testid="new-page-submit-btn"
+                className="px-2 py-1 rounded bg-blue-600 text-white text-[10px] font-semibold shrink-0"
+              >
+                OK
+              </button>
+            </form>
+          )}
+
+          <button
+            type="button"
+            data-testid="page-switch-home"
+            onClick={() => onPageChange('home')}
+            className={`w-full px-2 py-1 rounded text-xs flex items-center justify-between transition-colors ${
+              activePage === 'home'
+                ? 'bg-blue-600/20 text-white border border-blue-500/40'
+                : 'text-zinc-300 hover:bg-white/[0.05] border border-transparent'
+            }`}
+          >
+            <span className="flex items-center gap-1.5 truncate">
+              <Globe className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+              <span className="truncate font-medium">
+                {locale === 'ru' ? 'Главная' : 'Home'}
+              </span>
+            </span>
+            {!isLite && <span className="font-mono text-[10px] text-zinc-500">/</span>}
+          </button>
+
+          {customPages.map((pg) => (
+            <div
+              key={pg.id}
+              className={`group px-2 py-1 rounded text-xs flex items-center justify-between transition-colors ${
+                activePage === pg.id
+                  ? 'bg-blue-600/20 text-white border border-blue-500/40'
+                  : 'text-zinc-300 hover:bg-white/[0.05] border border-transparent'
+              }`}
+            >
+              <button
+                type="button"
+                data-testid={`page-switch-${pg.id}`}
+                onClick={() => onPageChange(pg.id)}
+                className="flex items-center gap-1.5 min-w-0 flex-1 text-left"
+              >
+                <FileText className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span className="truncate font-medium">{pg.title}</span>
+              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                {!isLite && (
+                  <span className="font-mono text-[10px] text-zinc-500">/{pg.slug}</span>
+                )}
+                {onDeletePage && (
+                  <button
+                    type="button"
+                    aria-label={tr(locale, 'deletePageBtn')}
+                    onClick={() => onDeletePage(pg.id)}
+                    className="p-0.5 rounded text-zinc-500 hover:text-rose-400 opacity-0 group-hover:opacity-100"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+
           <button
             type="button"
             onClick={() => {
@@ -332,7 +475,7 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
               <FileText className="w-3.5 h-3.5 text-sky-400 shrink-0" />
               <span className="truncate font-medium">{tr(locale, 'pdpTemplate')}</span>
             </span>
-            <span className="font-mono text-[10px] text-zinc-500">/pdp</span>
+            {!isLite && <span className="font-mono text-[10px] text-zinc-500">/pdp</span>}
           </button>
 
           <button
@@ -351,10 +494,11 @@ export const HierarchyPanel: React.FC<HierarchyPanelProps> = ({
               <CreditCard className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span className="truncate font-medium">{tr(locale, 'checkoutTemplate')}</span>
             </span>
-            <span className="font-mono text-[10px] text-zinc-500">/pay</span>
+            {!isLite && <span className="font-mono text-[10px] text-zinc-500">/pay</span>}
           </button>
         </div>
       </div>
     </section>
   );
 };
+

@@ -12,8 +12,10 @@ import {
   computeEstimatedStorefrontAtc,
   computeOpportunityScore,
   convertUnitValue,
+  createCustomPage,
   createHistory,
   deleteCardNode,
+  deleteCustomPage,
   duplicateCardNode,
   estimateMonthlyRevenueLift,
   evaluateAutomationRules,
@@ -41,11 +43,13 @@ import {
   resolveGridCards,
   resolveGridForBreakpoint,
   resolveHeroForBreakpoint,
+  setPageOrderForPage,
   toggleNodeLock,
   toggleNodeVisibility,
   undoHistory,
   updateGridGap,
 } from './storeEngine';
+import { createDefaultFreeformSection } from './freeformEngine';
 import { eventLogger, filterLogEntries } from './eventLogger';
 
 test('hierarchy has unique Product Catalog and separates global vs page nodes', () => {
@@ -555,6 +559,59 @@ test('resolveCardDisplayFields, Copy/Paste card style, and OG/theme/motion expor
   assert.ok(reactCode.includes('#09090B'));
   assert.ok(reactCode.includes('Custom Inline Sneaker Title'));
 });
+
+test('custom multi-page creation, deletion, and freeform-section + Typograf export work end-to-end', () => {
+  const doc = createInitialStoreDocument();
+  const { doc: withPage, pageId } = createCustomPage(doc, 'About Us', 'about');
+  assert.ok(withPage.pages?.[pageId]);
+  assert.equal(withPage.pages?.[pageId].slug, 'about');
+  assert.equal(withPage.pages?.[pageId].pageOrder.length, 1);
+
+  const pageHtml = generateStandaloneHtmlBundle(withPage, PRODUCT_CATALOG, {}, pageId);
+  assert.ok(pageHtml.includes('About Us'));
+
+  const { doc: afterDel, fallbackPageId } = deleteCustomPage(withPage, pageId);
+  assert.equal(afterDel.pages?.[pageId], undefined);
+  assert.equal(fallbackPageId, 'home');
+
+  // Add a freeform section and verify React + HTML exports
+  const ffSection = createDefaultFreeformSection('ff-test');
+  const nextDoc = setPageOrderForPage(
+    {
+      ...doc,
+      nodes: {
+        ...doc.nodes,
+        'ff-test': {
+          id: 'ff-test',
+          name: 'Zero Block',
+          kind: 'freeform-section',
+          scope: 'page',
+          visible: true,
+          locked: false,
+          parentId: null,
+          childrenIds: [],
+        },
+      },
+      freeformSections: { 'ff-test': ffSection },
+      hero: {
+        ...doc.hero,
+        headline: 'Коллекция в наличии и без границ',
+      },
+    },
+    'home',
+    ['ff-test', ...doc.pageOrder],
+  );
+
+  const reactWithFf = generateReactStorefrontCode(nextDoc, PRODUCT_CATALOG);
+  assert.ok(reactWithFf.includes('FREEFORM_SECTIONS'));
+  assert.ok(reactWithFf.includes('в\u00A0наличии'));
+
+  const htmlWithFf = generateStandaloneHtmlBundle(nextDoc, PRODUCT_CATALOG);
+  assert.ok(htmlWithFf.includes('data-freeform-id="ff-test"'));
+  assert.ok(htmlWithFf.includes('applyFreeformAutoScale'));
+  assert.ok(htmlWithFf.includes('в\u00A0наличии'));
+});
+
 
 
 
